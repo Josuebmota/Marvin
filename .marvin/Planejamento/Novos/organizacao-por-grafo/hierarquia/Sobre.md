@@ -10,6 +10,7 @@ pai: ../Sobre.md
 
 ## Filhos
 - [US-47-defect-e-task](US-47-defect-e-task/Sobre.md)
+- [US-120-nota-forcar-hierarquizacao](US-120-nota-forcar-hierarquizacao/Sobre.md)
 
 ## Rumo
 - **15/10/2026** — aberta com a arquitetura [equipe-barata](../../../../Contexto/Arquitetura/equipe-barata.md).

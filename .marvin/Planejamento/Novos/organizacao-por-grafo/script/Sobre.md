@@ -30,6 +30,8 @@ pai: ../Sobre.md
 - [US-81-anotacao-vira-us-anotada](US-81-anotacao-vira-us-anotada/Sobre.md)
 - [US-83-us-aceita-caminho-do-sobre](US-83-us-aceita-caminho-do-sobre/Sobre.md)
 - [US-85-anotadas-no-status-do-terminal](US-85-anotadas-no-status-do-terminal/Sobre.md)
+- [US-118-arquivar-us-concluida-e-estado-que-envelhece](US-118-arquivar-us-concluida-e-estado-que-envelhece/Sobre.md)
+- [US-122-melhorias-uso-com-muitas-us-em-paralelo](US-122-melhorias-uso-com-muitas-us-em-paralelo/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.
