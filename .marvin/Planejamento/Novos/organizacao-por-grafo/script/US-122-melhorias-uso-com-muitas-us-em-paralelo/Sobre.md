@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 name: US-122-melhorias-uso-com-muitas-us-em-paralelo
 description: "Da issue #14 (7 melhorias) entra só o `--prontas`: lista as US refinadas sem dependência aberta e `Depende de:` estruturado. O resto fica anotado ou descartado, com o motivo."
@@ -52,8 +52,8 @@ Nenhuma.
 Toca 2 nó(s) de código em 2 comunidade(s).
 
 **Quem depende do que ela toca** (2, até 2 níveis) — é o que o QA precisa cobrir:
-- `computeStatus()  marvin.mjs:L1552`
-- `planningNodes()  marvin.mjs:L719`
+- `computeStatus()  marvin.mjs:L1553`
+- `planningNodes()  marvin.mjs:L720`
 
 **Outras US no mesmo código** — combine antes, não no merge:
 - [US-14-codigo-em-ingles](../../../../Manutencao/codigo/ingles/US-14-codigo-em-ingles/Sobre.md) — 1 nó(s) em comum
@@ -84,7 +84,10 @@ Toca 2 nó(s) de código em 2 comunidade(s).
 - … e mais 49
 
 ## Rumo
+- **09/12/2026** — implementado só o `--prontas` (recorte do `po`): `readNode` ganhou `id` e `depende`; `prontasOf` classifica as refinadas em livres, esperam uma, esperam várias e inválidas (ciclo, id inexistente); `ativa` não entra nas listas mas conta como dependência aberta; formato estruturado `**Depende de:** US-x, US-y` e texto livre lido só quando o id vem logo depois de depende de/espera/depois da/bloqueada por. Template e `UPDATES` intocados. `qa` e `tl` aprovaram; o `--prontas` achou uma frase ambígua no Rumo da US-117 ("antes de … US-115" lido como dependência), reescrita. ❓1 a ❓3 seguem abertas para o dono (outras seis melhorias da issue #14).
 - **09/12/2026** — anotada da issue #14 e refinada só no item 1; os outros seis ficaram fora com o motivo acima. A issue continua aberta no GitHub (não comentei nem fechei).
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+
+- `node teste.mjs`: 742 passaram (eram 735); bloco 9w8 com 7 casos (livre, espera uma, espera duas, ciclo, id inexistente, ativa fora das listas, nota e Sobre.md intactos). `--prontas` rodado neste repo e conferido pelo `qa` contra os Sobre.md reais.

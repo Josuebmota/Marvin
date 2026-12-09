@@ -219,6 +219,10 @@ Flags:
      --curto        only active USs and warnings, always exit 0 — for the session hook
      --html         also writes .marvin/.status/index.html and records one point per
                     commit in historico.jsonl: the trend of fixed context, USs, graph age
+  --prontas         read-only: the refinada USs that can start (no open dependency), the ones
+                    waiting for exactly one US, the ones waiting for 2+, and invalid
+                    dependencies (unknown id, cycle). Reads \`**Depende de:** US-1, US-2\` or
+                    the free text ("Depende da US-108", "Espera a US-76")
   --us <caminho>    open a US: Novos|Manutencao/<Epic>/<Feature>/<US> — creates the
                     Sobre.md chain that is missing and adds the pointer to the note
      --refinada     the US is born \`estado: refinada\` — refined, in the queue, NOT in the
@@ -672,7 +676,17 @@ const readNode = (file) => {
   // US-89: per-row stage, role, state (first word of the 5th cell) and whether the reason opens with `sobe:` (a step up).
   const etapas = rows.map(c => ({ etapa: (c[0] || '').replace(/`/g, '').toLowerCase(), papel: (c[1] || '').split('·')[0].replace(/`/g, '').trim().toLowerCase(),
     estado: ((c[4] || '').match(/^[a-zçãé]+/i) || [''])[0].toLowerCase(), sobe: /^sobe:/i.test((c[3] || '').trim()) }));
-  return { arq: file, tipo: field('tipo'), estado: field('estado'), espera: field('espera'), desde: field('desde'), pai: field('pai'), titulo: title, rumo, papeis, etapas,
+  // US-122: ids this US waits for, read from the body only (frontmatter and "## Impacto" cut). Two shapes: the structured
+  // line `**Depende de:** US-1, US-2` (every id on the line) and the free text the USs already use ("Depende da US-108",
+  // "Espera a US-76", "Depois da US-73"), where the phrase must be followed right away by an id and only the ids in that same sentence count, never every mention of a US.
+  const depBody = bare.replace(/^---[\s\S]*?\n---/, '').replace(/^[ \t]*[-*][ \t]*~~❓[^\n]*$/gm, '').replace(/~~[^\n]*?~~/g, '').replace(/^##[ \t]+Impacto[ \t]*\n[\s\S]*?(?=^##\s|(?![\s\S]))/m, '');
+  const idsIn = (s) => [...s.matchAll(/US-\d+[a-z]?(?![a-z\d])/g)].map(m => m[0]);
+  const myId = (path.basename(path.dirname(file)).match(/^US-\d+[a-z]?(?![a-z\d])/) || [null])[0];
+  const depende = [...new Set([
+    ...[...depBody.matchAll(/^[ \t]*\*\*Depende de:\*\*(.*)$/gm)].flatMap(m => idsIn(m[1])),
+    ...[...depBody.matchAll(/(?<!n[ãa]o )\b(?:depende(?:m)? d[aeo]s?|espera(?:m)?|depois d[aeo]s?|bloquead[ao] por)[ \t]+(?:(?:a|o|as|os)[ \t]+)?[\[*(]*(?=US-\d)([^\n]*?)(?:[.;!?](?=\s|$)|$)/gim)].flatMap(m => idsIn(m[1]))
+  ])].filter(d => d !== myId);
+  return { arq: file, id: myId, depende, tipo: field('tipo'), estado: field('estado'), espera: field('espera'), desde: field('desde'), pai: field('pai'), titulo: title, rumo, papeis, etapas,
            evidencia: cleanEvidence, comEvidencia: /\S/.test(cleanEvidence), tocados, perguntas, pronto, time, comModelo };
 };
 // US-73: the one list of valid `estado:` values. stateMark, roadmap, epics, the history and the
@@ -716,6 +730,43 @@ const ilhasOf = (nodes) => {
   const semMapa = cand.filter(n => !n.tocados.length).map(short).sort();
   const soNucleo = cand.filter(n => n.tocados.length && !n.tocados.some(f => !isCore.has(f))).map(short).sort();
   return { ilhas, nucleo, semMapa, soNucleo, fila: cand.filter(n => n.estado === 'refinada').length };
+};
+// US-122: what in the queue (refinada) can start. "Open" = the cited US exists and is not concluida/cancelada.
+// A cited id that does not exist, or a cycle, never blocks: it goes to `invalidas` with the reason.
+const prontasOf = (nodes) => {
+  const us = nodes.filter(n => n.tipo === 'us');
+  const byId = new Map();
+  for (const n of us) if (n.id && !byId.has(n.id)) byId.set(n.id, n);
+  const closed = (n) => n.estado === 'concluida' || n.estado === 'cancelada';
+  const cycleOf = (start) => {
+    const seen = new Set();
+    const walk = (n, trail) => {
+      for (const d of n.depende) {
+        const t = byId.get(d);
+        if (!t || closed(t)) continue;
+        if (t === start) return [...trail, d];
+        if (seen.has(t)) continue;
+        seen.add(t);
+        const r = walk(t, [...trail, d]);
+        if (r) return r;
+      }
+      return null;
+    };
+    return walk(start, [start.id]);
+  };
+  const out = { livres: [], uma: [], varias: [], invalidas: [] };
+  const cand = us.filter(n => n.estado === 'refinada').sort((a, b) => a.titulo.localeCompare(b.titulo, 'en', { numeric: true }));
+  for (const n of cand) {
+    const missing = n.depende.filter(d => !byId.has(d));
+    if (missing.length) { out.invalidas.push({ n, motivo: 'id inexistente: ' + missing.join(', ') }); continue; }
+    const cyc = n.id ? cycleOf(n) : null;
+    if (cyc) { out.invalidas.push({ n, motivo: 'ciclo: ' + cyc.join(' → ') }); continue; }
+    const aberta = n.depende.filter(d => !closed(byId.get(d)));
+    if (!aberta.length) out.livres.push({ n });
+    else if (aberta.length === 1) out.uma.push({ n, espera: aberta[0] });
+    else out.varias.push({ n, espera: aberta });
+  }
+  return out;
 };
 const planningNodes = () => {
   const nodes = [];
@@ -2058,6 +2109,27 @@ if (hasFlag('--status')) {
   if (HTML) { if (!SHORT) log(''); writeStatusHtml(st, SHORT); }
   if (!SHORT) log('\n' + (st.problemas ? `\x1b[33m${st.problemas} thing(s) to fix\x1b[0m` : '\x1b[32mall consistent\x1b[0m') + '\n');
   process.exit(SHORT ? 0 : st.problemas ? 1 : 0);
+}
+
+// ── --prontas (US-122): read-only. Of the refinada USs: the ones with no open dependency, the ones waiting for
+//     exactly one US ("libera quando X fechar"), the ones waiting for 2+ (count and ids) and the invalid ones
+//     (unknown id, cycle), apart. `ativa` is out of the lists: it already started; it only counts as an open dependency.
+if (hasFlag('--prontas')) {
+  log('\x1b[1mprontas\x1b[0m — read-only\n');
+  if (OLD_LAYOUT) { warn('old layout — --prontas reads Planejamento/<Epic>/<Feature>/<US>/Sobre.md. Run `marvin --migrar` first.'); process.exit(1); }
+  const p = prontasOf(planningNodes());
+  const nome = (n) => n.titulo.length > 110 ? n.titulo.slice(0, 109) + '…' : n.titulo;
+  log(`  sem dependência aberta (${p.livres.length}):`);
+  for (const x of p.livres) info(nome(x.n));
+  log(`\n  esperam uma US (${p.uma.length}):`);
+  for (const x of p.uma) info(nome(x.n) + ' — libera quando ' + x.espera + ' fechar');
+  log(`\n  esperam 2 ou mais (${p.varias.length}):`);
+  for (const x of p.varias) info((x.n.id || nome(x.n)) + ' — ' + x.espera.length + ' abertas: ' + x.espera.join(', '));
+  if (p.invalidas.length) {
+    log(`\n  dependência inválida (${p.invalidas.length}):`);
+    for (const x of p.invalidas) info((x.n.id || nome(x.n)) + ' — ' + x.motivo);
+  }
+  process.exit(0);
 }
 
 // ── --us <Epic>/<Feature>/<US>. The physical trigger of the "before any US" rule: creates

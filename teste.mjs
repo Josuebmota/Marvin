@@ -1676,6 +1676,49 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(a);
 }
 
+// ── 9w8. US-122: --prontas lists the refinada USs that can start. Free text ("Depende da US-n", "Espera a US-n",
+//     "Depois da US-n") and the structured line `**Depende de:** US-a, US-b` are both read; only the ids in the
+//     dependency sentence count. A cycle and an unknown id go apart, never block. Read only, exit 0.
+{
+  const a = arena('prontas');
+  run(a, '--no-git');
+  const m = path.join(a.proj, '.marvin');
+  const strip = (r) => r.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+  const sobres = [];
+  const mk = (n, estado, corpo = '') => {
+    const nome = 'US-' + n + '-prontas';
+    const d = path.join(m, 'Planejamento', 'Novos', nome);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'Sobre.md'), '---\ntipo: us\nestado: ' + estado + '\npai: ../Sobre.md\n---\n# US-' + n + ' — t' + n + '\n\n' + corpo + '\n\n## Rumo\n\n- **01/01/2020** — andou\n');
+    sobres.push(path.join(d, 'Sobre.md'));
+  };
+  mk(800, 'concluida');
+  mk(801, 'refinada', 'Sem dependência.');
+  mk(802, 'refinada', '**Depende de:** US-801');
+  mk(803, 'refinada', 'Espera a US-801 e a US-802. Veja também a US-800.');
+  mk(804, 'refinada', 'Depois da US-800.');
+  mk(805, 'refinada', 'Depende da US-806.');
+  mk(806, 'refinada', '**Depende de:** US-805');
+  mk(807, 'refinada', 'Depende da [US-999](../x/Sobre.md).');
+  mk(808, 'refinada', 'Segue o molde da US-801 e da US-802.');
+  mk(809, 'ativa', '**Depende de:** US-801');
+  mk(810, 'refinada', 'Não depende da US-801.');
+  mk(811, 'refinada', '**Depende de:** US-800, US-801, US-802');
+  const snap = () => sobres.map(f => fs.readFileSync(f)).concat(fs.readFileSync(path.join(m, 'Memoria', 'onde_paramos.md')));
+  const before = snap();
+  const r = run(a, '--prontas'), s = strip(r);
+  const sec = (re) => (s.match(re) || [, ''])[1];
+  const livres = sec(/sem dependência aberta \(\d+\):\n([\s\S]*?)\n\n/), uma = sec(/esperam uma US \(\d+\):\n([\s\S]*?)\n\n/), varias = sec(/esperam 2 ou mais \(\d+\):\n([\s\S]*?)\n\n/), inval = sec(/dependência inválida \(\d+\):\n([\s\S]*?)(?:\n\n|$)/);
+  check('US-122: sem dependência, id concluído e prosa que só cita a US ficam livres', ['US-801', 'US-804', 'US-808', 'US-810'].every(x => livres.includes(x + ' — t')) && !/US-80[2356]|US-811/.test(livres), livres);
+  check('US-122: a que espera uma (linha estruturada) diz "libera quando US-801 fechar"', /US-802 — t802 — libera quando US-801 fechar/.test(uma), uma);
+  check('US-122: texto livre com duas US abertas vai para "2 ou mais" só com os ids da frase; o estruturado com um id fechado espera 2', /US-803 — 2 abertas: US-801, US-802/.test(varias) && /US-811 — 2 abertas: US-801, US-802/.test(varias), varias);
+  check('US-122: ciclo e id inexistente saem à parte, com o motivo', /US-805 — ciclo: US-805 → US-806 → US-805/.test(inval) && /US-806 — ciclo/.test(inval) && /US-807 — id inexistente: US-999/.test(inval), inval);
+  check('US-122: a US ativa não entra nas listas', !/US-809/.test(s));
+  check('US-122: --prontas sai 0 e não escreve nada (Sobre.md e nota byte a byte)', r.status === 0 && snap().every((b, i) => Buffer.compare(b, before[i]) === 0));
+  check('US-122: rodar de novo dá a mesma saída', strip(run(a, '--prontas')) === s);
+  cleanup(a);
+}
+
 // ── 9x. --status --html: the only form of --status that writes — and only in .marvin/.status/,
 //     git-ignored. One point per COMMIT (git date, not Date.now()): two runs on the same
 //     commit do not duplicate. Without --html the jsonl is not born. The HTML opens offline: inline JSON.

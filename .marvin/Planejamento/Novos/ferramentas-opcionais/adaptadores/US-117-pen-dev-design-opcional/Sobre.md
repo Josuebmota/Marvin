@@ -69,7 +69,7 @@ Nada depende do que ela toca — folha do grafo.
 - [US-71 — o ponytail sai do obrigatório](../../curadoria/US-71-ponytail-sai-do-obrigatorio/Sobre.md) — 1 nó(s) em comum
 
 ## Rumo
-- **09/12/2026** — anotada e refinada na mesma sessão a pedido do dono ("pacote de atuação opcional, principalmente em design, para tirar a cara de IA com o Impeccable"). Crivo `tl` + `po` em paralelo; divergência na ❓ 1. Ordem: depois da US-114 (mesma ilha) e antes de qualquer par de direção visual (US-115).
+- **09/12/2026** — anotada e refinada na mesma sessão a pedido do dono ("pacote de atuação opcional, principalmente em design, para tirar a cara de IA com o Impeccable"). Crivo `tl` + `po` em paralelo; divergência na ❓ 1. Ordem: depois da US-114 (mesma ilha). Um par de direção visual, o da US-115, só vem depois desta.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

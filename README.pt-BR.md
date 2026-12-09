@@ -418,6 +418,10 @@ turno relê o contexto inteiro.
                   frontmatter, mais uma linha no Rumo. Mesma espera = não escreve nada;
                   outra espera = troca só o `espera:`. Nunca cria a US
    --ativa        o caminho de volta: `estado: ativa`, sem espera/desde, linha no Rumo
+--prontas         só leitura: as US refinadas que já podem começar (sem dependência aberta),
+                  as que esperam exatamente uma US, as que esperam 2 ou mais e as
+                  dependências inválidas (id inexistente, ciclo). Lê `**Depende de:** US-1, US-2`
+                  ou o texto livre ("Depende da US-108", "Espera a US-76")
 --fechar          só leitura: o que mudou no git (não commitado + commits de hoje) e NÃO
                   está no "Código tocado" de nenhuma US ativa — o mapa está incompleto ou o
                   trabalho vazou. O /fechar roda
@@ -771,7 +775,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-735 verificações, zero dependência. Cobre os invariantes que protegem o disco
+742 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:
