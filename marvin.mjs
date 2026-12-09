@@ -417,6 +417,7 @@ let STAMP_BEFORE = null;   // what the record said BEFORE this run rewrote it �
 // estimate, good for order of magnitude. Lives up here because --check prints the same math.
 const toTokens = (chars) => Math.round(chars / 4);
 const NOTE_CEILING = 6 * 1024;      // twice a well-formed reference note (3.3 KB)
+const NOTE_ITEMS_CEILING = 15;      // US-120: US lines in the note before --status names what to pause
 const FIXED_TK_CEILING = 6000;       // the three combined; above this the session starts heavy
 // US-78: ceilings for ANY document of the base (read on demand, not at session start). Whole-file size
 // counts, `## Impacto` included: it is what the LLM reads. Either limit trips the notice; no config file.
@@ -1558,15 +1559,25 @@ const computeStatus = () => {
                nos: { us: nodes.filter(n => n.tipo === 'us').length, concluidas: nodes.filter(n => n.tipo === 'us' && n.estado === 'concluida').length } };
   let note = ''; try { note = fs.readFileSync(path.join(DEST, 'onde_paramos.md'), 'utf8'); } catch {}
   const pointers = [...note.matchAll(/^- \[([^\]]+)\]\(([^)]+)\)(?:\s*[—-]+\s*(.*))?$/gm)];
-  for (const [, label, href, rest] of pointers) {
+  // US-120: read only. Count the US the note lists (paused ones too) and flag a paused US linked outside "Pausadas".
+  const headings = [...note.matchAll(/^##\s+(.+)$/gm)].map(h => ({ at: h.index, nome: h[1].trim() }));
+  let usListed = 0; const pausarCand = [], pausadaFora = [];
+  for (const pm of pointers) {
+    const [, label, href, rest] = pm;
     const abs = path.resolve(DEST, href);
     const n = byFile.get(abs) || readNode(abs);
     if (!n) { st.avisos.push({ nivel: 'err', texto: label + ' → ' + href + '  (file not found)' }); st.problemas++; continue; }
     // A pointer to a file that is not a planning node (Contexto/, an ADR) is not a US: no ✗, no problem.
     if (!['us', 'epic', 'feature'].includes(n.tipo)) { st.contextoPonteiros.push(path.basename(abs, '.md')); continue; }
     // US-73: a paused US pointed from the note ("Pausadas" section) is not work in progress.
+    if (n.tipo === 'us') {
+      usListed++;
+      const sec = headings.filter(h => h.at < pm.index).pop();
+      if (n.estado === 'pausada' && !(sec && /^Pausad/i.test(sec.nome))) pausadaFora.push(n.titulo.split(' — ')[0]);
+    }
     if (n.estado === 'pausada') continue;
     const last = n.rumo.length ? n.rumo[n.rumo.length - 1] : null;
+    if (n.tipo === 'us' && n.estado === 'ativa') pausarCand.push({ rel: path.relative(ROOT, abs).replace(/\\/g, '/'), idade: last ? days(last.data) : null });
     const item = { titulo: n.titulo, arq: abs, cadeia: chain(n), estado: n.estado, proximo: (rest || '').trim(),
                    rumo: last ? last.texto : null, rumoData: last ? last.data : null, idade: last ? days(last.data) : null, avisos: [], time: n.time };
     if (n.estado === 'concluida') { item.avisos.push('concluida but still in the note — it belongs in Releases/<versao>.md, and out of here'); st.problemas++; }
@@ -1579,6 +1590,13 @@ const computeStatus = () => {
     st.ativas.push(item);
   }
   if (!pointers.length) st.avisos.push({ nivel: 'info', texto: 'the note has no "- [US](path)" lines' });
+  if (usListed > NOTE_ITEMS_CEILING) {
+    st.avisos.push({ nivel: 'warn', texto: `onde_paramos.md lists ${usListed} US (ceiling ${NOTE_ITEMS_CEILING}) — pause the ones not in progress` });
+    pausarCand.sort((x, y) => (y.idade ?? -1) - (x.idade ?? -1));
+    for (const c of pausarCand.slice(0, ANNOTATED_LIST_CEILING)) st.avisos.push({ nivel: 'info', texto: `  marvin --us ${c.rel} --pausar "<motivo>"` });
+    if (pausarCand.length > ANNOTATED_LIST_CEILING) st.avisos.push({ nivel: 'info', texto: '  … e mais ' + (pausarCand.length - ANNOTATED_LIST_CEILING) });
+  }
+  if (pausadaFora.length) st.avisos.push({ nivel: 'warn', texto: `${pausadaFora.length} pausada linked outside the Pausadas section of the note: ${pausadaFora.slice(0, ANNOTATED_LIST_CEILING).join(', ')}${pausadaFora.length > ANNOTATED_LIST_CEILING ? ' … e mais ' + (pausadaFora.length - ANNOTATED_LIST_CEILING) : ''}` });
   const sections = [...note.matchAll(/^##\s+(.+)$/gm)].map(m => m[1].trim());
   const odd = sections.filter(s => !/^(Em andamento|Travado|Estado|Próxima|Depende|Primeira frase|Anotaç|Refin|Pausad|Contexto)/i.test(s));
   if (odd.length) { st.avisos.push({ nivel: 'warn', texto: `the note has ${odd.length} section(s) that look like a report: ${odd.slice(0, 3).map(s => '"' + s + '"').join(', ')}${odd.length > 3 ? '…' : ''} → Rumo of the US` }); st.problemas++; }

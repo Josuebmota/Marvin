@@ -1636,6 +1636,46 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(a);
 }
 
+// ── 9w7. US-120: a note listing more US than the ceiling (15) makes --status and --curto name what to pause, with the
+//     command ready (oldest Rumo first); a pausada linked outside "Pausadas" is flagged. Read only: the note is untouched
+//     and the exit code does not change.
+{
+  const a = arena('nota-teto');
+  run(a, '--no-git');
+  const m = path.join(a.proj, '.marvin');
+  const noteFile = path.join(m, 'Memoria', 'onde_paramos.md');
+  const strip = (r) => r.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+  const mk = (n, estado) => {
+    const nome = 'US-' + (700 + n) + '-teto';
+    const d = path.join(m, 'Planejamento', 'Novos', nome);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'Sobre.md'), '---\ntipo: us\nestado: ' + estado + '\n' + (estado === 'pausada' ? 'espera: o dono\n' : '') + 'pai: ../Sobre.md\n---\n# ' + nome + ' — x\n\n## Rumo\n\n- **' + String(n).padStart(2, '0') + '/01/2020** — andou\n');
+  };
+  const line = (n) => '- [US-' + (700 + n) + '](../Planejamento/Novos/US-' + (700 + n) + '-teto/Sobre.md) — seguir\n';
+  const noteOf = (k) => '# Onde paramos\n\n## Em andamento\n' + Array.from({ length: k }, (_, i) => line(i + 1)).join('');
+  for (let n = 1; n <= 16; n++) mk(n, 'ativa');
+  fs.writeFileSync(noteFile, noteOf(15));
+  const r15 = run(a, '--status');
+  check('US-120: nota com 15 US não gera o aviso de teto', !/lists \d+ US/.test(strip(r15)), strip(r15).slice(0, 600));
+  fs.writeFileSync(noteFile, noteOf(16));
+  const before = fs.readFileSync(noteFile);
+  const r16 = run(a, '--status'), s16 = strip(r16), c16 = strip(run(a, '--status', '--curto'));
+  check('US-120: nota com 16 US avisa o teto', /onde_paramos\.md lists 16 US \(ceiling 15\)/.test(s16), s16.slice(0, 900));
+  check('US-120: o aviso traz o comando --pausar pronto, a mais velha primeiro', /marvin --us \.marvin\/Planejamento\/Novos\/US-701-teto\/Sobre\.md --pausar "<motivo>"/.test(s16) && s16.indexOf('US-701-teto/Sobre.md --pausar') < s16.indexOf('US-702-teto/Sobre.md --pausar'), s16.slice(0, 900));
+  check('US-120: o --curto também lista as candidatas, com teto de 10 e "… e mais 6"', /lists 16 US/.test(c16) && (c16.match(/--pausar "<motivo>"/g) || []).length === 10 && /… e mais 6\b/.test(c16), c16.slice(0, 1200));
+  check('US-120: o aviso de teto não muda o exit code', r16.status === r15.status && run(a, '--status', '--curto').status === 0, r16.status + ' vs ' + r15.status);
+  check('US-120: a nota fica byte a byte igual', Buffer.compare(fs.readFileSync(noteFile), before) === 0);
+  mk(20, 'pausada');
+  const pl = line(20);
+  fs.writeFileSync(noteFile, '# Onde paramos\n\n## Em andamento\n' + line(1) + pl);
+  const fora = strip(run(a, '--status'));
+  check('US-120: pausada linkada em "Em andamento" gera aviso', /1 pausada linked outside the Pausadas section[^\n]*US-720/.test(fora), fora.slice(0, 700));
+  fs.writeFileSync(noteFile, '# Onde paramos\n\n## Em andamento\n' + line(1) + '\n## Pausadas\n' + pl);
+  const dentro = run(a, '--status');
+  check('US-120: pausada na seção "Pausadas" não gera aviso e o exit code é o mesmo', !/linked outside/.test(strip(dentro)) && dentro.status === r15.status, strip(dentro).slice(0, 700));
+  cleanup(a);
+}
+
 // ── 9x. --status --html: the only form of --status that writes — and only in .marvin/.status/,
 //     git-ignored. One point per COMMIT (git date, not Date.now()): two runs on the same
 //     commit do not duplicate. Without --html the jsonl is not born. The HTML opens offline: inline JSON.

@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 name: US-120-nota-forcar-hierarquizacao
 description: "O `--status --curto` passa a dizer o que pausar quando a nota onde_paramos passa de um teto de itens, e acusa pausada fora da seção Pausadas; o script não escreve na nota."
@@ -78,7 +78,10 @@ Nada depende do que ela toca — folha do grafo.
 - … e mais 49
 
 ## Rumo
+- **09/12/2026** — implementada: `NOTE_ITEMS_CEILING = 15` e aviso de pausada fora da seção Pausadas em `computeStatus` (só leitura, nada escrito na nota); ❓2 = 15 e ❓3 = layout antigo pulado (não tem ponteiros), ❓1 ficou como versão do `po` (só aviso). `qa` e `tl` aprovaram; o `tl` notou que pausada em "Travado" também avisa, e é o desejado pela US-73.
 - **09/12/2026** — anotada da issue #12 e refinada na mesma sessão; escopo cortado pelo `po` (aviso, sem escrita) e a escrita automática ficou na ❓ 1 por causa da divergência.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+
+- `node teste.mjs`: 735 passaram (eram 727); 8 casos novos no bloco 9w7 (teto 15 vs 16, comando `--pausar`, nota intacta byte a byte, pausada dentro e fora de Pausadas, exit code igual). Commit desta sessão.
