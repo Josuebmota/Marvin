@@ -45,6 +45,7 @@ Nenhuma por enquanto. Candidatas, só se o par rodar: `impeccable` (já oferecid
 
 ## Rumo
 - **12/11/2026** — anotada a pedido do dono ("US anotada"), depois da pergunta "o Marvin daria suporte a gerar um site como esse" e de ele querer guardar a abordagem de layout nas possibilidades do Marvin. Não existe um "glossário de possibilidades" no repo; o `Equipe.md` é glossário de papéis (genérico, só papéis), então a opção escolhida foi a US anotada. Falta para virar `refinada`: ❓ 1 a 3, *Código tocado* pelo grafo, *Time*.
+- **10/12/2026** — crivo `tl` + `po`, segue `anotada`. `po`: pedida uma vez e a direção visual nunca foi medida; método sem medição é especulação; funde a ❓ 2 com a ❓4 da US-104 e a ❓2 da US-117 (mesmo projeto de campo, o Parci); última da fila. `tl`: o item 1 não toca código (só uma linha em `.marvin/Contexto/Sobre.md`, seção Fluxos). **Ressalva:** em `Contexto/Fluxos/` o método não chega aos projetos montados (o README gerado diz que a pasta é do produto, e o Marvin não tem front); sugestão: pôr em `Contexto/Arquitetura/` e declarar "referência interna, não validada". Levar o método aos projetos montados seria outra US (template, marca em `UPDATES`, invariante 4). Esperando as ❓ 1 a 3.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

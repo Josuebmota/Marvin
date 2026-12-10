@@ -36,6 +36,7 @@ Nenhuma (a issue pede uma; o parecer recomenda regra no bloco já gerado, sem sk
 
 ## Rumo
 - **09/12/2026** — anotada da issue #13; crivo `tl` + `po`: parcialmente coberta pela US-96; falta só o fechamento; espera a ❓ 1.
+- **10/12/2026** — crivo `po` na triagem das anotadas: segue `anotada` (uma ocorrência, em projeto de cliente; espera a ❓ 1). Se refinar, o *Pronto quando* ganha: `--sync` duas vezes sem duplicar a linha, e a marca em `UPDATES` avisa quem já montou. Ordem: depois da US-117.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
