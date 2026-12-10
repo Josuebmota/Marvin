@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 name: US-116a-registro-e-leitura-rtk-context-mode-headroom
 description: "Refinada: registrar RTK, Context Mode e Headroom (reduzem o que entra no contexto) no ferramentas.md como `usa: não`, ler a fonte de cada um e medir o teto do ganho em sessões reais, sem instalar nada; o par medido do RTK é a US-116b."
@@ -44,11 +44,11 @@ Triagem 13/11/2026 (`/refinar`: `po` Opus · médio e `tl` Opus · médio, em pa
 
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
-| 3 ler a fonte dos três (`WebFetch`) e responder o item 4 | sessão principal | Sonnet · médio | exige rede, que o `scout` não tem; o julgamento (o hook reescreve o comando? executa fora do Bash?) pede notar o que falta, então não desce a Haiku | pendente |
-| 2 contar a fração de Bash nas transcrições do OvenorGroup | dev-back | Sonnet · baixo | medição por comando, sem julgamento; só sessões do OvenorGroup, leitura local | pendente |
-| 1 escrever as três linhas no `ferramentas.md` | sessão principal | Sonnet · médio | registro mecânico a partir da evidência das etapas 2 e 3; o molde (`graft`, `serena`) já existe | pendente |
-| 2 decidir: o teto paga? abre a 116b? | po | Opus · médio | decisão de escopo com critério numérico; o dono dá a palavra final | pendente |
-| conferir o registro | qa | Sonnet · baixo | linhas ≤ 600 caracteres, fatos com data, nenhuma sessão de cliente na contagem | pendente |
+| 3 ler a fonte dos três (`WebFetch`) e responder o item 4 | sessão principal | Sonnet · médio | exige rede, que o `scout` não tem; o julgamento (o hook reescreve o comando? executa fora do Bash?) pede notar o que falta, então não desce a Haiku | feito |
+| 2 contar a fração de Bash nas transcrições do OvenorGroup | dev-back | Sonnet · baixo | medição por comando, sem julgamento; só sessões do OvenorGroup, leitura local | feito |
+| 1 escrever as três linhas no `ferramentas.md` | sessão principal | Sonnet · médio | registro mecânico a partir da evidência das etapas 2 e 3; o molde (`graft`, `serena`) já existe | feito |
+| 2 decidir: o teto paga? abre a 116b? | po | Opus · médio | decisão de escopo com critério numérico; o dono dá a palavra final | feito |
+| conferir o registro | qa | Sonnet · baixo | linhas ≤ 600 caracteres, fatos com data, nenhuma sessão de cliente na contagem | feito |
 
 Grafo (fresco: `graph.json` 15:15:24, depois do commit das 15:15:03): sem símbolo de código nesta US. Para a oferta futura: `OPTIONAL_TOOLS` (`marvin.mjs:2746`), `affected` sem dependentes, `explain` com 4 vizinhos (`marvin.mjs`, US-114, US-71, US-48); `pendingUpdates` (`marvin.mjs:5292-5293`), `affected` sem dependentes, `explain` com 3 vizinhos (`marvin.mjs`, US-91, US-86); `UPDATES` sem nó próprio (o grafo devolve o de `pendingUpdates`).
 
@@ -73,6 +73,7 @@ Nada depende do que ela toca — folha do grafo.
 - [US-108 — FreeLLMAPI: subir o gateway e ler os termos de cada provedor](../US-108-freellmapi-gateway-e-termos/Sobre.md) — 1 nó(s) em comum
 - [US-110 — FreeLLMAPI via MCP: o par com e sem](../US-110-freellmapi-mcp-par-medido/Sobre.md) — 1 nó(s) em comum
 - [US-114 — O Marvin sugere o Understand-Anything (oferta sob demanda)](../US-114-understand-anything-opcional/Sobre.md) — 1 nó(s) em comum
+- [US-117 — pen.dev como ferramenta opcional de design](../US-117-pen-dev-design-opcional/Sobre.md) — 1 nó(s) em comum
 - [US-25 — avaliar Superpowers e Claude Octopus contra o fluxo do Marvin](../US-25-avaliar-superpowers-e-octopus/Sobre.md) — 1 nó(s) em comum
 - [US-48 — Superpowers e ECC como ferramentas de execução da equipe](../US-48-superpowers-e-ecc/Sobre.md) — 1 nó(s) em comum
 - [US-68 — ponytail ligado e medido](../US-68-ponytail-medido/Sobre.md) — 1 nó(s) em comum
@@ -92,6 +93,12 @@ Nada depende do que ela toca — folha do grafo.
   - **Não medido:** a sessão longa (acima de ~150 mil tokens), a única em que a compressão agiria. O projeto escolhido para ela foi abandonado pelo dono, então o teste **não foi feito**; **ganho demonstrado: nenhum**.
   - **Fim:** removido por completo em 09/12/2026 (pacote, pastas de estado e de config); conferido que não sobrou rastro em `settings.json`, `.claude.json`, variáveis de ambiente, proxy do Windows, certificado raiz, tarefa agendada nem processo.
   - **Veredito:** candidato **descartado por ora** (`usa: não`). Reabrir só com uma sessão longa de projeto do OvenorGroup e o mesmo critério do item 1 (tokens ≥ 10% menores, aceite igual ou melhor), **com as quatro travas acima desligadas desde o início** e o aviso de que o aceite precisa olhar se o modelo "esquece" detalhe depois de comprimir. Se o dono quiser a linha dele no `ferramentas.md`, entra como quarta linha do item 1, no mesmo molde.
+- **10/12/2026** — **executada** (sem instalar nada, sem código). Fontes lidas por `WebFetch` em 10/12/2026 (agentes `web-fetch`, Sonnet); contagem local por `dev-back` (Sonnet · baixo).
+  - **Item 2, teto do ganho: Bash = 12,1%** dos caracteres que entram no contexto (3 sessões do OvenorGroup, DarkLab ×2 e Morfeu; 4,95 M de caracteres; por sessão 21,7%, 5,9% e 9,4%). Só as saídas de Bash > 4.000 caracteres (as comprimíveis com ganho): 7,8%. Read pesa 9,7%. **Abaixo dos 15% aceitos pelo dono (❓ 4): o RTK não paga o custo de instalar e a [US-116b](../US-116b-par-do-rtk/Sobre.md) não abre.** Ressalvas: caracteres, não tokens; cache de prefixo ignorado; 3 sessões, 2 projetos.
+  - **Item 3, fontes.** RTK (Apache-2.0, engine BUSL-1.1; v1.3.0 de 30/11/2026): o hook (`rtk hook claude`, PreToolUse) reescreve o **comando** (`git status` → `rtk git status`); no Claude Code é **só global** (`~/.claude/settings.json`), sem modo por projeto; desfaz com `rtk init -g --uninstall`; Read, Grep, Glob passam; telemetria desligada por padrão; o README diz que corte de 90% na saída não é corte de 90% no custo. Context Mode (**ELv2, não é open source**; v2.2.12 de 10/12/2026): plugin com MCP e hooks; PreToolUse **nega** (não reescreve) Read grande, WebFetch e dumps via shell; PostToolUse troca saída > 4 KB por trechos; `ctx_execute`/`ctx_batch` são ferramentas MCP que rodam código e shell fora da ferramenta Bash; zero telemetria. Headroom (Apache-2.0; repositório agora em `headroomlabs-ai/headroom`; v0.46.0 de 09/12/2026): biblioteca, MCP ou proxy local (`ANTHROPIC_BASE_URL`); original em SQLite local, TTL de 30 min; por padrão não descarta histórico (`--mode token` pode reescrever turnos antigos); o **beacon anônimo vem ligado** (desliga com `HEADROOM_BEACON=off`); a própria doc diz que a tabela de percentuais vem de amostras sintéticas. **Correção da anotação:** o Context Mode não é "código aberto".
+  - **Item 4, trava da US-88.** (a) Se um hook que reescreve o comando faz a trava ver `rtk node teste.mjs && rtk git commit`: **só rodando**. A fonte não diz a ordem entre hooks PreToolUse no Claude Code (a doc do RTK mostra, em outros agentes, que as checagens veem o comando reescrito). (b) Comando executado por `ctx_execute` escapa do matcher `Bash`: **inferência da fonte, só rodando**; a deny list do usuário é aplicada de propósito a esses inputs, mas o README admite que código montado em tempo de execução pode escapar. Os dois seguem para a 116b **se ela abrir**; como não abre, ficam registrados como risco conhecido nas linhas.
+  - **Item 1, registro:** três linhas em `.marvin/ferramentas.md` (`rtk`, `context-mode`, `headroom`), cada uma ≤ 600 caracteres, `usa: não`. **Decisão do `po` (feita aqui por critério numérico já aceito):** teto 12,1% < 15% → RTK não avança; Context Mode e Headroom só reabrem depois do RTK, pela regra do dono. O dono tem a palavra final.
+  - Não medido: custo fixo no `/context`; token real; sessão longa.
 
 ## Evidência
-<!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+Três linhas em `.marvin/ferramentas.md` (`rtk`, `context-mode`, `headroom`); teto medido 12,1% (< 15%): 116b não abre. Sem código, sem instalação; `node teste.mjs` verde (ver commit).

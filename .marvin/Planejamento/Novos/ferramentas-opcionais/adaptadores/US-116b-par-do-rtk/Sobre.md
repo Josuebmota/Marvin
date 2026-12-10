@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 name: US-116b-par-do-rtk
 description: "Anotada: o par medido do RTK (com e sem, mesma tarefa) num projeto do OvenorGroup, só se o teto de ganho da US-116a pagar; inclui o custo fixo e a conferência da trava da US-88."
@@ -37,6 +37,7 @@ _(a preencher no `/refinar`)_
 Nenhuma por enquanto.
 
 ## Rumo
+- **10/12/2026** — **cancelada.** O teto medido na [US-116a](../US-116a-registro-e-leitura-rtk-context-mode-headroom/Sobre.md) deu 12,1% de Bash no contexto (3 sessões do OvenorGroup), abaixo dos 15% aceitos pelo dono; o par do RTK não paga o custo de instalar. Reabre com teto ≥ 15% medido; os riscos à trava da US-88 estão nas linhas do `ferramentas.md`.
 - **13/11/2026** — anotada na divisão da US-116 (parecer do `po` e do `tl`). Vem depois da 116a e da 114 na fila.
 
 ## Evidência
