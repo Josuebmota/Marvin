@@ -15,7 +15,7 @@ pai: ../Sobre.md
 **Não entra:** mexer na tabela de modelo por papel (`Equipe.md`, `CLAUDE.md`) antes do resultado; classificador automático (nem Haiku); escolher a US do par agora (é do `/refinar`).
 
 ## Perguntas
-- ❓ O dono aceita a **US-114** como a US do par? É a única da fila que serve hoje (spec fechada, sem ❓ aberta, toca invariante 2, `fsw` e `UPDATES`). A US-117 é mecânica demais para separar os modelos; as US-109 e 110 não têm código. Se a US-114 sair antes de rodar o par, a US-112 volta a esperar candidata.
+- _(sem ❓ aberta)_ Respondida em 10/12/2026: o dono aceitou a US-114 como a US do par.
 
 ## Fluxos ligados
 _(a preencher no `/refinar`)_ Hoje: [delegacao](../../../../../Contexto/Fluxos/delegacao.md) · [Equipe](../../../../../Contexto/Equipe.md). Relacionadas: [US-111](../US-111-fundamentar-cache-e-haiku-na-regua/Sobre.md), [US-92](../US-92-regua-de-esforco-por-atividade/Sobre.md), [US-29](../US-29-medir-economia-do-roteamento/Sobre.md).
@@ -38,6 +38,8 @@ Nenhuma por enquanto.
 ## Rumo
 - **07/11/2026** — anotada a pedido do dono ("sim, anotar agora"), como resposta à ❓ 1 da US-111. Origem: a dúvida do dono sobre o Haiku 5.5 e a pesquisa de 07/11 nas docs oficiais (fontes no *Rumo* da US-111). Falta para virar `refinada`: escolher a US do par, preencher *Código tocado* e *Time* (dois braços na mesma etapa, `qa` e `tl` lendo o diff como nos pares da US-68 e da US-93) e fechar o *Pronto quando*.
 - **10/12/2026** — refinada (`/refinar`, crivo `po`; `tl` não entrou: não há código próprio). Par proposto: a etapa 3 da US-114. ❓ pendente: o dono aceita a US-114 como par. Grafo fresco (`graph.json` mais novo que o último commit); `OPTIONAL_TOOLS` L2836 é tocado também por US-71, US-114 e US-117.
+
+- **10/12/2026** — o dono aceitou a US-114 como a US do par ("Sim, aceito"). Sem ❓ aberta. Regra de execução: ao pegar a US-114, a etapa 3 **não** roda uma vez só: roda nos dois braços desta US (Haiku · alto e Sonnet · alto, worktrees do mesmo commit) e só o braço aceito entra.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

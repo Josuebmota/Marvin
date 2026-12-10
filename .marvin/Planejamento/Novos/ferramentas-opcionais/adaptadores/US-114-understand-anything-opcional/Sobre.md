@@ -116,5 +116,7 @@ Nada depende do que ela toca — folha do grafo.
 - **09/11/2026 — ❓7 respondida:** "Ignorar, --track opcional". `TRACKABLE` ganha `ua` na etapa 3; é o que mais amplia o *Código tocado* (`--track`/`--untrack` e a linha `versiona:` passam a conhecer um terceiro item).
 - Próximo passo: o dono instala o plugin no Parci e lê o `/context` com e sem (item 2); depois a oferta no `marvin.mjs` (etapa 3). Sem pergunta aberta. Fila: depois da US-108 e da US-110. Prioridade baixa. A ilha agora toca o `marvin.mjs`.
 
+- **10/12/2026** — a etapa 3 desta US é o par medido da [US-112](../../../time/roteamento/US-112-par-medido-haiku-vs-sonnet/Sobre.md) (aceito pelo dono): roda duas vezes, Haiku · alto e Sonnet · alto, cada braço no seu worktree do mesmo commit; só o braço aceito entra. Não implemente a etapa 3 uma vez só sem passar pela US-112.
+
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
