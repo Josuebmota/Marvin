@@ -1,6 +1,8 @@
 ---
 tipo: us
-estado: ativa
+estado: pausada
+espera: dono ligar o ZDR no Groq e cadastrar mais provedores; sem isso o gateway não avança (parada há 30 dias, pausada em 10/12/2026)
+desde: 10/12/2026
 pai: ../Sobre.md
 ---
 # US-108 — FreeLLMAPI: subir o gateway e ler os termos de cada provedor
@@ -71,6 +73,7 @@ Nada depende do que ela toca — folha do grafo.
 - **09/11/2026 — item 1 parcial, provedor Groq (o único cadastrado até agora).** Fonte: página "Your Data in GroqCloud" (console.groq.com/docs/your-data), resumo de página, conferido em 09/11/2026. Por padrão o Groq **não retém** dados de inferência; pode registrar entradas e saídas por até 30 dias para depurar ou investigar abuso, e isso se desliga em Data Controls; **retenção zero (ZDR)** disponível a qualquer cliente em Data Controls (desativa batch e fine-tuning). **Treino com prompts: a página não diz — não conferido.** Diferença entre plano gratuito e pago: a página não distingue. A política de privacidade do site não cobre dado de API (remete ao Services Agreement e ao Data Processing Addendum, **não lidos**).
 - **09/11/2026 — veredito provisório do Groq (dono: "blz"):** `pode receber código do OvenorGroup`, **condicionado** a ligar o ZDR em Data Controls (pendente do dono) e com a ressalva de treino não conferido. Serve só ao OvenorGroup; a regra de uso do item 3 vale.
 - **Pendente:** ZDR ligado pelo dono; leitura do Services Agreement e do DPA do Groq (fecha a pergunta do treino); termos de cada provedor que o dono cadastrar depois (já anunciou mais chaves e o Ollama, na nuvem e/ou local).
+- **10/12/2026** — pausada: dono ligar o ZDR no Groq e cadastrar mais provedores; sem isso o gateway não avança (parada há 30 dias, pausada em 10/12/2026)
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
