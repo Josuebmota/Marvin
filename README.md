@@ -425,6 +425,11 @@ usually ~⅔ of it: every turn re-reads the whole context.
                   waiting for exactly one US, the ones waiting for 2+, and invalid
                   dependencies (unknown id, cycle). Reads `**Depende de:** US-1, US-2` or
                   the free text ("Depende da US-108", "Espera a US-76")
+--worktrees       read-only: the git worktrees but the main one — safe to remove (clean and
+                  already in the main HEAD; prints the `git worktree remove`), with
+                  uncommitted changes, or clean with commits outside HEAD. Locked, prunable,
+                  the current one, those with ignored files and those whose path has a special
+                  character go apart, without command. Removes nothing
 --fechar          read-only: what changed in git (uncommitted + today's commits) and is
                   in NO active US's "Código tocado" — the map is incomplete or the work
                   leaked. /fechar runs it
@@ -786,7 +791,7 @@ rather than final text.
 node teste.mjs
 ```
 
-742 checks, no dependencies. It covers the invariants that protect other
+753 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

@@ -1719,6 +1719,57 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(a);
 }
 
+// ── 9w9. US-124: --worktrees groups every worktree but the main one and writes nothing. Needs git on PATH.
+{
+  const a = arena('worktrees');
+  if (spawnSync('git', ['--version']).status !== 0) { console.log('  - 9w9 pulado: precisa de git no PATH (11 checks)'); skipped += 11; }
+  else {
+    const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
+    const strip = (r) => r.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+    const oneLine = (r, re) => r.status === 0 && strip(r).split(/agent memory: .*\n/)[1].trim().split('\n').length === 1 && re.test(r.stdout);   // after the header every command prints
+    const outside = run(a, '--worktrees');
+    check('US-124: fora de um repositório git, uma linha e sai 0', oneLine(outside, /não é um repositório git/), outside.stdout + outside.stderr);
+    // autocrlf off in the repo: marvin runs with a fake HOME and would not see the machine's global setting
+    git(a.proj, 'init', '-q'); git(a.proj, 'config', 'core.autocrlf', 'false'); git(a.proj, 'add', '-A'); git(a.proj, 'commit', '-q', '-m', 'base');
+    const only = run(a, '--worktrees');
+    check('US-124: só a principal, uma linha e sai 0', oneLine(only, /nenhuma além da principal/), only.stdout + only.stderr);
+    const add = (nome) => { const d = path.join(a.base, nome); git(a.proj, 'worktree', 'add', '-q', d, '-b', nome.replace(/ /g, '-')); return d; };
+    const safe = add('wt segura'), dirty = add('wt-suja'), ahead = add('wt-frente'), locked = add('wt-travada'), gone = add('wt-sumida');
+    fs.writeFileSync(path.join(dirty, 'novo.txt'), 'x\n');
+    git(ahead, 'commit', '-q', '--allow-empty', '-m', 'frente');
+    const ignored = add('wt-ignorada'), special = add('wt$especial'), percent = add('wt%USERNAME%');
+    fs.appendFileSync(path.join(a.proj, '.git', 'info', 'exclude'), '.env\n');
+    fs.writeFileSync(path.join(ignored, '.env'), 'x\n');
+    git(a.proj, 'worktree', 'lock', locked);
+    fs.rmSync(gone, { recursive: true, force: true });
+    git(a.proj, 'config', 'status.showUntrackedFiles', 'no');
+    // a stale stat in the index is what makes a plain `git status` rewrite it
+    fs.utimesSync(path.join(safe, 'package.json'), new Date(2001, 0, 1), new Date(2001, 0, 1));
+    const snap = (d) => fs.readdirSync(d, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name)).map(e => {
+      const p = path.join(d, e.name);
+      return e.isDirectory() ? p + '/\n' + snap(p) : p + ' ' + (e.isFile() ? crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex') : 'link');
+    }).join('\n');
+    const state = () => snap(a.base) + git(a.proj, 'worktree', 'list', '--porcelain').stdout;
+    const before = state();
+    const r = run(a, '--worktrees'), s = strip(r);
+    const after = state();
+    const sec = (title) => (s.match(new RegExp(title + ' \\(\\d+\\):\\n([\\s\\S]*?)(?:\\n\\n|$)')) || [, ''])[1];
+    const only1 = (title, nome) => { const b = sec(title).trim().split('\n'); return b.length === 1 && b[0].includes(nome); };
+    check('US-124: limpa e já no HEAD (caminho com espaço) sai como segura, com o comando entre aspas', only1('seguras para remover', '') && /git worktree remove "[^"\n]*\/wt segura"/.test(sec('seguras para remover')), s + r.stderr);
+    check('US-124: arquivo não rastreado (mesmo com showUntrackedFiles=no) vai para "não commitadas"', only1('não commitadas', 'wt-suja'), s);
+    check('US-124: commit fora do HEAD vai para o grupo 3', only1('fora do HEAD da principal', 'wt-frente'), s);
+    check('US-124: travada e ausente do disco saem à parte', /wt-travada — travada/.test(sec('à parte')) && /wt-sumida — ausente do disco/.test(sec('à parte')), s);
+    check('US-124: só o grupo 1 recebe o comando', (s.match(/git worktree remove/g) || []).length === 1, s);
+    check('US-124: sai 0 e nada muda no disco nem na lista de worktrees', r.status === 0 && before === after);
+    check('US-124: limpa com arquivo ignorado não é segura: sai à parte, dizendo qual', /wt-ignorada — limpa, mas com arquivos ignorados: \.env/.test(sec('à parte')), s);
+    check('US-124: caminho com caractere especial não recebe comando', /wt\$especial" — caminho com caractere especial; remova à mão/.test(sec('à parte')) && /wt%USERNAME%" — caminho com caractere especial/.test(sec('à parte')), s);
+    const inside = strip(run({ ...a, proj: safe }, '--worktrees'));
+    check('US-124: a worktree atual não recebe comando', /wt segura — é a atual/.test(inside) && !/git worktree remove/.test(inside), inside);
+    git(a.proj, 'worktree', 'unlock', locked);
+  }
+  cleanup(a);
+}
+
 // ── 9x. --status --html: the only form of --status that writes — and only in .marvin/.status/,
 //     git-ignored. One point per COMMIT (git date, not Date.now()): two runs on the same
 //     commit do not duplicate. Without --html the jsonl is not born. The HTML opens offline: inline JSON.

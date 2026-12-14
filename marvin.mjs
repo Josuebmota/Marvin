@@ -223,6 +223,11 @@ Flags:
                     waiting for exactly one US, the ones waiting for 2+, and invalid
                     dependencies (unknown id, cycle). Reads \`**Depende de:** US-1, US-2\` or
                     the free text ("Depende da US-108", "Espera a US-76")
+  --worktrees       read-only: the git worktrees but the main one — safe to remove (clean and
+                    already in the main HEAD; prints the \`git worktree remove\`), with
+                    uncommitted changes, or clean with commits outside HEAD. Locked, prunable,
+                    the current one, those with ignored files and those whose path has a special
+                    character go apart, without command. Removes nothing
   --us <caminho>    open a US: Novos|Manutencao/<Epic>/<Feature>/<US> — creates the
                     Sobre.md chain that is missing and adds the pointer to the note
      --refinada     the US is born \`estado: refinada\` — refined, in the queue, NOT in the
@@ -2128,6 +2133,55 @@ if (hasFlag('--prontas')) {
   if (p.invalidas.length) {
     log(`\n  dependência inválida (${p.invalidas.length}):`);
     for (const x of p.invalidas) info((x.n.id || nome(x.n)) + ' — ' + x.motivo);
+  }
+  process.exit(0);
+}
+
+// ── --worktrees (US-124): read-only. Every worktree but the main one (git lists it first), in three groups;
+//     only the safe one gets the remove command, and nothing is ever removed here. The rest without command go apart.
+if (hasFlag('--worktrees')) {
+  // --no-optional-locks: a plain `git status` may rewrite the worktree's index. null = git said no.
+  const git = (cwd, ...args) => { try { return execFileSync('git', ['--no-optional-locks', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
+  // -z keeps a newline inside a path in one field; git < 2.36 has no -z
+  const list = git(ROOT, 'worktree', 'list', '--porcelain', '-z') ?? git(ROOT, 'worktree', 'list', '--porcelain')?.replace(/\r?\n/g, '\0');
+  if (list === undefined) { log('worktrees: aqui não é um repositório git.'); process.exit(0); }
+  const [main, ...others] = list.split('\0\0').filter(b => b.trim()).map(b => Object.fromEntries(
+    b.split('\0').filter(Boolean).map(l => { const [k, ...v] = l.split(' '); return [k, v.join(' ')]; })));
+  if (!others.length) { log('worktrees: nenhuma além da principal.'); process.exit(0); }
+  const safe = [], dirty = [], ahead = [], apart = [];
+  const real = (p) => { try { p = fs.realpathSync.native(p); } catch {} return process.platform === 'win32' ? p.toLowerCase() : p; };
+  const here = real((git(ROOT, 'rev-parse', '--show-toplevel') ?? ROOT).replace(/\r?\n$/, ''));
+  // allow-list: what survives inside double quotes in bash, PowerShell and cmd (no $ ` % ! \ or curly quotes); an unknown key is a
+  // path cut by a newline (the plain porcelain of an old git)
+  const unquotable = (w) => !/^[\p{L}\p{M}\p{N} _.\/:@+,=~()'&-]+$/u.test(w.worktree) || Object.keys(w).some(k => !/^(worktree|HEAD|branch|bare|detached|locked|prunable)$/.test(k));
+  for (const w of others) {
+    const dir = w.worktree;
+    if ('locked' in w) { apart.push(dir + ' — travada' + (w.locked ? ': ' + w.locked : '')); continue; }
+    if ('prunable' in w || !fs.existsSync(dir)) { apart.push(dir + ' — ausente do disco (prunable)'); continue; }
+    // explicit flags: a `status.showUntrackedFiles=no` in the config must not turn a dirty worktree into a safe one
+    const status = git(dir, 'status', '--porcelain', '--ignored', '--untracked-files=normal', '--ignore-submodules=none');
+    if (status === null) apart.push(dir + ' — git status falhou');
+    else if (status.split('\n').some(l => l && !l.startsWith('!! '))) dirty.push(dir);
+    else if (git(ROOT, 'merge-base', '--is-ancestor', w.HEAD, main.HEAD) === null) ahead.push(dir);
+    else {
+      // `git worktree remove` deletes ignored files (.env, local memory) without asking
+      const ignored = status.split('\n').filter(Boolean).map(l => l.slice(3));
+      if (ignored.length) apart.push(dir + ' — limpa, mas com arquivos ignorados: ' + ignored.slice(0, 3).join(', ') + (ignored.length > 3 ? ' e mais ' + (ignored.length - 3) : ''));
+      else if (real(dir) === here) apart.push(dir + ' — é a atual (o comando está rodando nela)');
+      else if (unquotable(w)) apart.push(JSON.stringify(dir) + ' — caminho com caractere especial; remova à mão');
+      else safe.push(dir);
+    }
+  }
+  log('\x1b[1mworktrees\x1b[0m — read-only\n');
+  log(`  seguras para remover (${safe.length}):`);
+  for (const d of safe) info('git worktree remove "' + d + '"');
+  log(`\n  com alterações não commitadas (${dirty.length}):`);
+  for (const d of dirty) info(d);
+  log(`\n  limpas, com commits fora do HEAD da principal (${ahead.length}):`);
+  for (const d of ahead) info(d);
+  if (apart.length) {
+    log(`\n  à parte (${apart.length}):`);
+    for (const d of apart) info(d);
   }
   process.exit(0);
 }

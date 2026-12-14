@@ -422,6 +422,11 @@ turno relê o contexto inteiro.
                   as que esperam exatamente uma US, as que esperam 2 ou mais e as
                   dependências inválidas (id inexistente, ciclo). Lê `**Depende de:** US-1, US-2`
                   ou o texto livre ("Depende da US-108", "Espera a US-76")
+--worktrees       só leitura: as worktrees do git menos a principal — seguras para remover
+                  (limpas e já no HEAD da principal; imprime o `git worktree remove`), com
+                  alterações não commitadas, ou limpas com commits fora do HEAD. Travadas,
+                  ausentes do disco (prunable), a atual, as com arquivos ignorados e as de caminho
+                  com caractere especial vão à parte, sem comando. Não remove nada
 --fechar          só leitura: o que mudou no git (não commitado + commits de hoje) e NÃO
                   está no "Código tocado" de nenhuma US ativa — o mapa está incompleto ou o
                   trabalho vazou. O /fechar roda
@@ -775,7 +780,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-742 verificações, zero dependência. Cobre os invariantes que protegem o disco
+753 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:
