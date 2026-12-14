@@ -41,3 +41,5 @@ passo 2 do `/us`, agora com dono explícito; não é uma etapa nova.
   explain` rodam sobre cada símbolo do *Código tocado*, e o *Time* registra o que eles
   responderam. O grafo é mantido fresco pelo hook `post-commit` (`marvin --graphify
   --graphify-git-hook`). Grep/Glob seguem só para localizar.
+- **Tema (US-125):** ao montar o *Time*, liste `Contexto/Temas/` (Glob) e ligue em *Fluxos ligados*
+  o tema que a atividade toca ([desenho](../../Arquitetura/conhecimento-por-tema.md)).

@@ -37,6 +37,7 @@ As restrições de desenho e o porquê de cada uma. Regime: acrescenta, nunca so
 - [higiene-repo-publico](Arquitetura/higiene-repo-publico.md) — as três camadas do git que a auditoria varre
 - [publicacao-no-npm](Arquitetura/publicacao-no-npm.md) — o pacote, o nome ocupado e o 2FA por security key
 - [junction-quebrada](Arquitetura/junction-quebrada.md) — a receita manual para a junction de OUTRO projeto
+- [conhecimento-por-tema](Arquitetura/conhecimento-por-tema.md) — nó por tema em `Temas/`, lido só quando a US liga
 
 ## Em andamento
 
