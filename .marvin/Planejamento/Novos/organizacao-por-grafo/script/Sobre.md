@@ -32,6 +32,11 @@ pai: ../Sobre.md
 - [US-85-anotadas-no-status-do-terminal](US-85-anotadas-no-status-do-terminal/Sobre.md)
 - [US-118-arquivar-us-concluida-e-estado-que-envelhece](US-118-arquivar-us-concluida-e-estado-que-envelhece/Sobre.md)
 - [US-122-melhorias-uso-com-muitas-us-em-paralelo](US-122-melhorias-uso-com-muitas-us-em-paralelo/Sobre.md)
+- [US-128-status-confere-a-base](US-128-status-confere-a-base/Sobre.md)
+- [US-129-papel-velho-ou-por-preencher](US-129-papel-velho-ou-por-preencher/Sobre.md)
+- [US-132-temporarios-esquecidos](US-132-temporarios-esquecidos/Sobre.md)
+- [US-133-segredos-em-subpastas](US-133-segredos-em-subpastas/Sobre.md)
+- [US-134-segundo-marvin-em-subrepo](US-134-segundo-marvin-em-subrepo/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.
