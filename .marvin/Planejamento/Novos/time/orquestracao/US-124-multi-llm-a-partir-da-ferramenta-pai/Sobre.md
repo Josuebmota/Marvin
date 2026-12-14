@@ -35,6 +35,7 @@ Nenhuma por enquanto.
 
 ## Rumo
 - **11/12/2026** — anotada a pedido do dono ("Sim, anotar"), logo depois da US-123. Origem: a conversa sobre usar o Marvin por Claude, Codex, Cursor ou Gemini e fazer outras LLMs trabalharem juntas a partir de uma delas. Sem fonte externa lida ainda. Falta para virar `refinada`: ❓ 1 e 2, *Código tocado*, *Time*; o `/refinar` decide se funde com as US-109 e 110.
+- **14/12/2026** — o dono quer o **Claude como pai chamando o OpenCode** como primeiro executor ([relatório](../../../../../Contexto/Fontes/reels-2026-12-14.md)). Conferido só pela ajuda do comando: o OpenCode 1.17.11 está instalado na máquina e tem `opencode run "tarefa" -m provedor/modelo --format json`; **nenhuma chamada real feita**. Onde a chave fica e se o compartilhamento vem ligado: não conferido. O provedor escolhido recebe o código (ver os termos da NVIDIA na US-108). `t3code` fica como observação: comanda várias ferramentas, mas uma não delega à outra.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

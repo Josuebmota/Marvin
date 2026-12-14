@@ -13,6 +13,8 @@ pai: ../Sobre.md
 - [US-88-travas-por-hook](US-88-travas-por-hook/Sobre.md)
 - [US-121-skill-so-o-necessario](US-121-skill-so-o-necessario/Sobre.md)
 - [US-124-multi-llm-a-partir-da-ferramenta-pai](US-124-multi-llm-a-partir-da-ferramenta-pai/Sobre.md)
+- [US-125-conhecimento-por-tipo-de-trabalho](US-125-conhecimento-por-tipo-de-trabalho/Sobre.md)
+- [US-126-regra-de-depuracao](US-126-regra-de-depuracao/Sobre.md)
 
 ## Rumo
 - **15/10/2026** — aberta com a arquitetura [equipe-barata](../../../../Contexto/Arquitetura/equipe-barata.md).
