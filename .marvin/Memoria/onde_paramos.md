@@ -5,7 +5,7 @@ description: "ÚNICA porta de entrada do Marvin. Só ponteiros para as US em and
 tags: [moc, entrada]
 metadata:
   type: project
-  atualizado: 2026-11-04
+  atualizado: 2026-12-14
 ---
 
 # ▶ ONDE PARAMOS
@@ -19,11 +19,11 @@ metadata:
 > - Criar `onde_paramos_<data>.md` **ou uma seção de relato aqui dentro** é o mesmo erro:
 >   o histórico já está no `git log`, e o porquê já está no Rumo da US.
 
-**Atualizado:** 04/11/2026
+**Atualizado:** 14/12/2026
 
 ## Em andamento
 
-- ⚪ [equipe-barata](../Contexto/Arquitetura/equipe-barata.md) — última release registrada 3.4.4; nenhuma US ativa. Serena fechada `usa: não` (US-107a/b); US-102, 88 e 89 desenvolvidas e concluídas em 04/11 (teste 727), sem commit de release. Próximo passo: a release (3.4.5: as entradas de `UPDATES` já usam essa versão) e depois `/refinar`; a fila refinada está vazia. Segue pendente: item 5 da US-88 (conferir a partir de 18/11 se há commit de código sem teste)
+- ⚪ [equipe-barata](../Contexto/Arquitetura/equipe-barata.md) — nenhuma US ativa. Próximo passo: `/retomar`, porta 1, e desenvolver uma ilha da fila (`marvin --status`); o que entrou depois da tag v3.4.5 ainda não foi publicado. Segue sem conferir: item 5 da US-88 (a partir de 18/11, se há commit de código sem teste)
 
 ## Pausadas
 

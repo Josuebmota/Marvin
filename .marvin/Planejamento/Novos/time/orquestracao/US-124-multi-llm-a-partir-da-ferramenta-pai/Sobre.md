@@ -26,6 +26,7 @@ _(Resolvidas pelo dono em 14/12: pai = Claude chamando o OpenCode; ganho = baixa
 [delegacao](../../../../../Contexto/Fluxos/delegacao.md) · [controles](../../../../../Contexto/Fluxos/delegacao/controles.md) · relacionadas: [US-110](../../../ferramentas-opcionais/adaptadores/US-110-freellmapi-mcp-par-medido/Sobre.md) (mesma pergunta por outro canal: usar os mesmos critérios e o mesmo braço A).
 
 ## Código tocado
+- `marvin.mjs` e `teste.mjs` — `marvin --worktrees`, a tarefa do par (commit `6c6f87d`; anotado no fechamento de 14/12/2026)
 - `.marvin/Contexto/Fluxos/delegacao/multi-llm.md` — arquivo novo, só depois do `sim`; `marvin.mjs` sem mudança
 
 ## Time
