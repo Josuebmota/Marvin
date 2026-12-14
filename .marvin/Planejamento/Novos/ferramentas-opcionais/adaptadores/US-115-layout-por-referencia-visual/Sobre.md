@@ -1,9 +1,9 @@
 ---
 tipo: us
-estado: anotada
+estado: refinada
 pai: ../Sobre.md
 name: US-115-layout-por-referencia-visual
-description: "Anotada: o Marvin dá suporte a montar um site a partir de uma referência visual (landing longa de fintech)? Hoje há papéis, Playwright e Impeccable oferecido, mas nenhum método de referência → layout, e direção visual nunca foi medida."
+description: "Método escrito para montar layout a partir de uma referência visual, como referência interna não validada; sem código e sem par de design."
 ---
 # US-115 — layout a partir de uma referência visual
 
@@ -16,29 +16,29 @@ description: "Anotada: o Marvin dá suporte a montar um site a partir de uma ref
 - diretoria, guias, FAQ em acordeão, CTA final, rodapé jurídico longo e botão flutuante de WhatsApp.
 Padrões recorrentes: cards com ícone ou imagem, badges de status, numeração, blocos de aviso com fundo próprio. Nada exige backend: é landing estática com um widget.
 
-**Pronto quando:** _(rascunho, o `/refinar` fecha)_
-1. **Método escrito** em `Contexto/Fluxos/layout-por-referencia.md` (genérico, sem stack nem caminho, invariante 4): capturar a referência renderizada (desktop e mobile, com o Playwright, e o CSS computado só para ler tokens), quebrar em seções, fixar tokens (cor, tipo, espaçamento), implementar seção por seção (`design` para estado e acessibilidade, `dev-front` para o componente), comparar por captura a cada seção, e fechar com `qa` + Playwright.
-2. **Decisão sobre medir:** o método vale sem par? Ou um **par de direção visual** (ECC `frontend-design-direction`, `design-system`, `frontend-a11y` × Impeccable `critique`/`audit`) reabre a linha `impeccable` do [ferramentas.md](../../../../../ferramentas.md) com critério numérico (custo ≤ +10%, aceite igual ou melhor)?
-3. Se o par rodar: a tarefa é uma landing pequena a partir de uma referência, aceite escondido e captura por estado.
+**Pronto quando:**
+1. `.marvin/Contexto/Arquitetura/layout-por-referencia.md` descreve o método (genérico, sem stack nem caminho): capturar a referência renderizada em desktop e mobile, quebrar em seções, fixar tokens, implementar seção por seção, comparar por captura, fechar com `qa`.
+2. O nó se declara "referência interna, não validada" e ganha uma linha na seção Fluxos de `.marvin/Contexto/Sobre.md`.
+3. Sem URL, texto, imagem ou marca da referência (repo público).
 
-**Não entra:** clonar pixel a pixel um site de terceiro; copiar texto, imagem, marca ou o conteúdo regulatório da referência; código de landing no repo do Marvin (o `package.json` nunca terá `dependencies` nem front); mexer no `ECC_PLAN` para instalar skills de front (outra US, só depois de medir); instalar o Impeccable pelo usuário; nenhum agente ganha linha mandando usá-lo.
+**Não entra:** par de design (Impeccable, ECC, emilkowalski/skills); clonar site de terceiro; código de landing; `ECC_PLAN`; levar o método aos projetos montados.
 
 ## Perguntas
-- ❓ 1. Método sem medição primeiro (item 1) ou já o par de direção visual (itens 2 e 3)? Proposta: item 1 antes, porque custa um arquivo e o par só decide o `usa` do Impeccable.
-- ❓ 2. Qual projeto seu serve de campo do par (com front e landing)? O Parci já tem landing e o Impeccable instalado ([US-104](../US-104-impeccable-opcional/Sobre.md)).
-- ❓ 3. Vale registrar a URL da referência na US? **Não gravei:** o repo é público; fica com o dono.
+Nenhuma para o método. ❓ 2 (projeto de campo) e ❓ 3 (URL) só valem se o par for aberto, em outra US.
 
 ## Fluxos ligados
 _(a preencher no `/refinar`)_ O fluxo novo seria `layout-por-referencia.md`; hoje: [delegacao](../../../../../Contexto/Fluxos/delegacao.md).
 
 ## Código tocado
-_(a preencher no `/refinar`)_ Se só o método (item 1): nenhum código, só um nó em `Contexto/Fluxos/`. Se virar oferta ou instalação de skill: `marvin.mjs` — `OPTIONAL_TOOLS`, `ECC_PLAN`.
+- `.marvin/Contexto/Arquitetura/layout-por-referencia.md` (novo) e `.marvin/Contexto/Sobre.md` (uma linha). Nenhum código.
+
+Grafo (14/12/2026): sem símbolo de código.
 
 ## Time
-_(a preencher no `/refinar`)_
-
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
+| 1 escrever o método e o link | sessão principal | Sonnet · médio | um nó de referência | pendente |
+| 2 conferir que é genérico e sem dado da referência | po | Sonnet · baixo | aceite de documento | pendente |
 
 ## Skills
 Nenhuma por enquanto. Candidatas, só se o par rodar: `impeccable` (já oferecido), `frontend-design-direction`, `design-system`, `frontend-a11y` (catálogo do ECC, não instaladas).
@@ -47,6 +47,7 @@ Nenhuma por enquanto. Candidatas, só se o par rodar: `impeccable` (já oferecid
 - **12/11/2026** — anotada a pedido do dono ("US anotada"), depois da pergunta "o Marvin daria suporte a gerar um site como esse" e de ele querer guardar a abordagem de layout nas possibilidades do Marvin. Não existe um "glossário de possibilidades" no repo; o `Equipe.md` é glossário de papéis (genérico, só papéis), então a opção escolhida foi a US anotada. Falta para virar `refinada`: ❓ 1 a 3, *Código tocado* pelo grafo, *Time*.
 - **10/12/2026** — crivo `tl` + `po`, segue `anotada`. `po`: pedida uma vez e a direção visual nunca foi medida; método sem medição é especulação; funde a ❓ 2 com a ❓4 da US-104 e a ❓2 da US-117 (mesmo projeto de campo, o Parci); última da fila. `tl`: o item 1 não toca código (só uma linha em `.marvin/Contexto/Sobre.md`, seção Fluxos). **Ressalva:** em `Contexto/Fluxos/` o método não chega aos projetos montados (o README gerado diz que a pasta é do produto, e o Marvin não tem front); sugestão: pôr em `Contexto/Arquitetura/` e declarar "referência interna, não validada". Levar o método aos projetos montados seria outra US (template, marca em `UPDATES`, invariante 4). Esperando as ❓ 1 a 3.
 - **14/12/2026** — o dono quer que o Marvin "aprenda a ser um front melhor": [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT; `animate`, `break-ui`, `fix-layout-shift`, `mobile-native`, `pick-ui-library`, entre outras) entra como **um braço do próximo par de design** ([relatório](../../../../../Contexto/Fontes/reels-2026-12-14.md)). Aceite verificável escrito antes; comparação visual às cegas pelo dono. Instalação e custo de contexto: não conferidos.
+- **14/12/2026** — refinada: o dono escolheu o método escrito antes do par. O `po` considerou método sem medição especulação (10/12) e o colocava por último na fila.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
