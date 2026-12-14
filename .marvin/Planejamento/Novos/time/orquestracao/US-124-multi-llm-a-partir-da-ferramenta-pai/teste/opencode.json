@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "permission": {
+    "edit": "allow",
+    "bash": {
+      "*": "deny",
+      "node teste.mjs": "allow",
+      "node marvin.mjs --worktrees": "allow",
+      "git status*": "allow",
+      "git diff*": "allow"
+    },
+    "webfetch": "deny",
+    "external_directory": "deny"
+  }
+}
