@@ -2794,7 +2794,9 @@ const eccAgent = (txt, id) => {
     'Seu esforço vem fixado na chamada e você não o muda. Se, no meio, a etapa bater num sinal alto que o *Time* não listou (spec ambígua, toca invariante fora do combinado, escopo maior que o pedido), **pare e devolva** a quem chamou: `etapa mais difícil que o Time previu: <sinal>`, com o `git diff --stat` do que já mexeu ou "não alterei nada". Não tente resolver; quem chamou leva ao `tl`, que decide a subida.'].join(nl));
   if (!txt.includes('## Escopo mínimo')) blocks.push([
     '## Escopo mínimo', '',
-    'Faça só o que o *Pronto quando* da etapa pede; reutilize o que já existe antes de escrever; diff pequeno é meta. **Nunca corte caso de borda que o *Pronto quando* lista ou que a idempotência exige.** Antes de dar por pronto, releia o *Pronto quando* item a item.'].join(nl));
+    'Faça só o que o *Pronto quando* da etapa pede; reutilize o que já existe antes de escrever; diff pequeno é meta. **Nunca corte caso de borda que o *Pronto quando* lista ou que a idempotência exige.**',
+    'Ao depurar: reproduza a falha, ache a causa, corrija na origem (não no sintoma) e deixe um teste.',
+    'Ao entregar, liste o que passou do pedido e por quê; legado só se o dono mandar. Antes de dar por pronto, releia o *Pronto quando* item a item.'].join(nl));
   if (blocks.length) out += (out.endsWith('\n') ? '' : nl) + nl + blocks.join(nl + nl) + nl;
   return out;
 };
@@ -4361,6 +4363,10 @@ Feche a sessão. O par do \`/retomar\`: nada do que foi descoberto hoje pode fic
 6. Diga se é hora de um chat novo — a regra está no rodapé do \`/retomar\` — e, se for, **qual
    seria a primeira frase** dele.
 
+## Passou do pedido
+
+Antes de encerrar, liste o que foi alterado ou criado além do pedido original e o motivo de cada item (se nada passou, diga "nada"). Legado só entra se o dono mandar.
+
 $ARGUMENTS
 `);
     ok('.claude/commands/fechar.md  → /fechar closes the session; the pair of /retomar');
@@ -5673,6 +5679,9 @@ const UPDATES = [
   { arquivo: path.relative(ROOT, path.join(DOCS, 'Planejamento', 'README.md')).replace(/\\/g, '/'),
     marca: /motivo\s+da\s+nova\s+começa\s+com\s+`sobe:`/, soCom: !OLD_LAYOUT, desde: '3.4.5',
     o_que: 'the Time example of a step up — previous row `reprovado`, the new row\'s reason starts with `sobe:` (--status counts them)' },
+  // US-121: /fechar closes with a "Passou do pedido" section listing anything beyond the request and why.
+  { arquivo: '.claude/commands/fechar.md', marca: /##\s+Passou\s+do\s+pedido/i, soCom: !OLD_LAYOUT, desde: '3.4.6',
+    o_que: 'the "Passou do pedido" section — list what went beyond the original request and the reason for each item' },
 ];
 
 const out = UPDATES.filter(a => {
@@ -5681,8 +5690,8 @@ const out = UPDATES.filter(a => {
   if (!fs.existsSync(p)) return false; // does not exist: the steps above already create it
   try { return !a.marca.test(fs.readFileSync(p, 'utf8')); } catch { return false; }
 });
-// US-97: an agent this script copied from the ECC (frontmatter says `# origem: ECC`) before 3.4.4 has no
-// "Devolução" block. Hand-written agents are the human's: no warning. Pure read, the file is not rewritten.
+// US-97/126/121: an agent this script copied from the ECC (frontmatter says `# origem: ECC`) before a
+// block or rule existed lacks it. Hand-written agents are the human's: no warning. Pure read, never rewritten.
 try {
   const dir = path.join(ROOT, '.claude', 'agents');
   for (const f of fs.readdirSync(dir).sort()) {
@@ -5690,9 +5699,16 @@ try {
     let txt;
     try { txt = fs.readFileSync(path.join(dir, f), 'utf8'); } catch { continue; }   // one unreadable entry must not silence the rest
     const fm = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (!fm || !/^# origem: ECC/m.test(fm[1]) || txt.includes('etapa mais difícil que o Time previu')) continue;
-    out.push({ arquivo: '.claude/agents/' + f, desde: '3.4.4',
-      o_que: 'the "Devolução" block: this ECC agent copy lacks it, so a subagent with fixed effort cannot hand back "etapa mais difícil que o Time previu"' });
+    if (!fm || !/^# origem: ECC/m.test(fm[1])) continue;
+    if (!txt.includes('etapa mais difícil que o Time previu'))
+      out.push({ arquivo: '.claude/agents/' + f, desde: '3.4.4',
+        o_que: 'the "Devolução" block: this ECC agent copy lacks it, so a subagent with fixed effort cannot hand back "etapa mais difícil que o Time previu"' });
+    if (!/reproduza\s+a\s+falha[\s\S]*?corrija\s+na\s+origem/i.test(txt))
+      out.push({ arquivo: '.claude/agents/' + f, desde: '3.4.6',
+        o_que: 'the debugging rule: add to its "## Escopo mínimo": "Ao depurar: reproduza a falha, ache a causa, corrija na origem (não no sintoma) e deixe um teste."' });
+    if (!/passou\s+do\s+pedido/i.test(txt))
+      out.push({ arquivo: '.claude/agents/' + f, desde: '3.4.6',
+        o_que: 'the "passou do pedido" line: add to its "## Escopo mínimo": "Ao entregar, liste o que passou do pedido e por quê; legado só se o dono mandar."' });
   }
 } catch { /* no agents dir: nothing to check */ }
 return out;

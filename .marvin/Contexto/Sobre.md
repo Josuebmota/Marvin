@@ -24,6 +24,7 @@ _(um fluxo entra aqui quando é analisado numa atividade — não antes)_
 
 - [delegacao](Fluxos/delegacao.md) — como uma tarefa sai da sessão principal e chega a um papel
 - [status-html](Fluxos/status-html.md) — `marvin --status --html`: a página derivada e o histórico por commit
+- [layout-por-referencia](Arquitetura/layout-por-referencia.md) — método para montar layout a partir de referência visual (referência interna, não validada)
 
 ## Arquitetura
 

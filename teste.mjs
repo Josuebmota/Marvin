@@ -2931,6 +2931,16 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   const tdd2 = rd(a, '.claude', 'agents', 'tdd-guide.md');
   check('US-96: segunda rodada não repete os blocos (mesma contagem, arquivo idêntico)',
         tdd2 === tdd && count(tdd2, /etapa mais difícil que o Time previu/g) === 2 && count(tdd2, /## Escopo mínimo/g) === 1, tdd2);
+  check('US-126: o agente novo do ECC traz a regra de depuração no Escopo mínimo, uma vez só, e o passo 10 não o avisa',
+        [tdd, cr].every(s => /Ao depurar: reproduza a falha, ache a causa, corrija na origem \(não no sintoma\) e deixe um teste\./.test(s)
+          && count(s, /reproduza\s+a\s+falha/g) === 1)
+        && tdd2 === tdd && count(tdd2, /reproduza\s+a\s+falha/g) === 1
+        && !/debugging rule/.test(again), tdd);
+  check('US-121: o agente novo do ECC traz a linha "passou do pedido" no Escopo mínimo, uma vez só, e o passo 10 não o avisa',
+        [tdd, cr].every(s => /Ao entregar, liste o que passou do pedido e por quê; legado só se o dono mandar\./.test(s)
+          && count(s, /passou\s+do\s+pedido/g) === 1)
+        && tdd2 === tdd && count(tdd2, /passou\s+do\s+pedido/g) === 1
+        && !/passou do pedido/.test(again), tdd);
   cleanup(a);
 
   // US-96: the end of line of the catalog file is kept, and a text that already carries a block does not get it again
@@ -2956,16 +2966,18 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   check('US-96: o agente que já existia também não ganha a Devolução nem o Escopo mínimo', !/Devolução|Escopo mínimo/.test(rd(d, '.claude', 'agents', 'tdd-guide.md')));
   cleanup(d);
 
-  // US-97: step 10 warns about an ECC copy without the Devolução block (pure read); a hand-written agent is the human's
+  // US-97/126/121: step 10 warns about an ECC copy without Devolução, debugging or "passou do pedido" (pure read); hand-written agents are the human's
   const u = arena('us97-aviso');
   const ag = (name, extra, body) => '---\nname: ' + name + '\ndescription: x\nmodel: sonnet\n' + extra + '---\n\n# ' + name + '\n' + body;
   const devol = '\n## Devolução: etapa mais difícil que o Time previu\n\nPare e devolva.\n';
+  const regras = '\n## Escopo mínimo\n\nAo depurar: reproduza a falha, ache a causa, corrija na origem (não no sintoma) e deixe um teste.\nAo entregar, liste o que passou do pedido e por quê; legado só se o dono mandar.\n';
   fs.mkdirSync(path.join(u.proj, '.claude', 'agents'), { recursive: true });
   const wr = (n, s) => fs.writeFileSync(path.join(u.proj, '.claude', 'agents', n + '.md'), s);
   wr('ecc-sem', ag('ecc-sem', '# origem: ECC (MIT)\n', ''));
-  wr('ecc-com', ag('ecc-com', '# origem: ECC (MIT)\n', devol));
+  wr('ecc-com', ag('ecc-com', '# origem: ECC (MIT)\n', devol + regras));
+  wr('ecc-velho', ag('ecc-velho', '# origem: ECC (MIT)\n', devol));
   wr('mao-sem', ag('mao-sem', '', ''));
-  const snapU = () => JSON.stringify(['ecc-sem', 'ecc-com', 'mao-sem'].map(n => rd(u, '.claude', 'agents', n + '.md')));
+  const snapU = () => JSON.stringify(['ecc-sem', 'ecc-com', 'ecc-velho', 'mao-sem'].map(n => rd(u, '.claude', 'agents', n + '.md')));
   const bu = snapU();
   const ru = run(u, '--no-git', '--no-questions');
   check('US-97: agente copiado do ECC sem a Devolução: o passo 10 cita o arquivo, com desde 3.4.4, e não o reescreve',
@@ -2974,6 +2986,16 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
         !/agents\/ecc-com\.md — missing/.test(ru.stdout), ru.stdout.slice(-700));
   check('US-97: agente escrito à mão (sem `# origem: ECC`) e sem a Devolução não gera aviso',
         !/agents\/mao-sem\.md — missing/.test(ru.stdout), ru.stdout.slice(-700));
+  check('US-126: cópia ECC sem regra de depuração: o passo 10 avisa com desde 3.4.6 e diz como receber, sem reescrever; com a regra ou à mão não avisa',
+        /agents\/ecc-velho\.md — missing[^\n]*debugging rule: add to its[^\n]*Ao depurar: reproduza a falha[^\n]*\(desde 3\.4\.6\)/.test(ru.stdout)
+        && !/agents\/ecc-com\.md — missing[^\n]*debugging rule/.test(ru.stdout)
+        && !/agents\/mao-sem\.md — missing/.test(ru.stdout)
+        && snapU() === bu, ru.stdout.slice(-900));
+  check('US-121: cópia ECC sem "passou do pedido": o passo 10 avisa com desde 3.4.6, sem reescrever; com a linha ou à mão não avisa',
+        /agents\/ecc-velho\.md — missing[^\n]*passou do pedido[^\n]*\(desde 3\.4\.6\)/.test(ru.stdout)
+        && !/agents\/ecc-com\.md — missing[^\n]*passou do pedido/.test(ru.stdout)
+        && !/agents\/mao-sem\.md — missing/.test(ru.stdout)
+        && snapU() === bu, ru.stdout.slice(-900));
   cleanup(u);
 
   // skills are copied whole (the folder), and only the ones the stack asks for
@@ -3810,6 +3832,35 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   fs.writeFileSync(rf, rt.replace(/## Devolução[\s\S]*?(?=## Higiene)/, ''));
   const old92 = run(a, '--no-git', '--no-questions').stdout;
   check('US-92: agents/README sem a Devolução ganha o aviso do passo 10', /10\. Updates/.test(old92) && /Devolução/.test(old92), old92.slice(-600));
+  cleanup(a);
+}
+
+// ── US-121. /fechar carries "Passou do pedido" (with reason); older /fechar gets the step 10 warning (3.4.6);
+//     running twice and --regenerar do not duplicate the section.
+{
+  const a = arena('us121-fechar');
+  run(a, '--no-git', '--no-questions');
+  const ff = path.join(a.proj, '.claude', 'commands', 'fechar.md');
+  const ft = fs.readFileSync(ff, 'utf8');
+  const count = (s, re) => (s.match(re) || []).length;
+  check('US-121: /fechar gerado traz a seção Passou do pedido com o motivo, uma vez só',
+    /##\s+Passou\s+do\s+pedido/.test(ft) && /motivo/.test(ft.slice(ft.indexOf('## Passou do pedido')))
+    && count(ft, /##\s+Passou\s+do\s+pedido/gi) === 1);
+  const r2 = run(a, '--no-git', '--no-questions');
+  check('US-121: segunda rodada não altera nem duplica /fechar e não dispara aviso da 3.4.6',
+    fs.readFileSync(ff, 'utf8') === ft && !/fechar\.md — missing[^\n]*Passou do pedido/.test(r2.stdout), r2.stdout.slice(-500));
+  const oldFt = ft.replace(/\r?\n## Passou do pedido[\s\S]*?(?=\r?\n\$ARGUMENTS)/, '');
+  fs.writeFileSync(ff, oldFt);
+  const rOld = run(a, '--no-git', '--no-questions');
+  check('US-121: /fechar antigo sem Passou do pedido ganha o aviso do passo 10 (desde 3.4.6) sem ser reescrito',
+    /fechar\.md — missing[^\n]*Passou do pedido[^\n]*\(desde 3\.4\.6\)/.test(rOld.stdout)
+    && fs.readFileSync(ff, 'utf8') === oldFt, rOld.stdout.slice(-600));
+  run(a, '--no-git', '--no-questions', '--regenerar');
+  const reg1 = fs.readFileSync(ff, 'utf8');
+  run(a, '--no-git', '--no-questions', '--regenerar');
+  const reg2 = fs.readFileSync(ff, 'utf8');
+  check('US-121: --regenerar devolve a seção ao /fechar e repetir não duplica',
+    count(reg1, /##\s+Passou\s+do\s+pedido/gi) === 1 && reg2 === reg1);
   cleanup(a);
 }
 

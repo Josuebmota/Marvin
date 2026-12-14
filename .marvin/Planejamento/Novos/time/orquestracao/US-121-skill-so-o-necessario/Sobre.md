@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 name: US-121-skill-so-o-necessario
 description: "Issue #13: o agente entrega além do pedido e ninguém lista o excesso (repetiu-se). Uma linha no bloco Escopo mínimo e no /fechar gerados; sem skill carregada sempre."
@@ -16,7 +16,7 @@ description: "Issue #13: o agente entrega além do pedido e ninguém lista o exc
 **Pronto quando:**
 1. O bloco `## Escopo mínimo` que o `eccAgent` anexa tem uma linha genérica: ao entregar, listar o que passou do pedido e por quê.
 2. O template do `/fechar` tem a seção "passou do pedido", com o motivo.
-3. Marca em `UPDATES` (`desde` = próxima versão, regex com `\s+`) avisa quem já montou; `--sync` leva a linha aos agentes e rodar duas vezes não duplica.
+3. Marca em `UPDATES` (`desde` = próxima versão, regex com `\s+`) avisa quem já montou; `/fechar` recebe a seção com `--regenerar`, a cópia ECC antiga recebe o aviso com a linha a colar (não existe `--sync`), e rodar duas vezes não duplica.
 4. `teste.mjs` cobre presença e idempotência; número de verificações atualizado nos dois READMEs; `tl` lê o diff.
 
 **Não entra:** skill nova carregada em toda sessão; a regra "1 linha pedido → entrega antes de editar"; o caso concreto do projeto de cliente (repo público).
@@ -36,9 +36,9 @@ Grafo (14/12/2026, fresco): `eccAgent` `affected` sem nós; `explain` mostra que
 ## Time
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
-| 1 texto das linhas, marca e teste | dev-back | Sonnet · médio | molde da US-96 | pendente |
-| 2 rodar teste.mjs e conferir em arena | qa | Sonnet · baixo | verificação | pendente |
-| 3 ler o diff | tl | Opus · baixo | toca UPDATES e template gerado | pendente |
+| 1 texto das linhas, marca e teste | dev-back | Sonnet · médio | molde da US-96 | feito (14/12) |
+| 2 rodar teste.mjs e conferir em arena | qa | Sonnet · baixo | verificação | feito (14/12) |
+| 3 ler o diff | tl | Opus · baixo | toca UPDATES e template gerado | feito (14/12) |
 
 ## Skills
 Nenhuma (a issue pede uma; o parecer recomenda regra no bloco já gerado, sem skill).
@@ -48,5 +48,8 @@ Nenhuma (a issue pede uma; o parecer recomenda regra no bloco já gerado, sem sk
 - **10/12/2026** — crivo `po` na triagem das anotadas: segue `anotada` (uma ocorrência, em projeto de cliente; espera a ❓ 1). Se refinar, o *Pronto quando* ganha: `--sync` duas vezes sem duplicar a linha, e a marca em `UPDATES` avisa quem já montou. Ordem: depois da US-117.
 - **14/12/2026** — refinada: o dono confirmou que o excesso se repetiu (❓ 1). Fazer em sequência com a US-126 (mesmo bloco).
 
+- **14/12/2026** — concluída. Implementação delegada ao `agy` (Gemini) a pedido do dono, no lugar do `dev-back` do *Time*. O `tl` reprovou a primeira versão: o aviso mandava apagar a cópia ECC, o que perderia edição de quem a ajustou; agora traz a linha a colar. O *Pronto quando* 3 citava `--sync`, que não existe: corrigido.
+
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+14/12/2026: `node teste.mjs` 761 passaram. `qa`: arena com cópia ECC antiga, `--dry-run` não escreve e segunda rodada não muda a árvore. `tl`: aprovado após a correção do aviso.

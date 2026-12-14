@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 name: US-115-layout-por-referencia-visual
 description: "Método escrito para montar layout a partir de uma referência visual, como referência interna não validada; sem código e sem par de design."
@@ -37,8 +37,8 @@ Grafo (14/12/2026): sem símbolo de código.
 ## Time
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
-| 1 escrever o método e o link | sessão principal | Sonnet · médio | um nó de referência | pendente |
-| 2 conferir que é genérico e sem dado da referência | po | Sonnet · baixo | aceite de documento | pendente |
+| 1 escrever o método e o link | sessão principal | Sonnet · médio | um nó de referência | feito (14/12) |
+| 2 conferir que é genérico e sem dado da referência | po | Sonnet · baixo | aceite de documento | feito (14/12) |
 
 ## Skills
 Nenhuma por enquanto. Candidatas, só se o par rodar: `impeccable` (já oferecido), `frontend-design-direction`, `design-system`, `frontend-a11y` (catálogo do ECC, não instaladas).
@@ -49,5 +49,8 @@ Nenhuma por enquanto. Candidatas, só se o par rodar: `impeccable` (já oferecid
 - **14/12/2026** — o dono quer que o Marvin "aprenda a ser um front melhor": [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT; `animate`, `break-ui`, `fix-layout-shift`, `mobile-native`, `pick-ui-library`, entre outras) entra como **um braço do próximo par de design** ([relatório](../../../../../Contexto/Fontes/reels-2026-12-14.md)). Aceite verificável escrito antes; comparação visual às cegas pelo dono. Instalação e custo de contexto: não conferidos.
 - **14/12/2026** — refinada: o dono escolheu o método escrito antes do par. O `po` considerou método sem medição especulação (10/12) e o colocava por último na fila.
 
+- **14/12/2026** — concluída. O nó foi escrito pelo `agy` (Gemini) a pedido do dono, no lugar da sessão principal. O método segue sem medição: o par de design é outra US.
+
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+14/12/2026: [layout-por-referencia](../../../../../Contexto/Arquitetura/layout-por-referencia.md) e linha em `Contexto/Sobre.md`; `po` aprovou os três itens.

@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-126 — regra curta de depuração: achar a causa antes de corrigir
@@ -28,9 +28,9 @@ Grafo (14/12/2026, fresco): `eccAgent` `affected` sem nós; `explain` chama `ecc
 ## Time
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
-| 1 implementar a regra, a marca e o teste | dev-back | Sonnet · baixo | padrão da US-96 | pendente |
-| 2 rodar teste.mjs e conferir o que ele não cobre | qa | Sonnet · baixo | verificação | pendente |
-| 3 ler o diff | tl | Opus · médio | UPDATES e disco de terceiros | pendente |
+| 1 implementar a regra, a marca e o teste | dev-back | Sonnet · baixo | padrão da US-96 | feito (14/12) |
+| 2 rodar teste.mjs e conferir o que ele não cobre | qa | Sonnet · baixo | verificação | feito (14/12) |
+| 3 ler o diff | tl | Opus · médio | UPDATES e disco de terceiros | feito (14/12) |
 
 ## Skills
 Nenhuma por enquanto.
@@ -39,5 +39,8 @@ Nenhuma por enquanto.
 - **14/12/2026** — anotada a pedido do dono ("Sim, anota e commita"), da comparação com o Superpowers.
 - **14/12/2026** — refinada: o dono confirmou retrabalho por corrigir sintoma. Local escolhido pelo `tl`: bloco do `eccAgent` (não a linha do glossário); limite: papel escrito à mão não recebe a regra.
 
+- **14/12/2026** — concluída. Implementação delegada ao `agy` (Gemini) a pedido do dono, no lugar do `dev-back` do *Time*. O `tl` reprovou a primeira versão: o aviso mandava apagar a cópia ECC, o que perderia edição de quem a ajustou; agora traz a linha a colar.
+
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+14/12/2026: `node teste.mjs` 761 passaram. `qa`: arena com cópia ECC antiga, `--dry-run` não escreve e segunda rodada não muda a árvore. `tl`: aprovado após a correção do aviso.
