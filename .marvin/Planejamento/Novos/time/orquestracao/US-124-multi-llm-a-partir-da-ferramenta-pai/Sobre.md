@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-124 — o Marvin aciona outras LLMs a partir da ferramenta pai (multi-modelo, estilo orquestrador)
@@ -47,7 +47,7 @@ Nenhuma por enquanto.
 - **14/12/2026** — tarefa e critérios do par, escritos **antes** de rodar (os dois braços recebem o mesmo texto). Tarefa: item 7 da issue #14, `marvin --worktrees`, só leitura (o item 6 era pequeno demais: coordenar engoliria a diferença de custo). Lista as worktrees menos a principal em três grupos: seguras para remover (commit já no `HEAD` principal e `git status --porcelain` vazio), com alterações não commitadas, e limpas com commits fora do `HEAD`; `locked` e `prunable` à parte. **Aceite:** (1) os três grupos saem certos num repositório montado pelo `teste.mjs`; (2) só o primeiro grupo recebe o comando `git worktree remove "<caminho>"`, com aspas; (3) nada é escrito ou removido e sai 0; (4) fora de git, ou sem worktree extra, uma linha e sem erro; (5) `--help` e os 2 READMEs descrevem a opção e a contagem de verificações bate; (6) zero dependência, inglês no código, saída em português; (7) `node teste.mjs` verde com casos novos para 1 a 4. **Fora:** remover worktree, mexer no `/fechar`, `UPDATES`, `--release`, adivinhar arquivo "gerado". Cada braço edita só `marvin.mjs`, `teste.mjs` e os READMEs, sem commit. Modelo proposto para o braço B: `google/gemini-3.8-flash`, US$ 0,75 entrada e 3,75 saída por milhão **no catálogo do OpenCode** (não conferido na página do Google; no nível gratuito da chave o conteúdo pode ser usado pelo Google, aceitável aqui porque o repo é público). Permissões em [teste/opencode.json](teste/opencode.json) (o dono autorizou em 14/12, depois de o classificador da sessão negar a primeira tentativa): `opencode debug config`, numa pasta temporária, carrega o arquivo como escrito; **se as regras são de fato aplicadas, não foi testado**. O arquivo vai para a raiz do worktree do braço B e não entra no diff. **Falta:** rodar os dois braços.
 - **14/12/2026** — **par rodado: `usa: não` nesta montagem** (n = 1, uma tarefa, um modelo). O braço B não entregou arquivo nenhum, então falha em todos os critérios. A: Sonnet sozinho, cerca de 75 mil tokens do Claude. B: `google/gemini-3.8-flash` pelo OpenCode, 2 chamadas cortadas no limite de 590 s, cerca de 386 mil tokens (teto de 250 mil estourado) e US$ 0,16 pelos eventos; mais cerca de 36 mil tokens do Claude coordenando, fora 39 mil de uma primeira rodada que não chegou ao modelo (banco local do OpenCode com erro e chave no nome errado; o OpenCode quer `GOOGLE_GENERATIVE_AI_API_KEY`). Só usou `read`, `grep` e `todowrite`, então **a negação das permissões não foi exercitada**. Causa da lentidão não investigada. Sem diff de B, a revisão cega não se aplicou. **Código do A:** `qa` aprova os 7 critérios (750 verificações); `tl` **não aceita**, com 2 bloqueios: (1) worktree só com arquivo ignorado (ex.: `.env`, `.marvin/Memoria`) sai como segura e o `remove` o apagaria; (2) caminho com `---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-124 — o Marvin aciona outras LLMs a partir da ferramenta pai (multi-modelo, estilo orquestrador)
@@ -97,4 +97,4 @@ Nenhuma por enquanto.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
-Par de 14/12: ver o último item do *Rumo*.
+Par de 14/12 (ver *Rumo*): `usa: não` para delegar ao OpenCode nesta montagem. Entregue fora do par: `marvin --worktrees`, commit 6c6f87d, teste 753. O fluxo `multi-llm.md` não foi escrito (só com `sim`).
