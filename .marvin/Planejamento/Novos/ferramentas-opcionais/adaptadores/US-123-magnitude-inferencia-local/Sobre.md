@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-123 — Magnitude (inferência local de modelos abertos) como alternativa ao FreeLLMAPI
@@ -26,9 +26,9 @@ Hardware do dono, lido em 14/12/2026: RTX 3050 Laptop com 4 GB de VRAM, 32 GB de
 ## Time
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
-| 1 ler a fonte e datar | scout | Haiku · baixo | recuperação delimitada | pendente |
-| 2 escrever a linha | sessão principal | Sonnet · baixo | texto curto | pendente |
-| 3 conferir 600 caracteres e reabertura | po | Sonnet · baixo | aceite de documento | pendente |
+| 1 ler a fonte e datar | scout | Haiku · baixo | recuperação delimitada | feito |
+| 2 escrever a linha | sessão principal | Sonnet · baixo | texto curto | feito |
+| 3 conferir 600 caracteres e reabertura | po | Sonnet · baixo | aceite de documento | feito |
 
 ## Skills
 Nenhuma por enquanto.
@@ -36,6 +36,8 @@ Nenhuma por enquanto.
 ## Rumo
 - **11/12/2026** — anotada a pedido do dono ("Sim, anotar"). Origem: o reel `Dgv9y5Jx6ff` (10/10 skills do Claude, visto pelo vidIQ em 11/12/2026, 10 créditos; o local e o Google falharam por falta de `yt-dlp` e login do Instagram), onde o dono sugeriu o Magnitude por um link do GitHub. Do reel, o **Unslop** (`heydamir/unslop`, redesenhar tela com cara de IA) e o **Mobile Testers** (`pierridotite/mobile-agents`) ainda não viraram US: aguardam o dono. Falta para virar `refinada`: ❓ 1 e 2, *Código tocado*, *Time*.
 - **14/12/2026** — refinada só para o registro: o hardware foi lido da máquina (era a ❓ 1, que o `po` dava como bloqueio). Com 4 GB de VRAM o modelo local tende a ser pequeno ou lento: não medido.
+- **14/12/2026** — registrada: `usa: não`, confiança baixa. Nada instalado nem rodado.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+Linha `magnitude` no [ferramentas.md](../../../../../ferramentas.md). Lidos em 14/12 via `gh api`, além do README: instalação da CLI, integração com Claude Code, modelos, hardware e licença. Não conferidos: conteúdo do instalador, telemetria, requisitos mínimos, licença de cada modelo. Aceite conferido pelo `po`, com ajustes aplicados.
