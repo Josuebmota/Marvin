@@ -462,6 +462,11 @@ turno relê o contexto inteiro.
                   (model · effort, copiado ou não, `ecc fora:`); com id (ou --ecc=<id>), copia esse
                   agente/skill para .claude/ (o que já existe nunca é tocado) e sai sem montar mais
                   nada. Respeita --dry-run; sem catálogo = aviso, sai 0
+--ecc --remover <id>[,<id>] | --todos  remove cópias feitas do ECC (sem backup: o catálogo as
+                  recria) e anota o id em `ecc fora:`. Cópia diferente do catálogo é listada e
+                  mantida (editada, antiga, ou skill do projeto com nome igual ao de uma do catálogo); só
+                  --forcar COM id nomeado a remove (--todos nunca força). A que tem symlink (nela ou
+                  acima), ilegível, ou não é do ECC, nunca é removida. Respeita --dry-run
 --install         aceita, já não é necessária: graphify e o catálogo ECC se instalam sozinhos
                   quando faltam (ECC no escopo do projeto; graphify via uv, do perfil do usuário).
                   Instala também o ponytail, mas só onde o registro diz `sim`.
@@ -784,7 +789,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-786 verificações, zero dependência. Cobre os invariantes que protegem o disco
+816 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

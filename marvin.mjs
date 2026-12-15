@@ -198,6 +198,13 @@ Flags:
                     --ecc=<id>): copies the agent/skill into .claude/; an existing one is never
                     touched. Exits without assembling anything else; honors --dry-run. The install
                     copies nothing from the catalog unless ferramentas.md has \`ecc modo: tudo\`
+  --ecc --remover <id>[,<id>] | --todos   removes copies made from the ECC (an agent with the
+                    \`# origem: ECC\` mark, a skill whose id is in the catalog), no backup (the catalog
+                    recreates it), and records the id in \`ecc fora:\`. A copy that differs from the
+                    catalog (edited, an older copy, or a project skill named like a catalog one)
+                    is listed and kept; only --forcar WITH a named id removes it (--todos never
+                    forces). One with a symlink (in it or above it), unreadable, or without the
+                    mark is never removed. Honors --dry-run
   --regenerar       rebuild the files Marvin generates from the current template: the
                     /retomar /us /fechar /refinar /continuar commands, Planejamento/README.md,
                     the team glossary and .claude/agents/README.md. Each existing one is
@@ -558,7 +565,7 @@ if (!SHORT_HOOK) {
 const ECC_ROOT = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', 'ecc');
 const RECORD = path.join(DOCS, 'ferramentas.md');
 const RECORD_REL = path.relative(ROOT, RECORD).replace(/\\/g, '/');
-// US-69: `ecc fora: <id>, <id>` — a loose line in ferramentas.md, written by the human (Marvin never writes it).
+// US-69: `ecc fora: <id>, <id>` — a loose line in ferramentas.md, written by the human; the only write Marvin makes is `--ecc --remover`, which adds the ids it removed.
 // Ids in it are neither copied from the ECC catalog nor counted as "missing". Applies to agents and skills.
 const ECC_OUT = (() => {
   let t = ''; try { t = fs.readFileSync(RECORD, 'utf8'); } catch {}
@@ -2789,15 +2796,117 @@ const eccPut = (kind, id) => {
   return true;
 };
 
+// US-136C: the id of an ECC item is one path segment; this regex runs BEFORE any path is built from it (no traversal).
+const ECC_ID = /^[a-z0-9][a-z0-9._-]*$/i;
+// Files and folders of a copied skill, relative, folders as `name/`; `linked` = a symlink/junction anywhere inside (lstat).
+const eccTree = (dir) => {
+  const out = []; let linked = false;
+  (function walk(d, pre) {
+    for (const e of fs.readdirSync(d)) {
+      const p = path.join(d, e), r = pre + e, st = fs.lstatSync(p);
+      if (st.isSymbolicLink()) { linked = true; continue; }
+      if (st.isDirectory()) { out.push(r + '/'); walk(p, r + '/'); } else out.push(r);
+    }
+  })(dir, '');
+  return { files: out.sort(), linked };
+};
+// State of one copy in `.claude/`: absent | project (not an ECC copy: never touched) | link (symlink at the copy, inside it, or
+// in `.claude` / `.claude/<agents|skills>` above it) | removable (identical to what the catalog would give now) |
+// edited (marked/known, but differs: edited, or the catalog changed) | unreadable (a read failed: never removed, not even forced).
+const eccState = (kind, id) => {
+  const agent = kind === 'agent', sub = agent ? 'agents' : 'skills';
+  const dest = path.join(ROOT, '.claude', sub, agent ? id + '.md' : id), src = path.join(ECC_ROOT, sub, agent ? id + '.md' : id);
+  let st; try { st = fs.lstatSync(dest); } catch { return 'absent'; }
+  // a link ABOVE the copy would send the removal outside the project (ROOT itself being a link is fine)
+  for (const up of [path.join(ROOT, '.claude'), path.join(ROOT, '.claude', sub)]) { try { if (fs.lstatSync(up).isSymbolicLink()) return 'link'; } catch { return 'unreadable'; } }
+  if (st.isSymbolicLink()) return 'link';
+  try {
+    if (agent) {
+      if (!st.isFile()) return 'project';
+      const txt = fs.readFileSync(dest, 'utf8'), fm = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      if (!fm || !/^# origem: ECC/m.test(fm[1])) return 'project';
+      return fs.existsSync(src) && txt === eccAgent(fs.readFileSync(src, 'utf8'), id) ? 'removable' : 'edited';
+    }
+    if (!fs.existsSync(src) || !st.isDirectory()) return 'project';
+    const a = eccTree(dest), b = eccTree(src);
+    if (a.linked) return 'link';
+    if (b.linked || a.files.join('\n') !== b.files.join('\n')) return 'edited';
+    for (const f of a.files) if (!f.endsWith('/') && !fs.readFileSync(path.join(dest, f)).equals(fs.readFileSync(path.join(src, f)))) return 'edited';
+    return 'removable';
+  } catch { return 'unreadable'; }
+};
+// Every copy in `.claude/` that is marked ECC (agent: the `# origem: ECC` mark; skill: the id exists in the catalog).
+const eccCopies = () => {
+  const out = [];
+  let ags = []; try { ags = fs.readdirSync(path.join(ROOT, '.claude', 'agents')).filter(f => f.endsWith('.md') && f !== 'README.md').map(f => f.slice(0, -3)); } catch {}
+  for (const id of ags) { const s = eccState('agent', id); if (s !== 'project' && s !== 'absent') out.push({ kind: 'agent', id, state: s }); }
+  let sks = []; try { sks = fs.readdirSync(path.join(ROOT, '.claude', 'skills')); } catch {}
+  for (const id of sks) { const s = ECC_ID.test(id) ? eccState('skill', id) : 'project'; if (s !== 'project' && s !== 'absent') out.push({ kind: 'skill', id, state: s }); }
+  return out;
+};
+// Adds ids to the `ecc fora:` line of the record (same tolerance as ECC_OUT, style and line ending kept), or appends the line.
+// The record is never created here. Writes only through fsw. Ids go in lowercase (`ECC_OUT` compares case-sensitively and the
+// catalog ids are lowercase). Returns false only when the write failed.
+const eccNoteOut = (ids) => {
+  ids = [...new Set(ids.map(s => s.toLowerCase()))];
+  let t; try { t = fs.readFileSync(RECORD, 'utf8'); } catch { warn(RECORD_REL + ' not found — ' + ids.join(', ') + ' not recorded in `ecc fora:` (the install may offer it again)'); return true; }
+  const m = t.match(/^([ \t>*-]*`?ecc fora:[ \t]*)([^\r\n]*)/m);
+  const nl = t.includes('\r\n') ? '\r\n' : '\n';
+  let next;
+  if (m) {
+    const have = new Set(m[2].replace(/`/g, '').split(/[,\s]+/).filter(Boolean)), add = ids.filter(id => !have.has(id));
+    if (!add.length) return true;
+    const [, body, tail] = m[2].match(/^(.*?)([ \t]*`?[ \t]*)$/);
+    const sep = body ? ', ' : /[ \t]$/.test(m[1]) ? '' : ' ';
+    next = t.slice(0, m.index) + m[1] + body + sep + add.join(', ') + tail + t.slice(m.index + m[0].length);
+  } else next = t + (t === '' || /\n$/.test(t) ? '' : nl) + 'ecc fora: ' + ids.join(', ') + nl;
+  try { fsw.writeFileSync(RECORD, next); } catch (e) { err(RECORD_REL + ' not written (' + e.message + ') — copies were removed; note by hand in `ecc fora:`: ' + ids.join(', ')); return false; }
+  ok(RECORD_REL + ': `ecc fora:` ← ' + ids.join(', ') + (DRY ? ' (dry-run)' : ''));
+  return true;
+};
+
 // ── --ecc (US-136). Read-only list of what the project's plan suggests, or `--ecc <id>[,<id>]` / `--ecc=<id>` copies from
-// the catalog. Exits here: nothing else of the base is assembled or changed. Catalog absent = warning, exit 0.
+// the catalog; `--ecc --remover <id>[,<id>] | --todos [--forcar]` removes copies (US-136C). Exits here: nothing else of the
+// base is assembled or changed. Catalog absent = warning, exit 0.
 if (process.argv.some(a => a === '--ecc' || a.startsWith('--ecc='))) {
   const i = process.argv.indexOf('--ecc'), eq = process.argv.find(a => a.startsWith('--ecc='));
   const next = i >= 0 ? process.argv[i + 1] : undefined;
-  const ids = [...new Set((eq ? eq.slice(6) : next && !next.startsWith('-') ? next : '').split(',').map(s => s.trim()).filter(Boolean))];
-  log('\x1b[1m--ecc\x1b[0m — ' + (ids.length ? 'copy from the ECC catalog' : 'what this project suggests (read-only)') + (DRY ? ' (dry-run)' : '') + '\n');
+  const ri = process.argv.indexOf('--remover'), req = process.argv.find(a => a.startsWith('--remover='));
+  const REMOVE = ri >= 0 || !!req, ALL = hasFlag('--todos'), FORCE = hasFlag('--forcar');
+  const rnext = ri >= 0 ? process.argv[ri + 1] : undefined;
+  const ids = [...new Set((REMOVE ? (req ? req.slice(10) : rnext && !rnext.startsWith('-') ? rnext : '')
+    : eq ? eq.slice(6) : next && !next.startsWith('-') ? next : '').split(',').map(s => REMOVE ? s.trim().toLowerCase() : s.trim()).filter(Boolean))];
+  log('\x1b[1m--ecc\x1b[0m — ' + (REMOVE ? 'remove ECC copies' : ids.length ? 'copy from the ECC catalog' : 'what this project suggests (read-only)') + (DRY ? ' (dry-run)' : '') + '\n');
+  if (REMOVE && !ids.length && !ALL) { err('usage: marvin --ecc --remover <id>[,<id>]   or   marvin --ecc --remover --todos   (--forcar only with a named id, for an edited copy)'); process.exit(1); }
   if (!fs.existsSync(path.join(ECC_ROOT, 'agents'))) {
-    warn('ecc: catalog not found at ' + ECC_ROOT + ' — add it by hand (claude plugin marketplace add affaan-m/ECC) and rerun');
+    warn('ecc: catalog not found at ' + ECC_ROOT + ' — add it by hand (claude plugin marketplace add affaan-m/ECC) and rerun' + (REMOVE ? '; without it a copy cannot be compared, so nothing is removed' : ''));
+    process.exit(0);
+  }
+  if (REMOVE) {
+    // `--todos` never forces: an edited copy is only listed, and `--forcar` is for an id NAMED on the command line.
+    if (ALL && ids.length) warn('ecc: --todos given, so the named id(s) ' + ids.join(', ') + ' were ignored — name them without --todos to remove one');
+    const targets = ALL ? eccCopies() : [];
+    if (!ALL) for (const id of ids) {
+      if (!ECC_ID.test(id)) { warn('ecc: "' + id + '" is not a valid id — skipped'); continue; }
+      const found = ['agent', 'skill'].map(kind => ({ kind, id, state: eccState(kind, id) })).filter(c => c.state !== 'absent');
+      if (!found.length) { ECC_OUT.has(id) ? info('ecc: ' + id + ' — already removed') : warn('ecc: ' + id + ' has no copy in .claude/agents nor .claude/skills — nothing to remove'); continue; }
+      targets.push(...found);
+    }
+    if (ALL && !targets.length) info('no ECC copy in this project');
+    const gone = [];
+    for (const { kind, id, state } of targets) {
+      const agent = kind === 'agent', rel = '.claude/' + (agent ? 'agents/' + id + '.md' : 'skills/' + id), dest = path.join(ROOT, rel);
+      if (state === 'project') { warn(rel + ' is not an ECC copy (no `# origem: ECC` mark / id not in the catalog) — it is the project\'s, never removed'); continue; }
+      if (state === 'link') { warn(rel + ' is or contains a symlink/junction — not removed (remove it by hand)'); continue; }
+      if (state === 'unreadable') { warn(rel + ' could not be read — not removed, not even with --forcar'); continue; }
+      if (state === 'edited' && (!FORCE || ALL)) { warn(rel + ' — edited, or the catalog changed since the copy — not removed; to remove anyway:  marvin --ecc --remover ' + id + ' --forcar'); continue; }
+      if (DRY) { info('would remove ' + rel + (state === 'edited' ? ' (edited, --forcar)' : '')); gone.push(id); continue; }
+      try { fsw.rmSync(dest, { recursive: true }); } catch (e) { err(rel + ' not removed: ' + e.message); continue; }
+      if (fs.existsSync(dest)) { err(rel + ' still exists after the removal — not recorded in `ecc fora:`'); continue; }
+      ok(rel + ' removed' + (state === 'edited' ? ' (edited, --forcar)' : ''));
+      gone.push(id);
+    }
+    if (gone.length && !eccNoteOut(gone)) process.exit(1);
     process.exit(0);
   }
   if (!ids.length) {
@@ -2812,10 +2921,20 @@ if (process.argv.some(a => a === '--ecc' || a.startsWith('--ecc='))) {
     }
     if (!seen.size) info('the plan suggests nothing for this project');
     info('copy with:  marvin --ecc <id>[,<id>]');
+    // US-136C: what is already copied from the ECC (each loads name + description in every session).
+    const have = eccCopies();
+    if (have.length) {
+      log('');
+      info('copied from the ECC in this project:');
+      for (const c of have) info(c.kind.padEnd(5) + ' ' + c.id + ' — ' + (c.state === 'removable' ? 'removable' : c.state === 'link' ? 'symlink in or above it (not removable by the script)' : c.state === 'unreadable' ? 'unreadable (not removable)' : 'edited or catalog changed'));
+      const line = fixedContext().linhas.find(l => /from the ECC/.test(l.nome));
+      info(have.length + ' cop' + (have.length === 1 ? 'y' : 'ies') + (line ? ', ~' + line.tk + ' tk of descriptions loaded in every session' : ''));
+      info('remove with:  marvin --ecc --remover <id>[,<id>]   or   --remover --todos   (an edited one only by id: --remover <id> --forcar)');
+    }
     process.exit(0);
   }
   for (const id of ids) {
-    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id)) { warn('ecc: "' + id + '" is not a valid id — skipped'); continue; }
+    if (!ECC_ID.test(id)) { warn('ecc: "' + id + '" is not a valid id — skipped'); continue; }
     if (ECC_OUT.has(id)) { warn('ecc: ' + id + ' is in `ecc fora:` of ' + RECORD_REL + ' — skipped (remove it from the list to copy)'); continue; }
     const inAgents = fs.existsSync(path.join(ECC_ROOT, 'agents', id + '.md')), inSkills = fs.existsSync(path.join(ECC_ROOT, 'skills', id));
     if (!inAgents && !inSkills) { warn('ecc: ' + id + ' is neither an agent nor a skill in the catalog — skipped'); continue; }
@@ -3115,6 +3234,9 @@ padrão é obrigatório.
 da atividade traz o item: \`marvin --ecc\` lista o que a stack sugere e \`marvin --ecc <id>\` copia
 só aquele para \`.claude/\`. Para voltar a copiar por stack na instalação, escreva numa linha solta
 deste arquivo \`ecc modo: tudo\` (sem a linha, vale \`sob demanda\`); \`ecc fora: <id>, <id>\` exclui um id.
+Para tirar uma cópia já feita: \`marvin --ecc --remover <id>\` (ou \`--todos\`, só as intactas) remove
+sem backup, porque o catálogo recria, e anota o id em \`ecc fora:\`. A cópia editada, a antiga e a skill
+do projeto com o nome de uma do catálogo só saem com \`--forcar\` e o id nomeado (\`--todos\` nunca força).
 
 **Versionar o derivado:** por padrão o grafo (\`graphify-out/\`) e a página de status
 (\`.marvin/.status/\`) vão para o \`.gitignore\`. Para versioná-los, rode
@@ -3570,7 +3692,9 @@ conversa pedir julgamento.
 traz o item que a etapa pede com \`marvin --ecc <id>\` (\`marvin --ecc\` lista o que a stack sugere), que
 copia para \`.claude/agents/\` ou \`.claude/skills/\` com \`model\`/\`effort\` desta tabela e sem as
 frases que fazem o agente se chamar sozinho (\`MUST BE USED\`, \`Use PROACTIVELY\`). A linha
-\`ecc modo: tudo\` no \`ferramentas.md\` volta a copiar por stack na instalação.
+\`ecc modo: tudo\` no \`ferramentas.md\` volta a copiar por stack na instalação. Para tirar uma cópia
+já feita: \`marvin --ecc --remover <id>\` (ou \`--todos\`, só as intactas), que anota o id em \`ecc fora:\`;
+a editada só sai com \`--forcar\` e o id nomeado.
 
 **Precisa de agente ou skill que o projeto não tem? Procure primeiro no ECC** (\`<ecc>/agents\`,
 \`<ecc>/skills\`, com \`<ecc>\` = \`~/.claude/plugins/marketplaces/ecc\`) e instale só aquele: copie
@@ -4678,6 +4802,14 @@ if (ECC) {
     if (!ECC_ALL) {
       info('ecc: catalog ready (on demand) — `marvin --ecc` lists what this project suggests, `marvin --ecc <id>` copies one item');
       for (const c of cited) if (c.ecc) warn('`/' + c.id + '` cited in ' + c.file + ' and the ECC has it — copy it with:  marvin --ecc ' + c.id);
+      // US-136C: copies from an earlier install still load in every session. Only information: nothing is removed here,
+      // and it stays quiet once every copy is in `ecc fora:` (the human already decided).
+      const stay = eccCopies().filter(c => !ECC_OUT.has(c.id));
+      if (stay.length) {
+        const line = fixedContext().linhas.find(l => /from the ECC/.test(l.nome));
+        const na = stay.filter(c => c.kind === 'agent').length, ns = stay.length - na;
+        info('ecc: ' + [na ? na + ' agent(s)' : '', ns ? ns + ' skill(s)' : ''].filter(Boolean).join(' / ') + ' copied from the ECC load in every session' + (line ? ' (~' + line.tk + ' tk)' : '') + '; see/remove:  marvin --ecc  /  marvin --ecc --remover <id>');
+      }
     }
     for (const id of ECC_ALL ? wantAgents : []) eccPut('agent', id);
     for (const id of ECC_ALL ? wantSkills : []) eccPut('skill', id);

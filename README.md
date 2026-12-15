@@ -465,6 +465,12 @@ usually ~⅔ of it: every turn re-reads the whole context.
                   (model · effort, copied or not, `ecc fora:`); with id (or --ecc=<id>), copies that
                   agent/skill into .claude/ (an existing one is never touched) and exits without
                   assembling anything else. Honors --dry-run; no catalog = warning, exit 0
+--ecc --remover <id>[,<id>] | --todos  removes copies made from the ECC (no backup: the catalog
+                  recreates them) and records the id in `ecc fora:`. A copy that differs from the
+                  catalog (edited, an older copy, or a project skill named like a catalog one) is listed and
+                  kept; only --forcar WITH a named id removes it (--todos never forces). One with a
+                  symlink (in it or above it), unreadable, or not from the ECC, is never removed.
+                  Honors --dry-run
 --install         accepted, no longer needed: graphify and the ECC catalog install themselves
                   when missing (ECC at project scope; graphify via uv, which is user-profile).
                   It also installs ponytail, but only where the record says `sim`.
@@ -795,7 +801,7 @@ rather than final text.
 node teste.mjs
 ```
 
-786 checks, no dependencies. It covers the invariants that protect other
+816 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

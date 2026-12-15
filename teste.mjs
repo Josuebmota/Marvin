@@ -4207,6 +4207,219 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(u);
 }
 
+// ── US-136C. `marvin --ecc --remover <id>[,<id>] | --todos [--forcar]`: removes ECC copies, records the id in `ecc fora:`.
+{
+  const agent = (name, desc) => '---\nname: ' + name + '\ndescription: ' + desc + '\nmodel: opus\n---\n\n# ' + name + '\n';
+  const cat = {
+    'agents/tdd-guide.md': agent('tdd-guide', 'TDD specialist. Use PROACTIVELY when writing new features.'),
+    'agents/build-error-resolver.md': agent('build-error-resolver', 'Build error specialist.'),
+    'agents/planner.md': agent('planner', 'Planning. Use PROACTIVELY.'),
+    'skills/council/SKILL.md': '---\nname: council\ndescription: Decide with a council.\n---\n',
+    'skills/council/ref/extra.md': 'extra\n',
+    'skills/python-patterns/SKILL.md': '---\nname: python-patterns\ndescription: Python idioms.\n---\n',
+  };
+  const REC0 = '---\nname: ferramentas\n---\nTexto do registro.\n';
+  const mk = (name, rec) => {
+    const x = arena(name);
+    fs.writeFileSync(path.join(x.proj, 'tsconfig.json'), '{}\n');
+    fs.writeFileSync(path.join(x.proj, 'package.json'), '{"name":"cobaia","scripts":{"build":"tsc"}}\n');
+    equipped(x, cat, false);
+    if (rec !== null) { fs.mkdirSync(path.join(x.proj, '.marvin'), { recursive: true }); fs.writeFileSync(path.join(x.proj, '.marvin', 'ferramentas.md'), rec); }
+    return x;
+  };
+  const clau = (x) => path.join(x.proj, '.claude');
+  const recOf = (x) => path.join(x.proj, '.marvin', 'ferramentas.md');
+  const rd = (x) => fs.readFileSync(recOf(x), 'utf8');
+  const fora = (x) => (rd(x).match(/^ecc fora:.*$/gm) || []);
+  const ag = (x, id) => fs.existsSync(path.join(clau(x), 'agents', id + '.md'));
+  const sk = (x, id) => fs.existsSync(path.join(clau(x), 'skills', id));
+  const snap = (dir) => { const out = []; const walk = (d) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch {} for (const e of es.sort((p, q) => p.name < q.name ? -1 : 1)) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out.push(p + '=' + fs.readFileSync(p, 'utf8')); } }; walk(dir); return JSON.stringify(out); };
+  const rem = (x, ...a) => run(x, '--ecc', '--remover', ...a);
+
+  const a = mk('us136c-a', REC0);
+  run(a, '--ecc', 'tdd-guide,build-error-resolver,council,python-patterns,planner');
+  fs.writeFileSync(path.join(clau(a), 'agents', 'meu.md'), '---\nname: meu\ndescription: do projeto\n---\n');
+  fs.mkdirSync(path.join(clau(a), 'skills', 'minha'), { recursive: true });
+  fs.writeFileSync(path.join(clau(a), 'skills', 'minha', 'SKILL.md'), '---\nname: minha\n---\n');
+
+  // list: what is copied, removable or not, and the token line
+  fs.appendFileSync(path.join(clau(a), 'agents', 'build-error-resolver.md'), '\nlinha local\n');
+  const rl = run(a, '--ecc').stdout;
+  check('US-136C: `--ecc` lista o que foi copiado do ECC, removível ou editado, com o total de tokens, sem listar o do projeto',
+        /copied from the ECC in this project/.test(rl) && /agent +tdd-guide — removable/.test(rl) && /agent +build-error-resolver — edited or catalog changed/.test(rl)
+        && /skill +council — removable/.test(rl) && /~\d+ tk of descriptions/.test(rl) && !/ meu —/.test(rl) && !/ minha —/.test(rl), rl.slice(-900));
+
+  // intact agent: removed, line born at the end of the record
+  const r1 = rem(a, 'tdd-guide');
+  check('US-136C: remove o agente intacto e anota `ecc fora:` (linha ausente → linha nova no fim)',
+        r1.status === 0 && !ag(a, 'tdd-guide') && rd(a) === REC0 + 'ecc fora: tdd-guide\n', r1.stdout.slice(-400) + rd(a));
+  // intact skill: removed; the line grows without duplicating
+  const r2 = rem(a, 'council');
+  check('US-136C: remove a skill intacta (pasta inteira) e acrescenta o id na linha existente', r2.status === 0 && !sk(a, 'council') && fora(a).length === 1 && fora(a)[0] === 'ecc fora: tdd-guide, council', r2.stdout.slice(-400) + rd(a));
+  const before = snap(a.proj), r3 = rem(a, 'tdd-guide');
+  check('US-136C: idempotente: já removido vira info "already removed" e nada muda', r3.status === 0 && /tdd-guide — already removed/.test(r3.stdout) && snap(a.proj) === before, r3.stdout.slice(-300));
+  const r4 = rem(a, 'nunca-copiado');
+  check('US-136C: id sem cópia (e sem `ecc fora:`) é aviso, exit 0', r4.status === 0 && /nunca-copiado has no copy/.test(r4.stdout) && snap(a.proj) === before, r4.stdout.slice(-300));
+
+  // the project's own: never removed
+  const r5 = rem(a, 'meu,minha', '--forcar');
+  check('US-136C: agente sem a marca e skill fora do catálogo são do projeto: nunca removidos, nem com --forcar',
+        r5.status === 0 && ag(a, 'meu') && sk(a, 'minha') && (r5.stdout.match(/is not an ECC copy/g) || []).length === 2 && snap(a.proj) === before, r5.stdout.slice(-500));
+
+  // edited: kept without --forcar, removed with it
+  const r6 = rem(a, 'build-error-resolver');
+  check('US-136C: agente editado não é removido sem --forcar, é listado, e o id não é anotado',
+        r6.status === 0 && ag(a, 'build-error-resolver') && /edited, or the catalog changed[^\n]*--forcar/.test(r6.stdout) && !/build-error-resolver/.test(rd(a)), r6.stdout.slice(-400));
+  const r7 = rem(a, 'build-error-resolver', '--forcar');
+  check('US-136C: com --forcar o agente editado é removido e anotado', r7.status === 0 && !ag(a, 'build-error-resolver') && fora(a)[0] === 'ecc fora: tdd-guide, council, build-error-resolver', r7.stdout.slice(-300) + rd(a));
+
+  // skill with an extra file: kept; `--todos`: only what is intact; `=` form with --forcar
+  fs.writeFileSync(path.join(clau(a), 'skills', 'python-patterns', 'meu-extra.md'), 'a mão\n');
+  const r8 = rem(a, '--todos');
+  check('US-136C: `--todos` remove as cópias intactas (planner) e mantém a skill com arquivo extra',
+        r8.status === 0 && !ag(a, 'planner') && sk(a, 'python-patterns') && /python-patterns — edited/.test(r8.stdout) && /planner/.test(fora(a)[0]) && ag(a, 'meu') && sk(a, 'minha'), r8.stdout.slice(-500));
+  const r9 = run(a, '--ecc', '--remover=python-patterns', '--forcar');
+  check('US-136C: `--remover=<ids>` com --forcar remove a skill editada', r9.status === 0 && !sk(a, 'python-patterns') && /python-patterns/.test(fora(a)[0]), r9.stdout.slice(-300));
+
+  // invalid id (traversal): nothing outside the folders is touched
+  fs.writeFileSync(path.join(clau(a), 'x.md'), 'fora da pasta\n');
+  const before2 = snap(a.proj), r10 = rem(a, '../x,..,a/b');
+  check('US-136C: id inválido (`../x`) é recusado antes de montar caminho, e nada é tocado', r10.status === 0 && (r10.stdout.match(/is not a valid id/g) || []).length === 3 && snap(a.proj) === before2, r10.stdout.slice(-400));
+  const ru = rem(a);
+  check('US-136C: sem id nem --todos é erro de uso (exit 1) e não escreve', ru.status === 1 && /usage: marvin --ecc --remover/.test(ru.stdout) && snap(a.proj) === before2, ru.stdout.slice(-300));
+  check('US-136C: o remover não monta nada nem pergunta (sem aviso de disponibilidade)', !/AI availability/.test(r1.stdout + (r1.stderr || '')) && !fs.existsSync(path.join(a.proj, '.marvin', '.local')));
+  cleanup(a);
+
+  // `ecc fora:` styles and line endings
+  const b = mk('us136c-crlf', '---\r\nname: ferramentas\r\n---\r\necc fora: x-antigo\r\ntexto\r\n');
+  run(b, '--ecc', 'tdd-guide,council,planner');
+  rem(b, 'tdd-guide');
+  const tb = rd(b);
+  check('US-136C: linha existente em CRLF: o id entra no fim da linha e nenhum LF solto aparece', /^ecc fora: x-antigo, tdd-guide\r$/m.test(tb) && !/(^|[^\r])\n/.test(tb), JSON.stringify(tb));
+  fs.writeFileSync(recOf(b), rd(b).replace('x-antigo, tdd-guide', 'x-antigo, planner, tdd-guide'));
+  const bs = snap(b.proj); rem(b, 'planner');
+  check('US-136C: id que já estava na linha não é duplicado', !ag(b, 'planner') && /^ecc fora: x-antigo, planner, tdd-guide\r$/m.test(rd(b)) && snap(b.proj) !== bs);
+  cleanup(b);
+  const c = mk('us136c-crlf2', '---\r\nname: ferramentas\r\n---\r\nsem fim de linha');
+  run(c, '--ecc', 'tdd-guide');
+  rem(c, 'tdd-guide');
+  check('US-136C: registro CRLF sem a linha e sem quebra final: a linha nova vem com CRLF', rd(c) === '---\r\nname: ferramentas\r\n---\r\nsem fim de linha\r\necc fora: tdd-guide\r\n', JSON.stringify(rd(c)));
+  cleanup(c);
+  const d = mk('us136c-crase', '---\nname: ferramentas\n---\n- `ecc fora: x-antigo`\n');
+  run(d, '--ecc', 'tdd-guide');
+  rem(d, 'tdd-guide');
+  check('US-136C: linha em crase e item de lista: o id entra antes da crase final', /^- `ecc fora: x-antigo, tdd-guide`$/m.test(rd(d)), rd(d));
+  cleanup(d);
+
+  // registry absent: the removal happens, the record is NOT created, and it warns
+  const g = mk('us136c-sem-registro', null);
+  run(g, '--ecc', 'tdd-guide');
+  const rg = rem(g, 'tdd-guide');
+  check('US-136C: sem o registro remove, avisa e não cria `.marvin/ferramentas.md`', rg.status === 0 && !ag(g, 'tdd-guide') && /ferramentas\.md not found/.test(rg.stdout) && !fs.existsSync(path.join(g.proj, '.marvin')), rg.stdout.slice(-300));
+  cleanup(g);
+
+  // dry-run: says what it would remove, writes nothing
+  const f = mk('us136c-dry', REC0);
+  run(f, '--ecc', 'tdd-guide,council');
+  const bf = snap(f.proj), rf = rem(f, '--todos', '--dry-run');
+  check('US-136C: `--dry-run` diz o que removeria e não remove nem escreve o registro',
+        rf.status === 0 && /would remove \.claude\/agents\/tdd-guide\.md/.test(rf.stdout) && /would remove \.claude\/skills\/council/.test(rf.stdout) && snap(f.proj) === bf, rf.stdout.slice(-500));
+  cleanup(f);
+
+  // symlink/junction inside a skill: not removed (only if the OS lets the test create one)
+  const e = mk('us136c-link', REC0);
+  run(e, '--ecc', 'council');
+  const alvo = fs.mkdtempSync(path.join(os.tmpdir(), 'marvin-teste-alvo-'));
+  fs.writeFileSync(path.join(alvo, 'precioso.txt'), 'nao apagar\n');
+  const lnk = path.join(clau(e), 'skills', 'council', 'ref', 'ln');
+  let linked = true; try { fs.symlinkSync(alvo, lnk, 'junction'); } catch { linked = false; }
+  if (linked) {
+    const re = rem(e, 'council', '--forcar');
+    check('US-136C: skill com symlink/junction dentro não é removida (nem com --forcar) e o alvo do link fica intacto',
+          re.status === 0 && sk(e, 'council') && fs.existsSync(path.join(alvo, 'precioso.txt')) && /symlink\/junction[^\n]*not removed/.test(re.stdout) && !/council/.test(rd(e)), re.stdout.slice(-300));
+    try { fs.unlinkSync(lnk); } catch { try { fs.rmdirSync(lnk); } catch {} }
+  } else check('US-136C: (SO sem permissão para criar symlink: caso pulado)', true);
+  fs.rmSync(alvo, { recursive: true, force: true });
+  cleanup(e);
+
+  // link ABOVE the copy (`.claude/skills` is a junction/symlink to a folder outside the project) and AT the copy: never removed, even forced
+  const k = mk('us136c-link-acima', REC0);
+  run(k, '--ecc', 'council,tdd-guide');
+  const fora2 = fs.mkdtempSync(path.join(os.tmpdir(), 'marvin-teste-fora-'));
+  fs.renameSync(path.join(clau(k), 'skills'), path.join(fora2, 'skills'));
+  let up = true; try { fs.symlinkSync(path.join(fora2, 'skills'), path.join(clau(k), 'skills'), 'junction'); } catch { up = false; }
+  if (up) {
+    const r1k = rem(k, "--todos"), r2k = rem(k, 'council', '--forcar');
+    check('US-136C: `.claude/skills` como link para fora do projeto: nem `--todos` nem `--forcar` por id tocam o alvo',
+          r1k.status === 0 && r2k.status === 0 && fs.existsSync(path.join(fora2, 'skills', 'council', 'SKILL.md')) && /symlink\/junction[^\n]*not removed/.test(r2k.stdout)
+          && !/council/.test(rd(k)) && !ag(k, "tdd-guide"), r2k.stdout.slice(-300));
+    try { fs.unlinkSync(path.join(clau(k), 'skills')); } catch { try { fs.rmdirSync(path.join(clau(k), 'skills')); } catch {} }
+  } else check('US-136C: (SO sem permissão para criar symlink: caso pulado)', true);
+  fs.rmSync(fora2, { recursive: true, force: true });
+  cleanup(k);
+  const k2 = mk('us136c-link-no-destino', REC0);
+  const fora3 = fs.mkdtempSync(path.join(os.tmpdir(), 'marvin-teste-fora-'));
+  fs.writeFileSync(path.join(fora3, 'SKILL.md'), 'do humano\n');
+  fs.mkdirSync(path.join(clau(k2), 'skills'), { recursive: true });
+  let at = true; try { fs.symlinkSync(fora3, path.join(clau(k2), 'skills', 'council'), 'junction'); } catch { at = false; }
+  if (at) {
+    const rk = rem(k2, 'council', '--forcar');
+    check('US-136C: `--forcar` não remove o link no próprio destino `.claude/skills/<id>` e o alvo fica intacto',
+          rk.status === 0 && fs.existsSync(path.join(fora3, 'SKILL.md')) && fs.lstatSync(path.join(clau(k2), 'skills', 'council')).isSymbolicLink() && !/council/.test(rd(k2)), rk.stdout.slice(-300));
+    try { fs.unlinkSync(path.join(clau(k2), 'skills', 'council')); } catch { try { fs.rmdirSync(path.join(clau(k2), 'skills', 'council')); } catch {} }
+  } else check('US-136C: (SO sem permissão para criar symlink: caso pulado)', true);
+  fs.rmSync(fora3, { recursive: true, force: true });
+  cleanup(k2);
+
+  // `--forcar` only for a NAMED id: a project skill named like a catalog one survives `--todos --forcar`
+  const m = mk('us136c-forcar', REC0);
+  run(m, '--ecc', 'tdd-guide');
+  fs.mkdirSync(path.join(clau(m), 'skills', 'council'), { recursive: true });
+  fs.writeFileSync(path.join(clau(m), 'skills', 'council', 'SKILL.md'), 'skill do projeto\n');
+  const rm1 = rem(m, '--todos', '--forcar');
+  check('US-136C: `--todos --forcar` remove só o intacto; a skill do projeto com nome de uma do catálogo é listada com o comando por id e fica',
+        rm1.status === 0 && !ag(m, 'tdd-guide') && sk(m, 'council') && /council — edited[^\n]*--remover council --forcar/.test(rm1.stdout) && !/council/.test(rd(m)), rm1.stdout.slice(-500));
+  const rm2 = rem(m, 'council', '--todos');
+  check('US-136C: `--remover <id> --todos` avisa que o id foi ignorado e não remove', rm2.status === 0 && /named id\(s\) council were ignored/.test(rm2.stdout) && sk(m, 'council'), rm2.stdout.slice(-300));
+  const rm3 = rem(m, 'council', '--forcar');
+  check('US-136C: `--remover <id> --forcar` nomeado remove a skill do projeto com nome de catálogo (decisão do dono, por id)', rm3.status === 0 && !sk(m, 'council') && /council/.test(rd(m)), rm3.stdout.slice(-300));
+  cleanup(m);
+
+  // skill with sub-folders 2+ levels deep, and an id in capitals
+  const q = mk('us136c-fundo', REC0);
+  fs.mkdirSync(path.join(q.lar, '.claude', 'plugins', 'marketplaces', 'ecc', 'skills', 'deep', 'a', 'b'), { recursive: true });
+  fs.writeFileSync(path.join(q.lar, '.claude', 'plugins', 'marketplaces', 'ecc', 'skills', 'deep', 'SKILL.md'), '---\nname: deep\ndescription: d\n---\n');
+  fs.writeFileSync(path.join(q.lar, '.claude', 'plugins', 'marketplaces', 'ecc', 'skills', 'deep', 'a', 'b', 'c.md'), 'fundo\n');
+  run(q, '--ecc', 'deep,council');
+  fs.appendFileSync(path.join(clau(q), 'skills', 'deep', 'a', 'b', 'c.md'), 'edit\n');
+  const rq1 = rem(q, '--todos');
+  check('US-136C: skill com subpasta de 2+ níveis editada no fundo é mantida', rq1.status === 0 && sk(q, 'deep') && /deep — edited/.test(rq1.stdout) && !sk(q, 'council'), rq1.stdout.slice(-300));
+  fs.writeFileSync(path.join(clau(q), 'skills', 'deep', 'a', 'b', 'c.md'), 'fundo\n');
+  const rq2 = rem(q, 'DEEP');
+  check('US-136C: skill com subpasta funda intacta é removida; id em maiúscula é normalizado e anotado em minúsculas', rq2.status === 0 && !sk(q, 'deep') && /^ecc fora: council, deep$/m.test(rd(q)) && !/DEEP/.test(rd(q)), rq2.stdout.slice(-300) + rd(q));
+  cleanup(q);
+
+  // catalog absent: a copy cannot be compared, nothing is removed
+  const n = arena('us136c-sem-catalogo');
+  fs.mkdirSync(path.join(n.proj, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(n.proj, '.claude', 'agents', 'tdd-guide.md'), '---\nname: tdd-guide\n# origem: ECC (MIT)\n---\n');
+  const bn = snap(n.proj), rn = rem(n, 'tdd-guide', '--forcar');
+  check('US-136C: sem catálogo avisa, sai 0 e não remove', rn.status === 0 && /ecc: catalog not found/.test(rn.stdout) && snap(n.proj) === bn, rn.stdout.slice(-300));
+  cleanup(n);
+
+  // install notice: info only, nothing removed, quiet once every copy is in `ecc fora:`
+  const h = mk('us136c-aviso', null);
+  run(h, '--no-git', '--no-questions');
+  run(h, '--ecc', 'tdd-guide,council');
+  const i1 = run(h, '--no-git', '--no-questions');
+  check('US-136C: o passo de instalação avisa (info) que as cópias do ECC carregam em toda sessão, com o comando, e não remove nada',
+        i1.status === 0 && /1 agent\(s\) \/ 1 skill\(s\) copied from the ECC load in every session \(~\d+ tk\)[^\n]*marvin --ecc --remover <id>/.test(i1.stdout) && ag(h, 'tdd-guide') && sk(h, 'council'), i1.stdout.slice(-700));
+  fs.appendFileSync(recOf(h), '\necc fora: tdd-guide, council\n');
+  const i2 = run(h, '--no-git', '--no-questions');
+  check('US-136C: com todas as cópias em `ecc fora:` o aviso some', i2.status === 0 && !/copied from the ECC load in every session/.test(i2.stdout), i2.stdout.slice(-500));
+  cleanup(h);
+}
+
 // ── LAST. The number of checks claimed in the READMEs matches the real one.
 //
 // It has drifted THREE times in this repository: 26 when there were 28, 48 when there
