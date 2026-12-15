@@ -482,6 +482,36 @@ const fixedContext = () => {
     }
   })(path.join(globalDir, 'rules'));
   if (nRules) lines.push({ nome: `~/.claude/rules/**/*.md (GLOBAL, ${nRules} always-on${nCond ? `; ${nCond} path-scoped not counted` : ''})`, bytes: rules, tk: toTokens(rules) });
+  // US-137: name + description of every project agent and skill is loaded in EVERY session (the body only on demand).
+  // ECC-origin: a file carrying `# origem: ECC`; a skill (copied whole, no mark) whose id exists in the ECC catalog clone
+  // (ECC_PLAN is not initialized yet when --check calls this, so the catalog folder is the lookup).
+  const front = (txt) => {
+    const m = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/); if (!m) return null;
+    const val = (k) => {
+      const km = m[1].match(new RegExp('^' + k + ':[ \\t]*(.*)$', 'm')); if (!km) return '';
+      let v = km[1].trim();
+      if (/^[>|][+-]?$/.test(v) || !v) {   // block scalar or plain value continued on indented lines
+        const rest = m[1].slice(km.index + km[0].length).split(/\r?\n/).slice(1), cont = [];
+        for (const l of rest) { if (/^[ \t]+\S/.test(l)) cont.push(l.trim()); else if (l.trim() === '' && cont.length) continue; else break; }
+        v = cont.join(' ');
+      }
+      return v.replace(/^(["'])([\s\S]*)\1$/, '$2');
+    };
+    return Buffer.byteLength(val('name') + val('description'));
+  };
+  const sums = { ecc: [0, 0], proj: [0, 0] };   // [chars, count]
+  const add = (p, ecc) => {
+    let txt; try { txt = fs.readFileSync(p, 'utf8'); } catch { return; }
+    const n = front(txt); if (n === null) return;
+    const s = sums[ecc || /^# origem: ECC/m.test(txt.match(/^---\r?\n([\s\S]*?)\r?\n---/)[1]) ? 'ecc' : 'proj']; s[0] += n; s[1]++;
+  };
+  const claude = path.join(ROOT, '.claude');
+  let ags = []; try { ags = fs.readdirSync(path.join(claude, 'agents')).filter(f => f.endsWith('.md') && f !== 'README.md'); } catch {}
+  for (const f of ags) add(path.join(claude, 'agents', f), false);
+  let sks = []; try { sks = fs.readdirSync(path.join(claude, 'skills')); } catch {}
+  for (const d of sks) add(path.join(claude, 'skills', d, 'SKILL.md'), fs.existsSync(path.join(ECC_ROOT, 'skills', d)));
+  for (const [k, label] of [['ecc', 'from the ECC'], ['proj', 'from the project']])
+    if (sums[k][1]) lines.push({ nome: `.claude/agents + skills descriptions (${label}, ${sums[k][1]} files)`, bytes: sums[k][0], tk: toTokens(sums[k][0]) });
   return { linhas: lines, total: lines.reduce((a, l) => a + l.tk, 0) };
 };
 const printFixedContext = () => {

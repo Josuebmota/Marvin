@@ -4053,6 +4053,41 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   fs.rmSync(repo, { recursive: true, force: true });
 }
 
+// ── US-137. The fixed context counts name + description of .claude/agents and .claude/skills (body does not),
+//     split in "from the ECC" (`# origem: ECC` mark; skill whose id is in the catalog clone) and "from the project".
+{
+  const a = arena('desc137');
+  fs.mkdirSync(path.join(a.lar, '.claude', 'plugins', 'marketplaces', 'ecc', 'skills', 'python-patterns'), { recursive: true });   // catalog clone: a skill of the same id came from it
+  run(a, '--no-git');
+  const lineOf = (out, label) => { const m = out.match(new RegExp('^\\s*(\\d+) tk  \\.claude/agents \\+ skills descriptions \\(' + label, 'm')); return m ? Number(m[1]) : null; };
+  const none = run(a, '--dry-run');
+  check('US-137: sem .claude/ não aparece linha nem erro', none.status === 0 && lineOf(none.stdout, 'from') === null && !/descriptions/.test(none.stdout));
+
+  const put = (rel, txt) => { const f = path.join(a.proj, '.claude', ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, txt); };
+  const d = (n) => 'd'.repeat(n);
+  const body = (n) => '\n# Corpo\n' + 'x'.repeat(n) + '\n';
+  put('agents/alfa.md', `---\nname: alfa\ndescription: ${d(402)}\n---\n` + body(10));
+  put('agents/beta.md', `---\nname: beta\ndescription: "${d(301)}"\n# origem: ECC (MIT) — fixture\n---\n` + body(10));
+  put('agents/gama.md', '---\r\nname: gama\r\ndescription: >\r\n  linha um\r\n  linha dois\r\n---\r\n' + body(10));
+  put('agents/README.md', `---\nname: leia\ndescription: ${d(900)}\n---\n`);
+  put('skills/local-x/SKILL.md', `---\nname: local-x\ndescription: '${d(200)}'\n---\n` + body(10));
+  put('skills/python-patterns/SKILL.md', `---\nname: python-patterns\ndescription: ${d(100)}\n---\n` + body(10));
+  const tk = (n) => Math.round(n / 4);
+  const out1 = run(a, '--dry-run').stdout;
+  const wantProj = tk((4 + 402) + (4 + 'linha um linha dois'.length) + (7 + 200));
+  const wantEcc = tk((4 + 301) + (15 + 100));
+  check('US-137: "do projeto" soma name + description (CRLF, bloco dobrado, aspas)', lineOf(out1, 'from the project') === wantProj, out1.slice(-700));
+  check('US-137: "do ECC" soma o agente com a marca e a skill do catálogo; README.md fica fora', lineOf(out1, 'from the ECC') === wantEcc, out1.slice(-700));
+  const total1 = Number((out1.match(/^\s*(\d+) tk  loads in EVERY session/m) || [])[1]);
+  put('agents/alfa.md', `---\nname: alfa\ndescription: ${d(402)}\n---\n` + body(40000));
+  put('skills/local-x/SKILL.md', `---\nname: local-x\ndescription: '${d(200)}'\n---\n` + body(40000));
+  const out2 = run(a, '--dry-run').stdout;
+  check('US-137: corpo grande não muda o número', lineOf(out2, 'from the project') === wantProj && lineOf(out2, 'from the ECC') === wantEcc && Number((out2.match(/^\s*(\d+) tk  loads in EVERY session/m) || [])[1]) === total1);
+  const st = run(a, '--status');
+  check('US-137: --status traz as duas linhas e o total fecha', /descriptions \(from the ECC/.test(st.stdout) && /descriptions \(from the project/.test(st.stdout) && /loads in EVERY session/.test(st.stdout));
+  cleanup(a);
+}
+
 // ── LAST. The number of checks claimed in the READMEs matches the real one.
 //
 // It has drifted THREE times in this repository: 26 when there were 28, 48 when there
