@@ -1,8 +1,6 @@
 ---
 tipo: us
-estado: pausada
-espera: US-137 (medir) e decisões do dono ❓ abaixo
-desde: 15/12/2026
+estado: ativa
 pai: ../Sobre.md
 ---
 # US-136-capacidade-so-quando-a-atividade-pede
@@ -33,24 +31,39 @@ Código tocado de B: `marvin.mjs` — `ECC_PLAN` (L1950), `ECC_OUT` (L528), bloc
 
 Leitura: a regra de parada do `po` (ECC abaixo de ~300 tk, a fatia B não segue) **passa em A e para em B**. Em A o ECC é ~46% das descrições (958 de 2.083 tk), e só ~7% do contexto fixo; o resto do peso está em `AGENTS.md`, `onde_paramos.md`, índice de memória e no `CLAUDE.md` global. Corrige o que se dizia antes: não são ~2.100 tk de ECC, são ~960. A medida é um piso (não conta agentes e skills globais nem de plugins).
 
-## ❓ Decisões do dono (bloqueiam a fatia B)
-1. Sob demanda vira o padrão da instalação nova (muda o "obrigatório" de 16/10) ou fica opt-in?
-2. Fundir `tl` e `po` num `marvin`? O `po` e o `tl` recomendam **não** (segundo olhar independente, e a fusão não economiza token medido).
-3. "Base só com `scout` e `marvin`": vale para este repo ou para os projetos gerados? (O script já não escreve `tl`/`po`: invariante 4.)
-4. Parci e Morfeu: o humano apaga e anota `ecc fora:`, ou o Marvin oferece remoção com backup?
-5. Cópia sob demanda por comando do script (`marvin --ecc <id>`, segue a matriz) ou à mão pela LLM na triagem? Recomendado: o comando.
+## Decisões do dono (as cinco fechadas em 15/12/2026; a fatia B está liberada)
+1. ✅ **Decidido pelo dono (15/12/2026): sob demanda vira o padrão da instalação nova** (muda o "obrigatório" de 16/10; o texto do glossário, `ferramentas.md` e os READMEs precisam acompanhar).
+2. ✅ **Decidido pelo dono (15/12/2026): NÃO fundir `tl` e `po`** (segundo olhar independente). Consequência na 3: a base dos dois lados passa a ser `scout`, `tl` e `po`; não existe agente `marvin`.
+3. ✅ **Decidido pelo dono (15/12/2026): a base mínima vale para os dois** (este repo e os projetos gerados). Com a 2 fechada em "não fundir", a base é `scout`, `tl` e `po`; o resto vem sob demanda (`marvin --ecc <id>`).
+4. ✅ **Decidido pelo dono (15/12/2026): o Marvin pode remover as cópias ECC já instaladas, sem backup** ("desnecessário": o catálogo recria a cópia). Cuidado que fica no desenho, por causa do invariante 1: remover só o que tem a marca `# origem: ECC` (agente) ou id existente no catálogo (skill), e anotar `ecc fora: <id>` para o `marvin` não copiar de novo. Arquivo com edição local que o catálogo não recria (ex.: acrescentado à mão) o Marvin lista e pergunta antes. Remoção só com pedido explícito (`marvin --ecc --remover` ou equivalente), nunca no passo 10 automático (a fatia C continua só aviso).
+5. ✅ **Decidido pelo dono (15/12/2026): cópia sob demanda pelo comando do script `marvin --ecc <id>`** (segue a matriz de `model`/`effort`; reaproveita `eccAgent()`).
 
 ## Fluxos ligados
 _(link para ../../../../../Contexto/Fluxos/<fluxo>.md — fluxo sem nota ganha uma agora)_
 
+## Fatia B — Pronto quando (15/12/2026)
+- **Modo.** Linha solta no `ferramentas.md`, tolerante como `ecc fora:`: `ecc modo: sob demanda` ou `ecc modo: tudo`. **Linha ausente = sob demanda** (padrão). `tudo` é o comportamento antigo (copia por stack na instalação).
+- **Instalação em sob demanda:** o bloco de cópia do ECC não copia agente nem skill; escreve uma linha dizendo que o catálogo está pronto e que `marvin --ecc` lista e `marvin --ecc <id>` copia. Nada já instalado é tocado ou removido. A skill citada no AGENTS.md (US-63) que o catálogo tem vira só aviso com o comando.
+- **`marvin --ecc` (sem id):** só leitura. Lista o que o plano do projeto (`ECC_PLAN`) sugere, com `model · effort` da matriz, se já está copiado e se está em `ecc fora:`.
+- **`marvin --ecc <id>[,<id>]`:** copia do catálogo; agente passa por `eccAgent()` (matriz + blocos Devolução/Escopo mínimo), skill por `cpSync`. Idempotente: destino existente não é tocado. Id em `ecc fora:` ou fora do catálogo: aviso e segue. Catálogo ausente: aviso e exit 0. Respeita `--dry-run` (toda escrita por `fsw`).
+- **`--status`:** em sob demanda não acusa "agente/skill do ECC faltando"; em `tudo` fica como hoje.
+- **`UPDATES`:** entrada com `desde: '3.5.0'` para o texto novo do `ferramentas.md` (modo e comando), e `ecc modo:` documentado no template do registro, no glossário e nos dois READMEs.
+- **Teste:** `teste.mjs` cobre sob demanda (não copia), `tudo` (copia como antes), `--ecc` lista, `--ecc <id>` copia agente e skill, idempotência, id em `ecc fora:`, dry-run, catálogo ausente. Os testes antigos que esperavam cópia na instalação passam a declarar `ecc modo: tudo`.
+- **Não entra (fica para a fatia C):** `marvin --ecc --remover` e o aviso no passo 10 para projetos já instalados; fonte `impeccable`; qualquer remoção.
+
 ## Código tocado
-_(crase com o caminho a partir da raiz, e a função depois de um traço — é o que liga a US ao grafo)_
+- `marvin.mjs` — `ECC_OUT` (L558; o modo nasce ao lado), `ECC_PLAN` (L1980, só leitura), bloco "base desatualizada" do `--status` (L2134), `eccAgent` (L2799), bloco de cópia do ECC (L4595), `--help` (L183), alcance da ferramenta `ecc` (L2938), `UPDATES` (L5473), template do `ferramentas.md`
+- `teste.mjs`
+- `README.md`, `README.pt-BR.md`
+
+Grafo: `graph.json` fresco (08:23:13, commit 08:23:05). `graphify affected` em `ECC_PLAN`, `ECC_OUT` e `eccAgent`: sem nó (constantes e arrow functions de módulo não entram no grafo); `eccCost` → só `eccAgent` (L2802). Fallback: Grep nas linhas acima.
 
 ## Time
-_(uma linha por etapa. Papéis: base tl · po · dev-front · dev-back · qa · scout; mais design/dba/sec/infra se a atividade pede, e o que ela não usa não entra. Modelo: a partida está no Equipe.md, o degrau mais barato que serve; subir exige motivo. Quem decide, tl/po, não é quem executa. Papel = agente do `.claude/agents`, com a skill da etapa depois do `·` quando houver. Etapa sem modelo trava a execução.)_
-
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
+| implementar a fatia B | dev-back | sonnet · médio | escopo fechado acima; mexe em `marvin.mjs`, `teste.mjs` e READMEs | a fazer |
+| conferir teste e lacunas | qa | sonnet · baixo | roda `node teste.mjs` e confere o que o teste não cobre (dry-run, idempotência, catálogo ausente) | a fazer |
+| ler o diff | tl | opus · médio | muda padrão de instalação, escreve no disco de quem usa e mexe em `UPDATES` (entra por risco, 15/10) | a fazer |
 
 ## Skills
 _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
@@ -58,6 +71,11 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 ## Rumo
 - **15/12/2026** — aberta.
 - **15/12/2026** — pausada: US-137 (medir) e decisões do dono ❓ abaixo
+- **15/12/2026** — volta a ativa
+- **15/12/2026** — fatia B codada, no working tree, **sem commit**: `dev-back` (Sonnet·médio) implementou; `qa` confirmou 786/0, sem rodada manual (modo auto negou a arena); `tl` (Opus) APROVA COM AJUSTES. Bloqueio B1 corrigido por mim (o bloco `--ecc` rodava depois do 0a de disponibilidade e, com TTY, perguntaria e gravaria `disponibilidade.json`; movido para antes, `marvin.mjs` ~L2737, e o teste do `--ecc` passou a exigir que a listagem não imprima o aviso de disponibilidade). Ajustes A2/A3/A4 feitos (READMEs, invariante 4 do `AGENTS.md`, `ferramentas.md` deste repo). 786 verdes depois de tudo.
+  - **Sobras sem bloqueio (anotadas):** A1 `--ecc <id> --dry-run` sai sem imprimir o plano; `--ecc --dry-run <id>` cai na listagem sem avisar (id depois de flag é ignorado); A5 a 2ª entrada do `UPDATES` (glossário) sem teste próprio; os testes antigos de cópia agora rodam com `ecc modo: tudo` pré-gravado, então não exercitam o registro nascendo com o catálogo.
+  - **Sem prova (nem teste nem rodada manual):** `--ecc` com TTY, instalação rodada duas vezes à mão, `ferramentas.md` com CRLF real.
+  - **Falta:** fatia C (`marvin --ecc --remover` e o aviso do passo 10 para projetos já instalados), commit, e `--release` (3.5.0, onde as entradas do `UPDATES` com `desde: '3.5.0'` passam a valer). O `.marvin/ferramentas.md` deste repo e a própria base mostram "base desatualizada" até o `/retomar` sincronizar.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

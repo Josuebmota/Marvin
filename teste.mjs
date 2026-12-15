@@ -118,7 +118,16 @@ function run({ proj: proj, lar: home, real, bin, nodeArgs = [], env = {} }, ...f
 
 /** US-59: a machine that already has the mandatory tools (graphify on PATH, ponytail at user scope, ECC catalog),
  *  so a run has nothing to install. `fill` adds files to the fake ECC catalog (agents/<id>.md, skills/<id>/SKILL.md). */
-function equipped(x, fill = {}) {
+function equipped(x, fill = {}, tudo = Object.keys(fill).length > 0) {
+  // US-136: ECC is on demand by default. A case that fills the catalog expects the old copy by stack on install, so its
+  // record declares `ecc modo: tudo` (pass `tudo = false` to test the default).
+  if (tudo) {
+    fs.mkdirSync(path.join(x.proj, '.marvin'), { recursive: true });
+    // minimal record, carrying the version stamp and the notes step 10 looks for, so only the mode line differs from a born record
+    const v = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version;
+    fs.writeFileSync(path.join(x.proj, '.marvin', 'ferramentas.md'), '---\nname: ferramentas\nmarvin_montado: ' + v + '\nmarvin: ' + v + '\n---\n'
+      + 'graphify no PATH entra como `sim`.\n\n**Obrigatórias (custo):** graphify e ecc entram como `sim`.\n\n**Versionar o derivado:** `--track`.\n\n**ECC sob demanda (padrão):** `marvin --ecc <id>` copia um item.\n\necc modo: tudo\n');
+  }
   const plug = path.join(x.lar, '.claude', 'plugins');
   fs.mkdirSync(path.join(plug, 'marketplaces', 'ecc', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(plug, 'installed_plugins.json'), '{"plugins":{"ponytail@ponytail":[{"scope":"user"}]}}\n');
@@ -4086,6 +4095,116 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   const st = run(a, '--status');
   check('US-137: --status traz as duas linhas e o total fecha', /descriptions \(from the ECC/.test(st.stdout) && /descriptions \(from the project/.test(st.stdout) && /loads in EVERY session/.test(st.stdout));
   cleanup(a);
+}
+
+// ── US-136. ECC on demand: the install copies nothing from the catalog (default) and `marvin --ecc [<id>]` lists / copies.
+// `ecc modo: tudo` (a loose line in ferramentas.md) restores the copy by stack. Hermetic: fake catalog under the arena's HOME.
+{
+  const agent = (name, desc) => '---\nname: ' + name + '\ndescription: ' + desc + '\nmodel: opus\n---\n\n# ' + name + '\n';
+  const cat = {
+    'agents/tdd-guide.md': agent('tdd-guide', 'TDD specialist. Use PROACTIVELY when writing new features.'),
+    'agents/build-error-resolver.md': agent('build-error-resolver', 'Build error specialist. MUST BE USED for broken builds.'),
+    'agents/planner.md': agent('planner', 'Planning. Use PROACTIVELY.'),
+    'skills/council/SKILL.md': '---\nname: council\n---\n',
+    'skills/council/ref/extra.md': 'extra\n',
+    'skills/python-patterns/SKILL.md': '---\nname: python-patterns\n---\n',
+  };
+  const mk = (name, modo) => {
+    const x = arena(name);
+    fs.writeFileSync(path.join(x.proj, 'tsconfig.json'), '{}\n');
+    fs.writeFileSync(path.join(x.proj, 'package.json'), '{"name":"cobaia","scripts":{"build":"tsc"}}\n');
+    equipped(x, cat, false);
+    if (modo) { fs.mkdirSync(path.join(x.proj, '.marvin'), { recursive: true }); fs.writeFileSync(path.join(x.proj, '.marvin', 'ferramentas.md'), '---\nname: ferramentas\n---\n' + modo + '\n'); }
+    return x;
+  };
+  const clau = (x) => path.join(x.proj, '.claude');
+  const snap = (dir) => { const out = []; const walk = (d) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch {} for (const e of es.sort((p, q) => p.name < q.name ? -1 : 1)) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out.push(p + '=' + fs.readFileSync(p, 'utf8')); } }; walk(dir); return JSON.stringify(out); };
+  const ag = (x, id) => fs.existsSync(path.join(clau(x), 'agents', id + '.md'));
+  const sk = (x, id) => fs.existsSync(path.join(clau(x), 'skills', id));
+
+  // default (no `ecc modo:` line): on demand
+  const a = mk('us136-demanda');
+  fs.writeFileSync(path.join(a.proj, 'CLAUDE.md'), 'Use `/council` para decidir.\n');
+  const r1 = run(a, '--no-git', '--no-questions');
+  check('US-136: sem a linha `ecc modo:` a instalação não copia agente nem skill do catálogo, e diz o comando',
+        r1.status === 0 && !ag(a, 'tdd-guide') && !ag(a, 'build-error-resolver') && !sk(a, 'council')
+        && /ecc: catalog ready \(on demand\)[^\n]*marvin --ecc/.test(r1.stdout), r1.stdout.slice(-600));
+  check('US-136: a skill citada que o catálogo tem vira só aviso com o comando, sem copiar', /`\/council` cited in CLAUDE\.md[^\n]*marvin --ecc council/.test(r1.stdout) && !sk(a, 'council'));
+  const recA = fs.readFileSync(path.join(a.proj, '.marvin', 'ferramentas.md'), 'utf8');
+  check('US-136: o registro novo documenta o modo e o comando, e a linha solta não vem escrita',
+        /ECC sob demanda/.test(recA) && /marvin --ecc <id>/.test(recA) && /ecc modo: tudo/.test(recA) && !/^[ \t>*-]*`?ecc modo:/m.test(recA), recA.slice(0, 900));
+  const st = run(a, '--status', '--curto').stdout;
+  check('US-136: --status em sob demanda não acusa agente nem skill do ECC faltando', !/do ECC faltando/.test(st), st);
+
+  // --ecc list: read-only
+  const before = snap(a.proj);
+  const rl = run(a, '--ecc');
+  check('US-136: `--ecc` lista o que o plano sugere, com model · effort e se está copiado, e não escreve nada',
+        rl.status === 0 && /agent +tdd-guide \(sonnet · medium\) — not copied/.test(rl.stdout) && /agent +build-error-resolver \(sonnet · medium\) — not copied/.test(rl.stdout)
+        && !/planner/.test(rl.stdout) && !/AI availability/.test(rl.stdout + (rl.stderr || '')) && snap(a.proj) === before, rl.stdout.slice(-600));
+
+  // --ecc <id>[,<id>]: agent (matrix + blocks) and skill (whole folder)
+  const rc = run(a, '--ecc', 'tdd-guide,council');
+  const tdd = ag(a, 'tdd-guide') ? fs.readFileSync(path.join(clau(a), 'agents', 'tdd-guide.md'), 'utf8') : '';
+  check('US-136: `--ecc <id>,<id>` copia o agente com model/effort da matriz e os blocos, e a skill inteira',
+        rc.status === 0 && /^model: sonnet$/m.test(tdd) && /^effort: medium$/m.test(tdd) && !/PROACTIVELY/.test(tdd) && /## Devolução: etapa mais difícil/.test(tdd) && /## Escopo mínimo/.test(tdd)
+        && fs.existsSync(path.join(clau(a), 'skills', 'council', 'ref', 'extra.md')) && !ag(a, 'build-error-resolver'), rc.stdout.slice(-500));
+  check('US-136: depois de copiado, `--ecc` mostra "already copied"', /tdd-guide[^\n]*already copied/.test(run(a, '--ecc').stdout));
+  const afterCopy = snap(a.proj);
+  const rc2 = run(a, '--ecc', 'tdd-guide,council');
+  check('US-136: `--ecc <id>` é idempotente: destino existente não é tocado', rc2.status === 0 && snap(a.proj) === afterCopy && /already exists/.test(rc2.stdout), rc2.stdout.slice(-400));
+  fs.writeFileSync(path.join(clau(a), 'agents', 'tdd-guide.md'), 'do humano\n');
+  run(a, '--ecc', 'tdd-guide');
+  check('US-136: agente editado pelo humano não é reescrito', fs.readFileSync(path.join(clau(a), 'agents', 'tdd-guide.md'), 'utf8') === 'do humano\n');
+
+  // ids: `ecc fora:`, outside the catalog, invalid, `--ecc=<id>`
+  fs.appendFileSync(path.join(a.proj, '.marvin', 'ferramentas.md'), '\necc fora: build-error-resolver\n');
+  const rf = run(a, '--ecc', 'build-error-resolver,nada,../x,planner');
+  check('US-136: id em `ecc fora:`, fora do catálogo ou inválido vira aviso e segue; o id bom é copiado',
+        rf.status === 0 && !ag(a, 'build-error-resolver') && /build-error-resolver is in `ecc fora:`/.test(rf.stdout) && /nada is neither an agent nor a skill/.test(rf.stdout)
+        && /"\.\.\/x" is not a valid id/.test(rf.stdout) && ag(a, 'planner') && /^model: opus$/m.test(fs.readFileSync(path.join(clau(a), 'agents', 'planner.md'), 'utf8')), rf.stdout.slice(-600));
+  check('US-136: a lista marca o id que está em `ecc fora:`', /build-error-resolver[^\n]*in `ecc fora:`/.test(run(a, '--ecc').stdout));
+  const re = run(a, '--ecc=python-patterns');
+  check('US-136: `--ecc=<id>` também copia', re.status === 0 && sk(a, 'python-patterns'), re.stdout.slice(-300));
+  cleanup(a);
+
+  // dry-run writes nothing; no catalog = warning and exit 0
+  const d = mk('us136-dry');
+  const rd = run(d, '--ecc', 'tdd-guide,council', '--dry-run');
+  check('US-136: `--ecc <id> --dry-run` não escreve nada e sai 0', rd.status === 0 && !fs.existsSync(clau(d)) && !fs.existsSync(path.join(d.proj, '.marvin')), rd.stdout.slice(-400));
+  cleanup(d);
+  const n = arena('us136-sem-catalogo');
+  const rn = [run(n, '--ecc'), run(n, '--ecc', 'tdd-guide')];
+  check('US-136: sem catálogo, `--ecc` e `--ecc <id>` avisam e saem 0 sem escrever', rn.every(r => r.status === 0 && /ecc: catalog not found/.test(r.stdout)) && !fs.existsSync(clau(n)) && !fs.existsSync(path.join(n.proj, '.marvin')), rn[1].stdout.slice(-300));
+  cleanup(n);
+
+  // `tudo`: the old behavior, in the plain, backtick and list-item forms
+  for (const [nome, linha] of [['simples', 'ecc modo: tudo'], ['em crase', '`ecc modo: tudo`'], ['item de lista', '- ecc modo: tudo']]) {
+    const t = mk('us136-tudo', linha);
+    const rt = run(t, '--no-git', '--no-questions');
+    check('US-136: `ecc modo: tudo` (' + nome + ') copia por stack na instalação, como antes',
+          rt.status === 0 && ag(t, 'tdd-guide') && ag(t, 'build-error-resolver') && !ag(t, 'planner') && !/catalog ready \(on demand\)/.test(rt.stdout), rt.stdout.slice(-500));
+    if (nome === 'simples') {
+      fs.rmSync(path.join(clau(t), 'agents', 'tdd-guide.md'));
+      check('US-136: em `tudo`, o --status acusa o agente do ECC faltando, como hoje', /agente do ECC faltando/.test(run(t, '--status', '--curto').stdout));
+    }
+    cleanup(t);
+  }
+  const s = mk('us136-sobdemanda-explicito', 'ecc modo: sob demanda');
+  run(s, '--no-git', '--no-questions');
+  check('US-136: `ecc modo: sob demanda` explícito também não copia', !ag(s, 'tdd-guide') && !ag(s, 'build-error-resolver'));
+  cleanup(s);
+
+  // UPDATES: a record without the new note is warned (desde 3.5.0), a new one is not
+  const u = mk('us136-updates');
+  run(u, '--no-git', '--no-questions');
+  const recU = path.join(u.proj, '.marvin', 'ferramentas.md');
+  const novo = run(u, '--no-git', '--no-questions').stdout;
+  fs.writeFileSync(recU, fs.readFileSync(recU, 'utf8').replace(/ECC\s+sob\s+demanda/g, 'ECC x'));
+  const velho = run(u, '--no-git', '--no-questions').stdout;
+  check('US-136: o passo 10 avisa o registro sem a nota (desde 3.5.0) e não avisa o novo',
+        /ferramentas\.md — missing the "ECC sob demanda" note[^\n]*\(desde 3\.5\.0\)/.test(velho) && !/"ECC sob demanda" note/.test(novo), velho.slice(-500));
+  cleanup(u);
 }
 
 // ── LAST. The number of checks claimed in the READMEs matches the real one.

@@ -193,6 +193,11 @@ Flags:
                     graphify via uv in the user profile, by nature). The flag is accepted
                     and also installs other tools the record says \`sim\` (ponytail is optional:
                     only where the record says \`sim\`). A failure warns, exits 0
+  --ecc [<id>[,<id>]]  ECC catalog, on demand. Without id: read-only list of what the project's
+                    stack suggests (model · effort, copied or not, \`ecc fora:\`). With id(s) (or
+                    --ecc=<id>): copies the agent/skill into .claude/; an existing one is never
+                    touched. Exits without assembling anything else; honors --dry-run. The install
+                    copies nothing from the catalog unless ferramentas.md has \`ecc modo: tudo\`
   --regenerar       rebuild the files Marvin generates from the current template: the
                     /retomar /us /fechar /refinar /continuar commands, Planejamento/README.md,
                     the team glossary and .claude/agents/README.md. Each existing one is
@@ -560,6 +565,13 @@ const ECC_OUT = (() => {
   // Tolerates the way the templates show it: in backticks, as a list item or quoted (a silent miss would recopy the agent).
   const m = t.match(/^[ \t>*-]*`?ecc fora:[ \t]*(.*)$/m);
   return new Set(m ? m[1].replace(/`/g, '').split(/[,\s]+/).filter(Boolean) : []);
+})();
+// US-136: `ecc modo: sob demanda|tudo` — a loose line, same tolerance as `ecc fora:`. Absent (or anything but `tudo`) = on demand:
+// the install copies nothing from the catalog and `marvin --ecc <id>` brings one item. `tudo` = copy by stack on install.
+const ECC_ALL = (() => {
+  let t = ''; try { t = fs.readFileSync(RECORD, 'utf8'); } catch {}
+  const m = t.match(/^[ \t>*-]*`?ecc modo:[ \t]*([^\r\n]*)/m);
+  return !!m && /^tudo\b/i.test(m[1].replace(/`/g, '').trim());
 })();
 
 // US-63: skills the project's own instructions cite as `/<id>` (between backticks, nothing else) and that
@@ -2131,7 +2143,8 @@ if (hasFlag('--status')) {
     let rec = ''; try { rec = fs.readFileSync(RECORD, 'utf8'); } catch {}
     const usa = (f) => new RegExp('^\\|\\s*' + f + '\\s*\\|\\s*sim\\s*\\|', 'mi').test(rec);
     // Same gate as the installer (US-60): record says `sim`, catalog on the machine; a name the catalog lacks is not "missing".
-    if (TOOLS.includes('claude') && usa('ecc') && fs.existsSync(path.join(ECC_ROOT, 'agents'))) {
+    // US-136: on demand (the default) nothing is expected to be copied, so nothing is "missing".
+    if (TOOLS.includes('claude') && usa('ecc') && ECC_ALL && fs.existsSync(path.join(ECC_ROOT, 'agents'))) {
       const lacks = (kind, ids, ext) => ids.filter(id => !ECC_OUT.has(id) && fs.existsSync(path.join(ECC_ROOT, kind, id + ext)) && !fs.existsSync(path.join(ROOT, '.claude', kind, id + ext))).length;
       const na = lacks('agents', [...new Set(ECC_PLAN.flatMap(c => c.agents))], '.md'), ns = lacks('skills', [...new Set(ECC_PLAN.flatMap(c => c.skills))], '');
       if (na) why.push(pl(na, 'agente do ECC faltando', 'agentes do ECC faltando'));
@@ -2721,6 +2734,97 @@ if (hasFlag('--migrar')) {
   process.exit(0);
 }
 
+// Cost matrix (team glossary): planner/architect on Opus · medium; locate/explore on Haiku · low;
+// everything else Sonnet · medium. Applied to every agent THIS run installs, never to one that already existed.
+const eccCost = (id) => /^(planner|architect|code-architect)$/.test(id) ? ['opus', 'medium']
+  : /^(code-explorer|docs-lookup)$/.test(id) ? ['haiku', 'low'] : ['sonnet', 'medium'];
+// Rewrites the frontmatter of an ECC agent (model/effort from the matrix, the phrases that make it call itself dropped)
+// and appends the hand-back and minimal-scope blocks to the end of the body.
+const eccAgent = (txt, id) => {
+  const m = txt.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
+  if (!m) return txt;
+  const nl = m[1].slice(3), [model, effort] = eccCost(id);
+  let head = m[2];
+  const setKey = (k, v) => { const re = new RegExp('^' + k + ':[ \\t]*.*$', 'm'); head = re.test(head) ? head.replace(re, () => k + ': ' + v) : head + nl + k + ': ' + v; };
+  setKey('model', model); setKey('effort', effort);
+  // Mapped on the whole catalog (67 agents, 65 trigger sentences: "MUST BE USED", "Use for all…", "Use
+  // proactively…", "Use when <lang>…", "Automatically detects…"): the FIRST sentence says what the agent
+  // is; every later one says when to call it. Only the first stays — the Time row decides the call.
+  head = head.replace(/^description:[ \t]*(.*)$/m, (all, d) => {
+    if (/^[>|]/.test(d) || !d) return all;   // block scalar: not rewritten blindly
+    const plain = /^(["'])(.*)\1\s*$/.test(d) ? d.replace(/^(["'])(.*)\1\s*$/, '$2') : d;
+    let first = plain.split(/(?<=[.!?])\s+/)[0].trim();
+    if (/must be used|proactiv|automatically|immediately|^use\b|^invoke\b|^call\b/i.test(first)) first = '';
+    return 'description: ' + (first ? first + ' ' : '') + 'Chame quando a linha do Time indicar este papel.';
+  });
+  // MIT asks for attribution: the copy says where it came from (a YAML comment, ignored by the loader).
+  if (!/^# origem: ECC/m.test(head)) head += nl + '# origem: ECC (MIT) — https://github.com/affaan-m/ECC — model/effort pela matriz do Marvin';
+  let out = txt.slice(0, m.index) + m[1] + head + m[3] + txt.slice(m.index + m[0].length);
+  // The copy also carries the hand-back and minimal-scope rules every executing agent follows (the ECC
+  // original has neither). Each block is appended once: a text that already has it is left alone.
+  const blocks = [];
+  if (!txt.includes('etapa mais difícil que o Time previu')) blocks.push([
+    '## Devolução: etapa mais difícil que o Time previu', '',
+    'Seu esforço vem fixado na chamada e você não o muda. Se, no meio, a etapa bater num sinal alto que o *Time* não listou (spec ambígua, toca invariante fora do combinado, escopo maior que o pedido), **pare e devolva** a quem chamou: `etapa mais difícil que o Time previu: <sinal>`, com o `git diff --stat` do que já mexeu ou "não alterei nada". Não tente resolver; quem chamou leva ao `tl`, que decide a subida.'].join(nl));
+  if (!txt.includes('## Escopo mínimo')) blocks.push([
+    '## Escopo mínimo', '',
+    'Faça só o que o *Pronto quando* da etapa pede; reutilize o que já existe antes de escrever; diff pequeno é meta. **Nunca corte caso de borda que o *Pronto quando* lista ou que a idempotência exige.**',
+    'Ao depurar: reproduza a falha, ache a causa, corrija na origem (não no sintoma) e deixe um teste.',
+    'Ao entregar, liste o que passou do pedido e por quê; legado só se o dono mandar. Antes de dar por pronto, releia o *Pronto quando* item a item.'].join(nl));
+  if (blocks.length) out += (out.endsWith('\n') ? '' : nl) + nl + blocks.join(nl + nl) + nl;
+  return out;
+};
+
+// Copies ONE item from the ECC catalog (kind 'agent' | 'skill'): shared by the install (`ecc modo: tudo`) and `--ecc <id>`.
+// A destination that exists is the human's (invariant 2): never touched. Writes go through fsw (honest --dry-run).
+const eccPut = (kind, id) => {
+  const agent = kind === 'agent', sub = agent ? 'agents' : 'skills';
+  const src = path.join(ECC_ROOT, sub, agent ? id + '.md' : id), outDir = path.join(ROOT, '.claude', sub);
+  const dest = path.join(outDir, agent ? id + '.md' : id), rel = '.claude/' + sub + '/' + id + (agent ? '.md' : '');
+  if (!fs.existsSync(src)) { info('ecc: ' + kind + ' ' + id + ' not in the catalog — skipped'); return false; }
+  if (fs.existsSync(dest)) { info(rel + ' already exists'); return false; }
+  fsw.mkdirSync(outDir, { recursive: true });
+  if (agent) { fsw.writeFileSync(dest, eccAgent(fs.readFileSync(src, 'utf8'), id)); ok(rel + ' ← ecc (' + eccCost(id).join(' · ') + ')'); }
+  else { fsw.cpSync(src, dest, { recursive: true }); ok(rel + ' ← ecc'); }
+  return true;
+};
+
+// ── --ecc (US-136). Read-only list of what the project's plan suggests, or `--ecc <id>[,<id>]` / `--ecc=<id>` copies from
+// the catalog. Exits here: nothing else of the base is assembled or changed. Catalog absent = warning, exit 0.
+if (process.argv.some(a => a === '--ecc' || a.startsWith('--ecc='))) {
+  const i = process.argv.indexOf('--ecc'), eq = process.argv.find(a => a.startsWith('--ecc='));
+  const next = i >= 0 ? process.argv[i + 1] : undefined;
+  const ids = [...new Set((eq ? eq.slice(6) : next && !next.startsWith('-') ? next : '').split(',').map(s => s.trim()).filter(Boolean))];
+  log('\x1b[1m--ecc\x1b[0m — ' + (ids.length ? 'copy from the ECC catalog' : 'what this project suggests (read-only)') + (DRY ? ' (dry-run)' : '') + '\n');
+  if (!fs.existsSync(path.join(ECC_ROOT, 'agents'))) {
+    warn('ecc: catalog not found at ' + ECC_ROOT + ' — add it by hand (claude plugin marketplace add affaan-m/ECC) and rerun');
+    process.exit(0);
+  }
+  if (!ids.length) {
+    const seen = new Set();
+    for (const c of ECC_PLAN) for (const [kind, list] of [['agent', c.agents], ['skill', c.skills]]) for (const id of list) {
+      if (seen.has(kind + id)) continue; seen.add(kind + id);
+      const agent = kind === 'agent', sub = agent ? 'agents' : 'skills';
+      const state = ECC_OUT.has(id) ? 'in `ecc fora:`'
+        : !fs.existsSync(path.join(ECC_ROOT, sub, agent ? id + '.md' : id)) ? 'not in the catalog'
+        : fs.existsSync(path.join(ROOT, '.claude', sub, agent ? id + '.md' : id)) ? 'already copied' : 'not copied';
+      info(kind.padEnd(5) + ' ' + id + (agent ? ' (' + eccCost(id).join(' · ') + ')' : '') + ' — ' + state + '   [' + c.component + ']');
+    }
+    if (!seen.size) info('the plan suggests nothing for this project');
+    info('copy with:  marvin --ecc <id>[,<id>]');
+    process.exit(0);
+  }
+  for (const id of ids) {
+    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id)) { warn('ecc: "' + id + '" is not a valid id — skipped'); continue; }
+    if (ECC_OUT.has(id)) { warn('ecc: ' + id + ' is in `ecc fora:` of ' + RECORD_REL + ' — skipped (remove it from the list to copy)'); continue; }
+    const inAgents = fs.existsSync(path.join(ECC_ROOT, 'agents', id + '.md')), inSkills = fs.existsSync(path.join(ECC_ROOT, 'skills', id));
+    if (!inAgents && !inSkills) { warn('ecc: ' + id + ' is neither an agent nor a skill in the catalog — skipped'); continue; }
+    if (inAgents) eccPut('agent', id);
+    if (inSkills) eccPut('skill', id);
+  }
+  process.exit(0);
+}
+
 // ── 0a. AI availability: local declarations only, no credential discovery or calls.
 const AVAILABILITY = path.join(DOCS, '.local', 'disponibilidade.json');
 const AVAILABILITY_REL = path.relative(ROOT, AVAILABILITY).replace(/\\/g, '/');
@@ -2789,47 +2893,6 @@ const ignoreAvailability = () => {
     } else warn('AI availability not declared — use an interactive run or --executor=<id> --ai=<id>:<access>:<configured>');
   }
 }
-
-// Cost matrix (team glossary): planner/architect on Opus · medium; locate/explore on Haiku · low;
-// everything else Sonnet · medium. Applied to every agent THIS run installs, never to one that already existed.
-const eccCost = (id) => /^(planner|architect|code-architect)$/.test(id) ? ['opus', 'medium']
-  : /^(code-explorer|docs-lookup)$/.test(id) ? ['haiku', 'low'] : ['sonnet', 'medium'];
-// Rewrites the frontmatter of an ECC agent (model/effort from the matrix, the phrases that make it call itself dropped)
-// and appends the hand-back and minimal-scope blocks to the end of the body.
-const eccAgent = (txt, id) => {
-  const m = txt.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
-  if (!m) return txt;
-  const nl = m[1].slice(3), [model, effort] = eccCost(id);
-  let head = m[2];
-  const setKey = (k, v) => { const re = new RegExp('^' + k + ':[ \\t]*.*$', 'm'); head = re.test(head) ? head.replace(re, () => k + ': ' + v) : head + nl + k + ': ' + v; };
-  setKey('model', model); setKey('effort', effort);
-  // Mapped on the whole catalog (67 agents, 65 trigger sentences: "MUST BE USED", "Use for all…", "Use
-  // proactively…", "Use when <lang>…", "Automatically detects…"): the FIRST sentence says what the agent
-  // is; every later one says when to call it. Only the first stays — the Time row decides the call.
-  head = head.replace(/^description:[ \t]*(.*)$/m, (all, d) => {
-    if (/^[>|]/.test(d) || !d) return all;   // block scalar: not rewritten blindly
-    const plain = /^(["'])(.*)\1\s*$/.test(d) ? d.replace(/^(["'])(.*)\1\s*$/, '$2') : d;
-    let first = plain.split(/(?<=[.!?])\s+/)[0].trim();
-    if (/must be used|proactiv|automatically|immediately|^use\b|^invoke\b|^call\b/i.test(first)) first = '';
-    return 'description: ' + (first ? first + ' ' : '') + 'Chame quando a linha do Time indicar este papel.';
-  });
-  // MIT asks for attribution: the copy says where it came from (a YAML comment, ignored by the loader).
-  if (!/^# origem: ECC/m.test(head)) head += nl + '# origem: ECC (MIT) — https://github.com/affaan-m/ECC — model/effort pela matriz do Marvin';
-  let out = txt.slice(0, m.index) + m[1] + head + m[3] + txt.slice(m.index + m[0].length);
-  // The copy also carries the hand-back and minimal-scope rules every executing agent follows (the ECC
-  // original has neither). Each block is appended once: a text that already has it is left alone.
-  const blocks = [];
-  if (!txt.includes('etapa mais difícil que o Time previu')) blocks.push([
-    '## Devolução: etapa mais difícil que o Time previu', '',
-    'Seu esforço vem fixado na chamada e você não o muda. Se, no meio, a etapa bater num sinal alto que o *Time* não listou (spec ambígua, toca invariante fora do combinado, escopo maior que o pedido), **pare e devolva** a quem chamou: `etapa mais difícil que o Time previu: <sinal>`, com o `git diff --stat` do que já mexeu ou "não alterei nada". Não tente resolver; quem chamou leva ao `tl`, que decide a subida.'].join(nl));
-  if (!txt.includes('## Escopo mínimo')) blocks.push([
-    '## Escopo mínimo', '',
-    'Faça só o que o *Pronto quando* da etapa pede; reutilize o que já existe antes de escrever; diff pequeno é meta. **Nunca corte caso de borda que o *Pronto quando* lista ou que a idempotência exige.**',
-    'Ao depurar: reproduza a falha, ache a causa, corrija na origem (não no sintoma) e deixe um teste.',
-    'Ao entregar, liste o que passou do pedido e por quê; legado só se o dono mandar. Antes de dar por pronto, releia o *Pronto quando* item a item.'].join(nl));
-  if (blocks.length) out += (out.endsWith('\n') ? '' : nl) + nl + blocks.join(nl + nl) + nl;
-  return out;
-};
 
 // ── 0b. Optional tools: the `.marvin/ferramentas.md` record.
 //
@@ -2935,7 +2998,7 @@ const OPTIONAL_TOOLS = [
     detecta: () => fs.existsSync(path.join(ECC_ROOT, 'agents')) ? 'catalog present' : false,
     instalar: 'claude plugin marketplace add affaan-m/ECC --scope project',
     instalarProjeto: ['claude plugin marketplace add affaan-m/ECC --scope project'],
-    get alcance() { return 'componentes: ' + ECC_PLAN.map(c => c.component).join(', ') + ' — o marvin copia por stack só os agentes e skills que casam com uma etapa (sem hook, regra nem comando), com model/effort pela matriz de custo; `ecc fora: <id>` neste arquivo exclui um id'; } },
+    get alcance() { return 'componentes: ' + ECC_PLAN.map(c => c.component).join(', ') + ' — sob demanda (padrão): o marvin não copia na instalação; `marvin --ecc` lista o que a stack sugere e `marvin --ecc <id>` copia só aquele agente ou skill (sem hook, regra nem comando), com model/effort pela matriz de custo. A linha `ecc modo: tudo` neste arquivo volta a copiar por stack na instalação; `ecc fora: <id>` exclui um id'; } },
   // Playwright CLI (US-34): installation is not detectable (it may run through npx), so the trigger
   // is the project, not the machine. Outside a web front: no line, no warning — a backend needs no browser.
   { nome: 'playwright', aplica: () => HAS_WEB_FRONT, detecta: () => 'suggested (web front in package.json)',
@@ -3047,6 +3110,11 @@ quem consegue ler o que a ferramenta produz — nem tudo é de todo agente.
 **Obrigatórias (custo):** graphify e ecc entram como \`sim\` e o \`marvin\` instala o
 que faltar na máquina, sem flag. Um \`não\` escrito aqui é respeitado, mas o \`marvin\` avisa que o
 padrão é obrigatório.
+
+**ECC sob demanda (padrão):** a instalação não copia agente nem skill do catálogo do ECC. A triagem
+da atividade traz o item: \`marvin --ecc\` lista o que a stack sugere e \`marvin --ecc <id>\` copia
+só aquele para \`.claude/\`. Para voltar a copiar por stack na instalação, escreva numa linha solta
+deste arquivo \`ecc modo: tudo\` (sem a linha, vale \`sob demanda\`); \`ecc fora: <id>, <id>\` exclui um id.
 
 **Versionar o derivado:** por padrão o grafo (\`graphify-out/\`) e a página de status
 (\`.marvin/.status/\`) vão para o \`.gitignore\`. Para versioná-los, rode
@@ -3498,9 +3566,11 @@ consulte o guia de IA em [\`IA.md\`](IA.md).
 **A sessão principal abre no Sonnet** (\`.claude/settings.json\`); troque com \`/model\` quando a
 conversa pedir julgamento.
 
-**O ECC é a fonte do time.** O Marvin já copiou para \`.claude/agents/\` e \`.claude/skills/\` só o que
-este projeto usa (a lista está em \`ferramentas.md\`), com \`model\`/\`effort\` desta tabela e sem as
-frases que fazem o agente se chamar sozinho (\`MUST BE USED\`, \`Use PROACTIVELY\`).
+**O ECC é a fonte do time, sob demanda.** O Marvin não copia nada do ECC na instalação: a triagem
+traz o item que a etapa pede com \`marvin --ecc <id>\` (\`marvin --ecc\` lista o que a stack sugere), que
+copia para \`.claude/agents/\` ou \`.claude/skills/\` com \`model\`/\`effort\` desta tabela e sem as
+frases que fazem o agente se chamar sozinho (\`MUST BE USED\`, \`Use PROACTIVELY\`). A linha
+\`ecc modo: tudo\` no \`ferramentas.md\` volta a copiar por stack na instalação.
 
 **Precisa de agente ou skill que o projeto não tem? Procure primeiro no ECC** (\`<ecc>/agents\`,
 \`<ecc>/skills\`, com \`<ecc>\` = \`~/.claude/plugins/marketplaces/ecc\`) e instale só aquele: copie
@@ -3512,13 +3582,14 @@ papel." Só escreva do zero se o ECC não tiver.
 
 **\`Unknown skill /x\` → \`cp -r ~/.claude/plugins/marketplaces/ecc/skills/x .claude/skills/\`**; se o ECC
 não tiver, crie a skill e registre a origem. Skill citada entre crases em \`CLAUDE.md\`, \`AGENTS.md\` ou
-\`.claude/commands/\` que o ECC tem, o \`marvin\` já copia; o \`marvin --check\` lista a que falta.
+\`.claude/commands/\` que o ECC tem, o \`marvin\` avisa o comando (\`marvin --ecc <id>\`); o \`marvin --check\` lista a que falta.
 
 **Agente do ECC entra quando a etapa casa com o verbo dele:** teste-primeiro → \`tdd-guide\`; erro de
 build → \`*-build-resolver\`; segurança (\`sec\`) → \`security-reviewer\`; banco (\`dba\`) →
 \`database-reviewer\`. O casamento vai na linha do *Time*. Agente copiado que não casa com nenhuma etapa
 sai: apague o arquivo e anote o id em \`ecc fora: <id>, <id>\` (linha solta no \`ferramentas.md\`, escrita
-por você), senão o \`marvin\` copia de novo. O \`tl\` lê o diff mesmo depois de um revisor do ECC.
+por você), senão o \`marvin --ecc\` o oferece de novo (e, em \`ecc modo: tudo\`, a instalação o copia). O \`tl\` lê o diff
+mesmo depois de um revisor do ECC.
 `);
 
 if (OLD_LAYOUT) {
@@ -4351,7 +4422,7 @@ se eu passei só o nome, pergunte em qual Epic e Feature ela entra (liste os que
    - **Agente do ECC entra quando a etapa casa com o verbo dele**: teste-primeiro → \`tdd-guide\`; erro de
      build → \`*-build-resolver\`; segurança (\`sec\`) → \`security-reviewer\`; banco (\`dba\`) →
      \`database-reviewer\`. O casamento vai na linha do *Time*. Agente copiado que não casa com nenhuma etapa
-     sai: apague o arquivo e anote o id em \`ecc fora:\` no \`ferramentas.md\`, senão o \`marvin\` copia de novo.
+     sai: apague o arquivo e anote o id em \`ecc fora:\` no \`ferramentas.md\`, senão o \`marvin --ecc\` o oferece de novo.
      O \`tl\` lê o diff mesmo depois de um revisor do ECC.
    - **Escolher capacidades**: consulte \`${relDocs}/${AI_GUIDE}\` e o inventário local;
      registre modelo/integração/esforço solicitado e aplicado, sem fornecedor fixo.
@@ -4458,8 +4529,8 @@ confira com \`marvin --status\` que elas saíram da contagem.
    o ECC não tiver. **Agente do ECC entra quando a etapa casa com o verbo dele**: teste-primeiro →
    \`tdd-guide\`; erro de build → \`*-build-resolver\`; segurança (\`sec\`) → \`security-reviewer\`; banco
    (\`dba\`) → \`database-reviewer\`; o casamento vai na linha do *Time*. Copiado que não casa com nenhuma
-   etapa sai: apague o arquivo e anote o id em \`ecc fora:\` no \`ferramentas.md\`, senão o \`marvin\` copia de
-   novo. O \`tl\` lê o diff mesmo depois de um revisor do ECC.
+   etapa sai: apague o arquivo e anote o id em \`ecc fora:\` no \`ferramentas.md\`, senão o \`marvin --ecc\` o
+   oferece de novo. O \`tl\` lê o diff mesmo depois de um revisor do ECC.
 
 4. Pergunta que só eu respondo fica na US como \`❓\` — não invente a resposta.
 
@@ -4593,33 +4664,23 @@ for (const f of PENDING_INSTALL) {
 // commands never come (they cost context in every session). A file that already exists is the human's
 // (invariant 2): it is not touched, so the cost matrix only reaches what THIS run installed.
 if (ECC) {
-  const eccAgents = path.join(ECC_ROOT, 'agents'), eccSkills = path.join(ECC_ROOT, 'skills');
+  const eccAgents = path.join(ECC_ROOT, 'agents');
   const wantAgents = [...new Set(ECC_PLAN.flatMap(c => c.agents))].filter(id => !ECC_OUT.has(id)),
         wantSkills = [...new Set(ECC_PLAN.flatMap(c => c.skills))].filter(id => !ECC_OUT.has(id));
   // US-63: a skill the instructions cite (`/council`) comes from the catalog when it has it; when it does not, only a warning.
   const cited = citedSkills();
   for (const c of cited) if (c.ecc && !wantSkills.includes(c.id)) wantSkills.push(c.id);
   if (!fs.existsSync(eccAgents)) {
-    if (DRY) info('ecc: catalog not on this machine yet — a real run installs it, then copies ' + wantAgents.length + ' agent(s) and ' + wantSkills.length + ' skill(s)');
-    else warn('ecc: catalog not found at ' + ECC_ROOT + ' — agents and skills not installed; add it by hand (claude plugin marketplace add affaan-m/ECC) and rerun');
+    if (DRY) info('ecc: catalog not on this machine yet — a real run installs it' + (ECC_ALL ? ', then copies ' + wantAgents.length + ' agent(s) and ' + wantSkills.length + ' skill(s)' : ' (on demand: `marvin --ecc <id>` copies items afterwards)'));
+    else warn('ecc: catalog not found at ' + ECC_ROOT + ' — ' + (ECC_ALL ? 'agents and skills not installed' : 'nothing to copy on demand yet') + '; add it by hand (claude plugin marketplace add affaan-m/ECC) and rerun');
   } else {
-    const agentsOut = path.join(ROOT, '.claude', 'agents'), skillsOut = path.join(ROOT, '.claude', 'skills');
-    for (const id of wantAgents) {
-      const src = path.join(eccAgents, id + '.md'), dest = path.join(agentsOut, id + '.md');
-      if (!fs.existsSync(src)) { info('ecc: agent ' + id + ' not in the catalog — skipped'); continue; }
-      if (fs.existsSync(dest)) { info('.claude/agents/' + id + '.md already exists'); continue; }
-      fsw.mkdirSync(agentsOut, { recursive: true });
-      fsw.writeFileSync(dest, eccAgent(fs.readFileSync(src, 'utf8'), id));
-      ok('.claude/agents/' + id + '.md ← ecc (' + eccCost(id).join(' · ') + ')');
+    // US-136: on demand (default) copies nothing; the catalog is ready and the human (or the triage) asks for an item.
+    if (!ECC_ALL) {
+      info('ecc: catalog ready (on demand) — `marvin --ecc` lists what this project suggests, `marvin --ecc <id>` copies one item');
+      for (const c of cited) if (c.ecc) warn('`/' + c.id + '` cited in ' + c.file + ' and the ECC has it — copy it with:  marvin --ecc ' + c.id);
     }
-    for (const id of wantSkills) {
-      const src = path.join(eccSkills, id), dest = path.join(skillsOut, id);
-      if (!fs.existsSync(src)) { info('ecc: skill ' + id + ' not in the catalog — skipped'); continue; }
-      if (fs.existsSync(dest)) { info('.claude/skills/' + id + ' already exists'); continue; }
-      fsw.mkdirSync(skillsOut, { recursive: true });
-      fsw.cpSync(src, dest, { recursive: true });
-      ok('.claude/skills/' + id + ' ← ecc');
-    }
+    for (const id of ECC_ALL ? wantAgents : []) eccPut('agent', id);
+    for (const id of ECC_ALL ? wantSkills : []) eccPut('skill', id);
     for (const c of cited) if (!c.ecc) warn('`/' + c.id + '` cited in ' + c.file + ' but there is no such skill in .claude/skills nor in the ECC — create it and record where it came from');
   }
 }
@@ -5712,6 +5773,13 @@ const UPDATES = [
   // US-121: /fechar closes with a "Passou do pedido" section listing anything beyond the request and why.
   { arquivo: '.claude/commands/fechar.md', marca: /##\s+Passou\s+do\s+pedido/i, soCom: !OLD_LAYOUT, desde: '3.4.6',
     o_que: 'the "Passou do pedido" section — list what went beyond the original request and the reason for each item' },
+  // US-136: the ECC is on demand by default — the install copies nothing, `marvin --ecc <id>` brings one item, `ecc modo: tudo` restores the copy by stack.
+  { arquivo: path.relative(ROOT, RECORD).replace(/\\/g, '/'), marca: /ECC\s+sob\s+demanda/, desde: '3.5.0',
+    soCom: (() => { try { return /^\|\s*ecc\s*\|\s*sim\s*\|/mi.test(fs.readFileSync(RECORD, 'utf8')); } catch { return false; } })(),
+    o_que: 'the "ECC sob demanda" note: the install no longer copies from the ECC catalog — `marvin --ecc <id>` does; `ecc modo: tudo` in this file brings the old copy by stack back' },
+  { arquivo: path.relative(ROOT, path.join(DOCS, TEAM_GUIDE)).replace(/\\/g, '/'),
+    marca: /marvin\s+--ecc\s+<id>/, desde: '3.5.0',
+    o_que: 'the note "O ECC é a fonte do time, sob demanda": the install copies nothing from the ECC, the triage brings the item with `marvin --ecc <id>`' },
 ];
 
 const out = UPDATES.filter(a => {

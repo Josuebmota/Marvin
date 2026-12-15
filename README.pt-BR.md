@@ -107,7 +107,7 @@ A régua de toda decisão: **mesmo resultado, gastando menos.** Quatro alavancas
 | **Modelo por etapa** | O refino escreve o *Time* da US como tabela — etapa · papel · modelo · esforço · motivo —, partindo do degrau mais barato que faz o serviço. A execução delega cada etapa **passando esse modelo**; etapa sem modelo volta ao `/refinar` em vez de herdar o modelo da sessão (em geral o mais caro). A própria sessão principal abre no **Sonnet** (`"model": "sonnet"` no `.claude/settings.json`, acrescentado só quando o arquivo não tem `model`); troque com `/model` quando a conversa pedir julgamento. | `Contexto/Equipe.md`, o `Sobre.md` da US, os comandos gerados |
 | **Grafo de código** (`graphify`, obrigatório) | Instalado pelo marvin quando falta (sem flag). Usado na triagem para ver *quem depende do quê* antes de decidir. Localizar arquivo continua com o Grep — ~18 tokens contra ~1.650 pelo grafo. | `.marvin/ferramentas.md` (por repo) |
 | **Escada de simplicidade** (`ponytail`, opcional) | Desligado por padrão (medido sem ganho no `dev-back`, US-68); `--use=ponytail` liga. Para quem **implementa**: parar no primeiro degrau que resolve. Não substitui os invariantes, a leitura do diff nem o teste. | `.marvin/ferramentas.md` (por repo) |
-| **Catálogo de especialistas** (ECC, obrigatório) | O marvin acrescenta o catálogo e copia **só os agentes e skills que o projeto usa** (lidos da stack, do schema e da autenticação) — nunca hooks, regras sempre carregadas nem comandos, que custam contexto em toda sessão (medido: um `--with` do ECC traz 67 agentes, 94 comandos e 122 regras, então o marvin copia os arquivos em vez de rodar o instalador). A matriz de custo vai por cima: `model`/`effort` do glossário e sem "MUST BE USED"/"Use PROACTIVELY", para nada se chamar sozinho. Agente que já existe nunca é tocado; o que não casa com nenhuma etapa você apaga e lista numa linha `ecc fora: <id>` do `ferramentas.md` (o marvin não copia de novo e não escreve essa linha). | `.claude/agents/`, `.claude/skills/`, `.marvin/ferramentas.md` |
+| **Catálogo de especialistas** (ECC, obrigatório) | O marvin acrescenta o catálogo, e **sob demanda** (o padrão, US-136) a instalação não copia nada: `marvin --ecc` lista o que o projeto sugere (lido da stack, do schema e da autenticação) e `marvin --ecc <id>` copia **só aquele agente ou skill**; uma linha solta `ecc modo: tudo` no `ferramentas.md` volta a copiar por stack na instalação. Nunca hooks, regras sempre carregadas nem comandos, que custam contexto em toda sessão (medido: um `--with` do ECC traz 67 agentes, 94 comandos e 122 regras, então o marvin copia os arquivos em vez de rodar o instalador). A matriz de custo vai por cima: `model`/`effort` do glossário e sem "MUST BE USED"/"Use PROACTIVELY", para nada se chamar sozinho. Agente que já existe nunca é tocado; o que não casa com nenhuma etapa você apaga e lista numa linha `ecc fora: <id>` do `ferramentas.md` (o marvin não copia de novo e não escreve essa linha). | `.claude/agents/`, `.claude/skills/`, `.marvin/ferramentas.md` |
 
 Medido em trabalho real (US-29, com teste de aceite escondido, escrito fora do agente): o
 degrau mais barato entregou o **mesmo resultado** do mais caro por **37–69% do custo**; coordenar a
@@ -118,7 +118,7 @@ barato de todos falhou um caso de aceite na implementação — fica para locali
 teto, quando a nota vira relatório e quando há US sem modelo por etapa; o `--status` acusa
 subagente que rodou no degrau mais caro sem papel; o `marvin --regenerar` traz uma base antiga
 de volta aos templates atuais sem tocar em US, nota, decisões nem nos seus agentes. Quando o hook
-acusa que a base está velha (carimbo antigo, agentes do ECC faltando, seções novas de template),
+acusa que a base está velha (carimbo antigo, seções novas de template e — só com `ecc modo: tudo` — agentes do ECC faltando),
 o `/retomar` roda o `marvin` para sincronizá-la antes de oferecer as portas.
 
 ## O que ele cria
@@ -458,6 +458,10 @@ turno relê o contexto inteiro.
 --graph-docs      devolve a base de conhecimento ao graphify-out/graph.json e sai
                   (o que o hook roda depois do `graphify update .`); respeita --dry-run
 --use=<ferramenta>  registra `sim` para uma ferramenta opcional sem perguntar (alias: --usar=)
+--ecc [<id>[,<id>]]  catálogo ECC sob demanda: sem id, lista só leitura o que a stack sugere
+                  (model · effort, copiado ou não, `ecc fora:`); com id (ou --ecc=<id>), copia esse
+                  agente/skill para .claude/ (o que já existe nunca é tocado) e sai sem montar mais
+                  nada. Respeita --dry-run; sem catálogo = aviso, sai 0
 --install         aceita, já não é necessária: graphify e o catálogo ECC se instalam sozinhos
                   quando faltam (ECC no escopo do projeto; graphify via uv, do perfil do usuário).
                   Instala também o ponytail, mas só onde o registro diz `sim`.
@@ -780,7 +784,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-766 verificações, zero dependência. Cobre os invariantes que protegem o disco
+786 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

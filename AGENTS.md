@@ -55,7 +55,7 @@ corpo de agentes, de skills e do `AGENTS.md` nunca sai do `marvin.mjs` — excet
 projeto. (08/10/2026: o sujeito passou a ser a atividade; 15/10/2026: a instalação traz o glossário;
 16/10/2026, decisão do dono: graphify, ponytail e ECC eram obrigatórios para baratear o custo; em 31/10 o ponytail saiu (2 pares medidos, US-68 e US-93: sem ganho de custo demonstrável e aceite pior, [ferramentas.md](.marvin/ferramentas.md)) e o escopo mínimo virou regra escrita nos papéis, e o script
 passa a **instalar** agentes e skills do ECC — copiados do catálogo, só os que o projeto usa, com
-`model`/`effort` pela matriz do glossário; o `AGENTS.md` e o corpo escrito à mão continuam fora do script.)
+`model`/`effort` pela matriz do glossário; 15/12/2026, decisão do dono (US-136): a cópia é **sob demanda** — a instalação não copia nada do ECC, `marvin --ecc <id>` copia um item quando a triagem pede, e a linha `ecc modo: tudo` no `ferramentas.md` volta a copiar por stack na instalação; o `AGENTS.md` e o corpo escrito à mão continuam fora do script.)
 
 ## Armadilhas
 
