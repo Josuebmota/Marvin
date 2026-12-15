@@ -13,6 +13,7 @@ pai: ../Sobre.md
 - [US-120-nota-forcar-hierarquizacao](US-120-nota-forcar-hierarquizacao/Sobre.md)
 - [US-130-fechar-poda-a-nota](US-130-fechar-poda-a-nota/Sobre.md)
 - [US-131-registro-curto-de-decisoes](US-131-registro-curto-de-decisoes/Sobre.md)
+- [US-135-regra-sugerida-com-aprovacao](US-135-regra-sugerida-com-aprovacao/Sobre.md)
 
 ## Rumo
 - **15/10/2026** — aberta com a arquitetura [equipe-barata](../../../../Contexto/Arquitetura/equipe-barata.md).
