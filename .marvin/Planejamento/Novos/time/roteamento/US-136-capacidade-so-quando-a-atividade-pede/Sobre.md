@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: ativa
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-136-capacidade-so-quando-a-atividade-pede
@@ -84,4 +84,6 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
   - **Falta:** commit da fatia C, `--release` 3.5.0 (as entradas `desde: '3.5.0'` do `UPDATES` passam a valer) e, depois, instalar nos projetos de campo; remover as cópias ECC de lá é decisão do dono por id.
 
 ## Evidência
-<!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+- ECC sob demanda como padrão (fatias B e C): commits `526ef05` e `e16c937`, pushed; `node teste.mjs` 816/0; `qa` e `tl` aprovaram (o `tl` na segunda leitura).
+- **Fatia B** (`marvin --ecc [<id>]`, `ecc modo:`, UPDATES `desde 3.5.0`): `526ef05`, 786/0.
+- **Fatia C** (`marvin --ecc --remover`, lista das cópias, aviso na instalação): `e16c937`, 816/0. Limites e o que ficou sem prova: Rumo desta US.
