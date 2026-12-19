@@ -15,6 +15,8 @@ pai: ../Sobre.md
 - [US-124-multi-llm-a-partir-da-ferramenta-pai](US-124-multi-llm-a-partir-da-ferramenta-pai/Sobre.md)
 - [US-125-conhecimento-por-tipo-de-trabalho](US-125-conhecimento-por-tipo-de-trabalho/Sobre.md)
 - [US-126-regra-de-depuracao](US-126-regra-de-depuracao/Sobre.md)
+- [US-140-devolucao-curta-do-subagente](US-140-devolucao-curta-do-subagente/Sobre.md)
+- [US-143-papel-so-leitura-so-por-texto](US-143-papel-so-leitura-so-por-texto/Sobre.md)
 
 ## Rumo
 - **15/10/2026** — aberta com a arquitetura [equipe-barata](../../../../Contexto/Arquitetura/equipe-barata.md).

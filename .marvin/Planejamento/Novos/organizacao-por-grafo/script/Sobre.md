@@ -37,6 +37,7 @@ pai: ../Sobre.md
 - [US-132-temporarios-esquecidos](US-132-temporarios-esquecidos/Sobre.md)
 - [US-133-segredos-em-subpastas](US-133-segredos-em-subpastas/Sobre.md)
 - [US-134-segundo-marvin-em-subrepo](US-134-segundo-marvin-em-subrepo/Sobre.md)
+- [US-142-sobre-da-us-sem-teto-de-tamanho](US-142-sobre-da-us-sem-teto-de-tamanho/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.
