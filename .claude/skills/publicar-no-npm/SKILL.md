@@ -18,6 +18,18 @@ acabou de subir não aparece (aconteceu em 15/09/2026 — confirmação falsa de
 Confira `time` também: em 10/09 a nota dizia "1.1.1 não publicado" e o registry dizia
 que sim, publicado horas depois da nota.
 
+## Subiu a versão? Sincronize o Marvin do Marvin antes do teste (US-145)
+
+O Marvin deste repo é um projeto como os outros: ao subir `version` no `package.json`, rode
+
+```bash
+node marvin.mjs --no-questions
+```
+
+e aplique à mão os textos que ele só avisa (passo 10: o script não reescreve arquivo que já existe).
+O `teste.mjs` falha enquanto o carimbo `marvin:` de `.marvin/ferramentas.md` estiver atrás da versão.
+Em 19/12/2026 a base ficou na 3.4.5 com a 3.5.0 já publicada, e quatro textos ficaram de fora.
+
 ## Conferir o que vai subir
 
 ```bash

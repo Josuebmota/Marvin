@@ -4420,6 +4420,26 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(h);
 }
 
+// ── US-145: this repository's own marvin base is a dependency of its version. Bumping `version` in
+// package.json without running `node marvin.mjs --no-questions` leaves the stamp in
+// `.marvin/ferramentas.md` behind, and this check fails until the base is synced. It reads only files
+// of this repo (hermetic). Skipped when the repo has no `.marvin/ferramentas.md` (the npm tarball).
+{
+  const recFile = path.join(HERE, '.marvin', 'ferramentas.md');
+  if (!fs.existsSync(recFile)) skipped += 2;
+  else {
+    let version = null, stamp = null;
+    try { version = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version; } catch {}
+    const fm = fs.readFileSync(recFile, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    const m = fm && fm[1].match(/^marvin:[ \t]*(.+)$/m);
+    if (m) stamp = m[1].trim().replace(/^["']|["']$/g, '');
+    const behind = (a, b) => { const p = a.split('.'), q = b.split('.'); for (let i = 0; i < Math.max(p.length, q.length); i++) { const d = (parseInt(p[i], 10) || 0) - (parseInt(q[i], 10) || 0); if (d) return d < 0; } return false; };
+    check('US-145: o carimbo `marvin:` de .marvin/ferramentas.md está legível', stamp !== null && /^\d+\.\d+\.\d+/.test(stamp), 'achei ' + JSON.stringify(stamp));
+    check('US-145: a base deste repo não está atrás da versão do package.json (sincronize: node marvin.mjs --no-questions)',
+          stamp !== null && version !== null && !behind(stamp, version), 'base ' + stamp + ', versão ' + version);
+  }
+}
+
 // ── LAST. The number of checks claimed in the READMEs matches the real one.
 //
 // It has drifted THREE times in this repository: 26 when there were 28, 48 when there
