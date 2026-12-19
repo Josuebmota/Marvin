@@ -25,4 +25,8 @@ Feche a sessão. O par do `/retomar`: nada do que foi descoberto hoje pode ficar
 6. Diga se é hora de um chat novo — a regra está no rodapé do `/retomar` — e, se for, **qual
    seria a primeira frase** dele.
 
+## Passou do pedido
+
+Antes de encerrar, liste o que foi alterado ou criado além do pedido original e o motivo de cada item (se nada passou, diga "nada"). Legado só entra se o dono mandar.
+
 $ARGUMENTS

@@ -112,3 +112,5 @@ decide a subida pelo passo 5 de `.marvin/Contexto/Fluxos/delegacao.md`.
 ## Escopo mínimo
 
 Faça só o que o *Pronto quando* da etapa pede; reutilize o que já existe antes de escrever; diff pequeno é meta. **Nunca corte caso de borda que o *Pronto quando* lista ou que a idempotência exige**: nos 2 pares do ponytail o diff menor veio com a borda perdida (`ecc fora:` no `--check`; espera com ` #` no `--pausar`). Antes de dar por pronto, releia o *Pronto quando* item a item.
+Ao depurar: reproduza a falha, ache a causa, corrija na origem (não no sintoma) e deixe um teste.
+Ao entregar, liste o que passou do pedido e por quê; legado só se o dono mandar.

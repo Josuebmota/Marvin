@@ -47,9 +47,13 @@ A forma de cada papel está no `.md` dele.
 **A sessão principal abre no Sonnet** (`.claude/settings.json`); troque com `/model` quando a
 conversa pedir julgamento.
 
-**O ECC é a fonte do time.** O Marvin já copiou para `.claude/agents/` e `.claude/skills/` só o que
-este projeto usa (a lista está em `ferramentas.md`), com `model`/`effort` desta tabela e sem as
-frases que fazem o agente se chamar sozinho (`MUST BE USED`, `Use PROACTIVELY`).
+**O ECC é a fonte do time, sob demanda.** O Marvin não copia nada do ECC na instalação: a triagem
+traz o item que a etapa pede com `marvin --ecc <id>` (`marvin --ecc` lista o que a stack sugere), que
+copia para `.claude/agents/` ou `.claude/skills/` com `model`/`effort` desta tabela e sem as
+frases que fazem o agente se chamar sozinho (`MUST BE USED`, `Use PROACTIVELY`). A linha
+`ecc modo: tudo` no `ferramentas.md` volta a copiar por stack na instalação. Para tirar uma cópia
+já feita: `marvin --ecc --remover <id>` (ou `--todos`, só as intactas), que anota o id em `ecc fora:`;
+a editada só sai com `--forcar` e o id nomeado.
 
 **Precisa de agente ou skill que o projeto não tem? Procure primeiro no ECC** (`<ecc>/agents`,
 `<ecc>/skills`, com `<ecc>` = `~/.claude/plugins/marketplaces/ecc`) e instale só aquele: copie

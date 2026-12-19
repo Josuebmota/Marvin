@@ -38,6 +38,7 @@ pai: ../Sobre.md
 - [US-133-segredos-em-subpastas](US-133-segredos-em-subpastas/Sobre.md)
 - [US-134-segundo-marvin-em-subrepo](US-134-segundo-marvin-em-subrepo/Sobre.md)
 - [US-142-sobre-da-us-sem-teto-de-tamanho](US-142-sobre-da-us-sem-teto-de-tamanho/Sobre.md)
+- [US-145-teste-trava-base-atras-da-versao](US-145-teste-trava-base-atras-da-versao/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.
