@@ -4420,6 +4420,27 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(h);
 }
 
+// ── US-139. Above the fixed-context ceiling, printFixedContext lists the 3 biggest NON-GLOBAL sources with the action;
+//     below it nothing is listed; GLOBAL stays out; the SessionStart hook (--curto) keeps one line.
+{
+  const a = arena('cortes139');
+  run(a, '--no-git');
+  const small = run(a, '--dry-run').stdout;
+  check('US-139: abaixo do teto não aparece lista de cortes', !/biggest cuts/.test(small), small.slice(-400));
+  fs.mkdirSync(path.join(a.lar, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(a.lar, '.claude', 'CLAUDE.md'), 'g'.repeat(40000));   // 10k tk of GLOBAL
+  fs.writeFileSync(path.join(a.proj, 'AGENTS.md'), 'a'.repeat(26000));   // ~6.5k tk
+  const big = run(a, '--dry-run').stdout;
+  const at = big.indexOf('biggest cuts');
+  const list = at < 0 ? '' : big.slice(at).split(/\r?\n/).slice(0, 4).join('\n');
+  check('US-139: AGENTS.md acima de 24 KB lidera a lista com a ação de Fluxos', /biggest cuts[\s\S]*?\d+ tk  AGENTS\.md → move one subject's rule to Contexto\/Fluxos/.test(list), big.slice(-800));
+  check('US-139: o CLAUDE.md global do HOME de teste não entra na lista', at >= 0 && !/GLOBAL/.test(list.split('\n').slice(1).join('\n')), list);
+  const cur = run(a, '--status', '--curto');
+  const tetoLines = cur.stdout.split(/\r?\n/).filter(l => /contexto fixo/.test(l));
+  check('US-139: --status --curto segue com uma linha de teto e sem lista', cur.status === 0 && tetoLines.length === 1 && !/biggest cuts/.test(cur.stdout), cur.stdout.slice(0, 400));
+  cleanup(a);
+}
+
 // ── US-145: this repository's own marvin base is a dependency of its version. Bumping `version` in
 // package.json without running `node marvin.mjs --no-questions` leaves the stamp in
 // `.marvin/ferramentas.md` behind, and this check fails until the base is synced. It reads only files

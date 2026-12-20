@@ -534,6 +534,18 @@ const printFixedContext = () => {
   const globalTk = lines.filter(l => /GLOBAL/.test(l.nome)).reduce((a, l) => a + l.tk, 0);
   if (globalTk > 1000) warn(`~${globalTk} tk of that is GLOBAL — paid in every session of EVERY project. Rules you do not use there are the cheapest cut you have.`);
   if (total > FIXED_TK_CEILING) warn(`~${total} tk of fixed context — above ~${FIXED_TK_CEILING}. What is not needed at the START of a session has a home elsewhere:`);
+  if (total > FIXED_TK_CEILING) {   // US-139: where to start cutting; sorts a COPY, GLOBAL is covered by the warning above
+    const cut = (n) => /^(AGENTS|CLAUDE)\.md$/.test(n) ? 'move one subject\'s rule to Contexto/Fluxos or Contexto/Arquitetura (by hand)'
+      : n === 'onde_paramos.md' ? 'leave one pointer line per US (by hand)'
+      : /^MEMORY\.md/.test(n) ? 'prune the memory index (by hand)'
+      : /from the ECC/.test(n) ? 'marvin --ecc --remover <id>'
+      : /from the project/.test(n) ? 'shorten the description: of the agent or skill (by hand)' : null;
+    const top = [...lines].filter(l => !/GLOBAL/.test(l.nome) && cut(l.nome)).sort((a, b) => b.tk - a.tk).slice(0, 3);
+    if (top.length) {
+      info('  biggest cuts, where to start:');
+      for (const l of top) info(`${String(l.tk).padStart(6)} tk  ${l.nome} → ${cut(l.nome)}`);
+    }
+  }
   const note = lines.find(l => l.nome === 'onde_paramos.md');
   if (note && note.bytes > NOTE_CEILING) {
     warn(`onde_paramos.md is ${Math.round(note.bytes / 1024)} KB (~${note.tk} tk) — it is a list of pointers, not a report`);
