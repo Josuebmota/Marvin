@@ -4441,6 +4441,68 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(a);
 }
 
+// ── US-113: the `watch` plugin — offered only where installed_plugins.json has it (HOME = the arena).
+{
+  const recOf = (x) => path.join(x.proj, '.marvin', 'ferramentas.md');
+  const agentsOf = (x) => fs.readFileSync(path.join(x.proj, 'AGENTS.md'), 'utf8');
+  const plant = (x, entry) => {
+    const d = path.join(x.lar, '.claude', 'plugins'); fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'installed_plugins.json'), '{"plugins":{"watch@claude-video":[' + JSON.stringify(entry) + ']}}');
+  };
+  const FOUND = /watch is installed[^\n]*no interactive terminal[^\n]*--use=[a-z,]*watch/;
+
+  const a = arena('watch-ausente');
+  const ra = run(a, '--no-git');
+  check('US-113: plugin ausente, nada de watch no registro, no AGENTS.md nem na saída',
+        !/\bwatch\b/i.test(fs.readFileSync(recOf(a), 'utf8')) && !/\bwatch\b/i.test(agentsOf(a)) && !/watch is|watch not found/.test(ra.stdout) && ra.status === 0, ra.stdout.slice(-400));
+  cleanup(a);
+
+  const b = arena('watch-presente');
+  plant(b, { scope: 'user' });
+  const rb = run(b, '--no-git');
+  check('US-113: plugin no escopo de usuário e sem TTY: registro `não`, só Claude Code, ordem sem vidIQ, AGENTS.md sem a seção',
+        FOUND.test(rb.stdout) && /^\| watch \| não \| só Claude Code.*local; se falhar, Google.*só o motor local/m.test(fs.readFileSync(recOf(b), 'utf8'))
+        && !/vidiq/i.test(fs.readFileSync(recOf(b), 'utf8')) && !/`watch`/.test(agentsOf(b)), rb.stdout.slice(-500));
+  cleanup(b);
+
+  const other = arena('watch-outro-projeto');
+  plant(other, { scope: 'project', projectPath: path.join(other.base, 'outro') });
+  run(other, '--no-git');
+  check('US-113: scope project de OUTRO projeto não conta', !/^\| watch \|/m.test(fs.readFileSync(recOf(other), 'utf8')));
+  cleanup(other);
+
+  const t = arena('watch-outra-ferramenta');
+  plant(t, { scope: 'user' });
+  run(t, '--no-git', '--tools=codex');
+  check('US-113: sem o adaptador claude, watch não é oferecido', !/^\| watch \|/m.test(fs.readFileSync(recOf(t), 'utf8')));
+  cleanup(t);
+
+  const u = arena('watch-use');
+  plant(u, { scope: 'user' });
+  run(u, '--no-git', '--use=watch', '--dry-run');
+  check('US-113: --use=watch --dry-run não escreve nada', !fs.existsSync(recOf(u)) && !fs.existsSync(path.join(u.proj, 'AGENTS.md')));
+  run(u, '--no-git', '--use=watch');
+  check('US-113: --use=watch grava `sim` e o AGENTS.md gerado ganha a seção curta',
+        /^\| watch \| sim \|/m.test(fs.readFileSync(recOf(u), 'utf8'))
+        && /## Ferramentas[\s\S]*\*\*watch\*\*[\s\S]*para analisar vídeo use o `watch`; a ordem dos motores está em `[^`]*ferramentas\.md`/.test(agentsOf(u)));
+  const rec = fs.readFileSync(recOf(u), 'utf8'), ag = agentsOf(u);
+  run(u, '--no-git', '--use=watch');
+  const again = run(u, '--no-git');
+  check('US-113: rodar de novo mantém uma linha só, os mesmos bytes e nenhum aviso do passo 10',
+        (rec.match(/^\| watch \|/gm) || []).length === 1 && fs.readFileSync(recOf(u), 'utf8') === rec && agentsOf(u) === ag
+        && !/paragraph on watch/.test(again.stdout) && !fs.existsSync(path.join(u.lar, '.config', 'watch')), again.stdout.slice(-400));
+  cleanup(u);
+
+  const old = arena('watch-base-antiga');
+  plant(old, { scope: 'user' });
+  run(old, '--no-git');
+  const agOld = agentsOf(old);
+  const rOld = run(old, '--no-git', '--use=watch');
+  check('US-113: base antiga + --use=watch: o passo 10 acusa (desde 3.6.0) e o AGENTS.md fica intocado',
+        /AGENTS\.md — missing the "Ferramentas" paragraph on watch[^\n]*\(desde 3\.6\.0\)/.test(rOld.stdout) && agentsOf(old) === agOld, rOld.stdout.slice(-500));
+  cleanup(old);
+}
+
 // ── US-145: this repository's own marvin base is a dependency of its version. Bumping `version` in
 // package.json without running `node marvin.mjs --no-questions` leaves the stamp in
 // `.marvin/ferramentas.md` behind, and this check fails until the base is synced. It reads only files

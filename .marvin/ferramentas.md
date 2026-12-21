@@ -41,6 +41,7 @@ padrão é obrigatório.
 | claude-video-vision | não | **Não medido.** Plugin (MIT) com MCP para assistir vídeo; roda `npx` em `@latest`; o áudio vai ao Google ou à OpenAI, ou fica local. O dono já tem o skill `watch`. Fontes lidas em 14/12 | 2026-12-14 |
 | gsap-skills | não | **Não medido.** Skills (MIT) de uso do GSAP, só texto. Serve a projeto com animação web, não ao Marvin. Reabrir numa US de motion que use GSAP. Fontes lidas em 14/12 | 2026-12-14 |
 | motion-skills | não | **Não medido.** Skills (MIT) de motion e vídeo, sincronizadas diariamente sem versão fixa; MCP de nuvem pago é opcional. Serve a projeto de vídeo, não ao Marvin. Fontes lidas em 14/12 | 2026-12-14 |
+| watch | não | só Claude Code — plugin de análise de vídeo instalado pelo dono; o marvin só detecta e registra, não instala nem configura. O motor local vê quadros e transcrição sem o vídeo sair da máquina; o Google recebe o vídeo. **Ordem dos motores (edite aqui):** local; se falhar, Google; usando os que existirem. Vídeo privado ou de cliente: só o motor local. Confiança baixa, não medido | 2026-12-20 |
 
 ecc fora: build-error-resolver, code-reviewer, typescript-reviewer
 

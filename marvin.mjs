@@ -92,6 +92,8 @@ let PLAYWRIGHT = false;
 // Impeccable (US-106): the owner installs it; Marvin only detects, offers and records (`--use=impeccable`).
 // Turns on a short section in the generated AGENTS.md.
 let IMPECCABLE = false;
+// watch (US-113): video-analysis plugin the owner installs; same rule as Impeccable (`--use=watch`).
+let WATCH = false;
 // ECC (US-60): the catalog the team's agents/skills come from; the record decides, like ponytail.
 let ECC = false;
 // Names the communities using the `claude` on PATH (graphify's claude-cli backend, which
@@ -212,7 +214,7 @@ Flags:
                     byte-identical, and only then the original is removed and recreated.
                     Never touches AGENTS.md, CLAUDE.md, the note, USs, agents or other Contexto/.
                     Lists the lines of yours that are not in the new text. Works with --dry-run
-  --no-questions    assume \`não\` for every OPTIONAL tool (playwright, impeccable), even with a terminal
+  --no-questions    assume \`não\` for every OPTIONAL tool (playwright, impeccable, watch), even with a terminal
                     skip AI availability questions; undeclared access stays unknown
   --executor=<id>   declare the session tool (${VALID_TOOLS.join(', ')}, other)
   --ai=<id>:<access>:<configured>  declare available AI; repeat for multiple options
@@ -2169,7 +2171,7 @@ if (hasFlag('--status')) {
       if (na) why.push(pl(na, 'agente do ECC faltando', 'agentes do ECC faltando'));
       if (ns) why.push(pl(ns, 'skill do ECC faltando', 'skills do ECC faltando'));
     }
-    const nu = pendingUpdates(GRAPHIFY || usa('graphify'), usa('ponytail'), usa('playwright'), COMMANDS, usa('impeccable')).length;
+    const nu = pendingUpdates(GRAPHIFY || usa('graphify'), usa('ponytail'), usa('playwright'), COMMANDS, usa('impeccable'), usa('watch')).length;
     if (nu) why.push(pl(nu, 'seção nova', 'seções novas'));
     if (why.length) warn('base desatualizada (' + why.join('; ') + ') — o /retomar sincroniza');
   }
@@ -3112,6 +3114,14 @@ const detectImpeccable = () => {
   if (scope === 'user' || fs.existsSync(path.join(CLAUDE_HOME, 'skills', 'impeccable', 'SKILL.md'))) return 'installed — user scope (global, loads in every project)';
   return false;
 };
+// watch (US-113): a Claude Code plugin (video analysis) the owner installs. Marvin only reads the plugin
+// registry; it never writes ~/.config/watch, keys or any machine setting.
+const detectWatch = () => {
+  const scope = pluginScope(/^watch@/i);
+  if (scope === 'project') return 'installed (project scope)';
+  if (scope === 'user') return 'installed — user scope (global, loads in every project)';
+  return false;
+};
 const PENDING_INSTALL = [];   // US-50: tools whose --install commands run late, once the settings.json hook is written
 const OPTIONAL_TOOLS = [
   // US-59: `obrigatorio` = mandatory for cost (graphify, ecc). A new record is born `sim`, a missing tool installs itself
@@ -3139,6 +3149,10 @@ const OPTIONAL_TOOLS = [
   { nome: 'impeccable', semInstalador: true, aplica: () => HAS_FRONT || HAS_WEB_FRONT, detecta: detectImpeccable,
     instalar: 'npx impeccable install (pergunta projeto ou global)',
     alcance: 'kit de design e front instalado pelo dono; o marvin só detecta e registra, não instala nem copia; live/Apply fora; confiança baixa, não medido' },
+  // watch (US-113): offered only where the plugin exists. The engine order lives in this cell, which marvin never rewrites.
+  { nome: 'watch', semInstalador: true, aplica: () => TOOLS.includes('claude') && !!detectWatch(), detecta: detectWatch,
+    instalar: 'plugin watch (claude-video), pelo /plugin do Claude Code',
+    alcance: 'só Claude Code — plugin de análise de vídeo instalado pelo dono; o marvin só detecta e registra, não instala nem configura. O motor local vê quadros e transcrição sem o vídeo sair da máquina; o Google recebe o vídeo. **Ordem dos motores (edite aqui):** local; se falhar, Google; usando os que existirem. Vídeo privado ou de cliente: só o motor local. Confiança baixa, não medido' },
 ];
 {
   let rec = ''; try { rec = fs.readFileSync(RECORD, 'utf8'); } catch {}
@@ -3209,6 +3223,7 @@ const OPTIONAL_TOOLS = [
     if (f.nome === 'ponytail' && uses) PONYTAIL = true;
     if (f.nome === 'playwright' && uses) PLAYWRIGHT = true;
     if (f.nome === 'impeccable' && uses) IMPECCABLE = true;
+    if (f.nome === 'watch' && uses) WATCH = true;
     if (f.nome === 'ecc' && uses) ECC = true;
   }
   // One tool: the same text as before. Two or more: one line — --use already takes a comma list (US-32).
@@ -5052,7 +5067,7 @@ atividade toca, propor o time dela em camadas (\`tl\`, \`po\` · \`dev-front\`, 
 mora lá porque é lá que ela dispara — aqui só o lembrete. A triagem do \`tl\` com o \`po\`
 (quem toca, agentes e skills, esforço e modelo) é registrada em *Time*/*Skills* da US.
 
-${PONYTAIL || PLAYWRIGHT || IMPECCABLE ? `## Ferramentas
+${PONYTAIL || PLAYWRIGHT || IMPECCABLE || WATCH ? `## Ferramentas
 
 ` : ''}${PONYTAIL ? `**Ponytail** (confiança **baixa** — plugin instalado e README lido, não medido): escada de
 simplicidade que faz o agente parar no primeiro degrau que resolve (não existir → reutilizar →
@@ -5074,6 +5089,9 @@ evidência até o projeto escolher uma. Instalar o Playwright CLI é de cada má
 design e front que o dono instala; o \`marvin\` só detecta e registra, não instala nem copia.
 Ficam **fora** o modo *live* e o *Apply*. \`PRODUCT.md\` e \`DESIGN.md\` são do humano: o \`marvin\`
 não os escreve nem os confere. Este arquivo não manda nenhum agente usá-lo.
+
+` : ''}${WATCH ? `**watch** (só Claude Code; confiança **baixa** — registrado em \`${RECORD_REL}\`, não medido aqui):
+para analisar vídeo use o \`watch\`; a ordem dos motores está em \`${RECORD_REL}\`.
 
 ` : ''}## Higiene de sessão
 
@@ -5674,7 +5692,7 @@ if (legacy.length) {
 // version number is one more derived artifact — and derived artifacts age in silence,
 // which is the disease this whole project fights.
 // Pure read, callable from the --status hook (US-62): the flags that gate entries come as parameters.
-function pendingUpdates(GRAPHIFY, PONYTAIL, PLAYWRIGHT, COMMANDS, IMPECCABLE) {
+function pendingUpdates(GRAPHIFY, PONYTAIL, PLAYWRIGHT, COMMANDS, IMPECCABLE, WATCH) {
 const UPDATES = [
   { arquivo: path.relative(ROOT, path.join(DOCS, AI_GUIDE)).replace(/\\/g, '/'),
     marca: /##\s+Inventário\s+local[\s\S]*?##\s+Pesquisa\s+e\s+escolha\s+por\s+atividade[\s\S]*?##\s+Entradas\s+do\s+glossário/,
@@ -5783,6 +5801,9 @@ const UPDATES = [
   // Impeccable only enters when the record says `sim` (US-106) — a generated AGENTS.md has the section; an existing one only gets this warning.
   { arquivo: 'AGENTS.md', marca: /##\s+Ferramentas[\s\S]*?\*\*Impeccable\*\*[\s\S]*?\*live\*/, soCom: IMPECCABLE, desde: '3.4.5',
     o_que: 'the "Ferramentas" section on Impeccable — low confidence, *live*/*Apply* out, PRODUCT.md and DESIGN.md are the human\'s (appears with --use=impeccable)' },
+  // watch (US-113): same rule as Impeccable — only with the record `sim`.
+  { arquivo: 'AGENTS.md', marca: /##\s+Ferramentas[\s\S]*?para\s+analisar\s+vídeo\s+use\s+o\s+`watch`/, soCom: WATCH, desde: '3.6.0',
+    o_que: 'the "Ferramentas" paragraph on watch — use it to analyse video; the engine order is in the tools record (appears with --use=watch)' },
   // Refined USs and ilhas (US-16). /refinar itself is created by 7b when missing; what an
   // older base lacks is the door in /retomar and the fourth state in the planning README.
   { arquivo: '.claude/commands/retomar.md', marca: /duas portas/i, soCom: !OLD_LAYOUT, desde: '1.8.0',
@@ -5955,7 +5976,7 @@ try {
 } catch { /* no agents dir: nothing to check */ }
 return out;
 }
-const missing = pendingUpdates(GRAPHIFY, PONYTAIL, PLAYWRIGHT, COMMANDS, IMPECCABLE);
+const missing = pendingUpdates(GRAPHIFY, PONYTAIL, PLAYWRIGHT, COMMANDS, IMPECCABLE, WATCH);
 
 if (missing.length) {
   log('\n\x1b[1m10. Updates this project does not have yet\x1b[0m');
