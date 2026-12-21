@@ -20,7 +20,7 @@ pai: ../Sobre.md
 **Não entra:** implementar adaptador, mexer em `marvin.mjs`, instalar plugin na máquina de alguém.
 
 ## Fluxos ligados
-- [delegação](../../../../Contexto/Fluxos/delegacao.md) — o Octopus é candidato a "escolha por etapa" da US-19
+- [delegação](../../../../../Contexto/Fluxos/delegacao.md) — o Octopus é candidato a "escolha por etapa" da US-19
 
 ## Código tocado
 - `.marvin/ferramentas.md` — só se a decisão for registrar uma ferramenta nova (e aí é outra US)
@@ -28,7 +28,7 @@ pai: ../Sobre.md
 > Nenhum arquivo de código por enquanto: a avaliação não escreve no script. Sem nó de código, o grafo não calcula *Impacto* — esperado.
 
 ## Time
-Decomposição (conforme [delegação](../../../../Contexto/Fluxos/delegacao.md)): **pesquisa** (ler 2 repositórios) → **julgamento** (sobreposição e decisão) → **registro** (esta nota). Sem código, o risco é baixo: o check é `git diff --check` + revisão de conteúdo. Modelo/ferramenta/esforço **concretos** ficam a escolher na hora, entre os acessos que a sessão tiver; nada aqui presume fornecedor.
+Decomposição (conforme [delegação](../../../../../Contexto/Fluxos/delegacao.md)): **pesquisa** (ler 2 repositórios) → **julgamento** (sobreposição e decisão) → **registro** (esta nota). Sem código, o risco é baixo: o check é `git diff --check` + revisão de conteúdo. Modelo/ferramenta/esforço **concretos** ficam a escolher na hora, entre os acessos que a sessão tiver; nada aqui presume fornecedor.
 - scout · capacidade: leitura de repositório público e resumo estruturado · modelo/ferramenta/esforço: a definir na execução
   — ler `obra/superpowers` e `nyldn/claude-octopus` (README, estrutura, o que escrevem em disco); estado: feita (08/10/2026, clone raso de `obra/superpowers@8ca22db` e `nyldn/claude-octopus@4d152db`, só leitura; achados no *Rumo* com o arquivo de origem); aplicado: não confirmado; check: cada afirmação cita o arquivo do repo de onde veio
 - po · capacidade: julgamento de escopo · modelo/ferramenta/esforço: a definir na execução

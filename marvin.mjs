@@ -719,7 +719,11 @@ const readNode = (file) => {
   const rumo = [...txt.matchAll(/^- \*\*(\d{2})\/(\d{2})\/(\d{4})[^*]*\*\*[ —-]*(.*)$/gm)]
     .map(m => ({ data: new Date(+m[3], +m[2] - 1, +m[1]), texto: m[4].trim() }));
   const evidence = (txt.match(/^##\s+Evidência\s*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/m) || [])[1] || '';
-  const cleanEvidence = evidence.replace(/<!--[\s\S]*?-->/g, '').replace(/_\([^)]*\)_/g, '').trim();
+  // US-146: "_(sem evidência: <reason>)_" with a real reason is the recorded decision --release asks for; keep it.
+  const cleanEvidence = evidence.replace(/<!--[\s\S]*?-->/g, '').replace(/_\([^)]*\)_/g, m => {
+    const reason = (m.match(/^_\(sem\s+evidência:([\s\S]*)\)_$/) || [])[1];
+    return reason && reason.trim() && reason.trim() !== '<motivo>' ? m : '';
+  }).replace(/^[ \t]*[-*][ \t]*$/gm, '').trim();   // a bullet left empty by the strip is not evidence
   const touched = (txt.match(/^##\s+Código tocado\s*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/m) || [])[1] || '';
   const tocados = [...new Set([...touched.matchAll(/^[ \t]*[-*][ \t]*`([^`]+)`/gm)].map(m => canonFile(m[1].trim().replace(/\\/g, '/'))))];
   // US-36: open questions are "- ❓ text" bullets (answered ones are "- ~~❓ …~~", which do not match);

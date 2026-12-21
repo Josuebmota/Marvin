@@ -5,7 +5,7 @@ pai: ../Sobre.md
 ---
 # US-109 — FreeLLMAPI como fallback por cota (`launch`)
 
-**Por quê:** quando a cota do Claude acaba no meio de uma US, o [handoff](../../../../../Contexto/Fluxos/delegacao/handoff.md) hoje só prevê outro executor entre os acessos já autorizados. O FreeLLMAPI poderia ser esse executor: um Claude Code aberto em processo separado (`launch`) que usa modelo gratuito. Mas a decisão de 07/10/2026 ([US-20](../../time/roteamento/US-20-handoff-de-executor-por-cota/Sobre.md) item 4) descartou o gateway porque a documentação do Claude Code **não suporta** rotear para modelo não-Claude, e só reabre "com fato novo (suporte oficial)". Esta US confere se há fato novo e, se não houver, **pede ao dono a decisão**, em vez de passar por cima. Origem: dono, 06/11/2026, "baratear e ter o fallback".
+**Por quê:** quando a cota do Claude acaba no meio de uma US, o [handoff](../../../../../Contexto/Fluxos/delegacao/handoff.md) hoje só prevê outro executor entre os acessos já autorizados. O FreeLLMAPI poderia ser esse executor: um Claude Code aberto em processo separado (`launch`) que usa modelo gratuito. Mas a decisão de 07/10/2026 ([US-20](../../../time/roteamento/US-20-handoff-de-executor-por-cota/Sobre.md) item 4) descartou o gateway porque a documentação do Claude Code **não suporta** rotear para modelo não-Claude, e só reabre "com fato novo (suporte oficial)". Esta US confere se há fato novo e, se não houver, **pede ao dono a decisão**, em vez de passar por cima. Origem: dono, 06/11/2026, "baratear e ter o fallback".
 
 **Depende da [US-108](../US-108-freellmapi-gateway-e-termos/Sobre.md)** (gateway no ar e termos conferidos).
 

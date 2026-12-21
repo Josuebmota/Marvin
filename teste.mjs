@@ -1455,7 +1455,15 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   const before = fs.readFileSync(note, 'utf8');
   const r0 = run(a, '--release', '1.0.0');
   check('--release aborta sem Evidência, com o nome, e não escreve nada', r0.status !== 0 && /US-02-b/.test(r0.stdout) && !fs.existsSync(path.join(a.proj, '.marvin', 'Releases', '1.0.0.md')) && fs.readFileSync(note, 'utf8') === before);
-  mark('US-02-b', 'teste x verde');
+  // US-146: only "sem evidência" with a real reason counts; an empty one, the literal placeholder or any other _(…)_ does not.
+  for (const [label, evid] of [['motivo vazio', '_(sem evidência: )_'], ['literal <motivo>', '_(sem evidência: <motivo>)_'], ['outro _(…)_', '_(preencher depois)_']]) {
+    mark('US-02-b', evid);
+    const rb = run(a, '--release', '1.0.0');
+    check('US-146: ' + label + ' continua barrado', rb.status !== 0 && /US-02-b/.test(rb.stdout) && !fs.existsSync(path.join(a.proj, '.marvin', 'Releases', '1.0.0.md')), rb.stdout.slice(-300));
+  }
+  mark('US-02-b', '_(sem evidência: hotfix (sem PR) urgente)_');
+  const st = run(a, '--status');
+  check('US-146: com motivo (e parênteses) o --status não avisa', !/without Evidência/.test(st.stdout), st.stdout.slice(-300));
   const d = run(a, '--release', '1.0.0', '--dry-run');
   check('--release --dry-run mostra o conteúdo e não escreve', /US-01-a/.test(d.stdout) && /US-02-b/.test(d.stdout) && !fs.existsSync(path.join(a.proj, '.marvin', 'Releases', '1.0.0.md')) && fs.readFileSync(note, 'utf8') === before);
   const r1 = run(a, '--release', '1.0.0');

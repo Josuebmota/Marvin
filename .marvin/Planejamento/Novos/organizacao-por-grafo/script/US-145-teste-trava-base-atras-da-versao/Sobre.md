@@ -20,7 +20,7 @@ _(link para ../../../../../Contexto/Fluxos/<fluxo>.md — fluxo sem nota ganha u
 - `README.md`, `README.pt-BR.md` — número de verificações 816 → 818
 
 ## Time
-Atividade pequena e sem invariante do script: feita direto na sessão principal (regra de custo 8 da [equipe barata](../../../../Contexto/Arquitetura/equipe-barata.md)); o próprio teste é a verificação.
+Atividade pequena e sem invariante do script: feita direto na sessão principal (regra de custo 8 da [equipe barata](../../../../../Contexto/Arquitetura/equipe-barata.md)); o próprio teste é a verificação.
 
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|

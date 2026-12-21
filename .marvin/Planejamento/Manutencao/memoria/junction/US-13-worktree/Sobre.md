@@ -21,7 +21,7 @@ rodar `marvin` não escrever no vazio. Teste no `teste.mjs` com uma worktree de 
 (`git worktree add`), nos três SO do CI.
 
 ## Fluxos ligados
-- [montagem](../../../../Contexto/Fluxos/montagem.md) — passo 3 (memória, passo 6 do script)
+- [montagem](../../../../../Contexto/Fluxos/montagem.md) — passo 3 (memória, passo 6 do script)
 
 ## Código tocado
 - `marvin.mjs` — `MEM` (derivação do caminho da memória)

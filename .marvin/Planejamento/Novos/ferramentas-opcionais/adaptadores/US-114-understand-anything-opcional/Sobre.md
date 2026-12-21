@@ -21,7 +21,7 @@ description: "Refinada: o Marvin sugere o Understand-Anything depois da instala�
 
 **Opcional, não bloqueia a oferta:** par de domínio no Parci (3 perguntas de US reais, graphify × `/understand-domain`, acerto conferido pelo dono, teto ~2 × 125k, no máximo 300k). Só roda se o dono quiser um número para a sugestão passar de "não medido"; vira `sim` por padrão só com ganho em acerto e custo ≤ +10%.
 
-**Não entra:** instalar o plugin ou escrever em `~/.claude` e `.ua/` (o Marvin só detecta); tornar obrigatório ou rodar `/understand` por conta própria; trocar ou desligar o graphify; avaliar `/understand-diff` contra `graphify affected` (outra US, se a fonte mostrar que vale); tours e dashboard como entrega; as 17 plataformas (o Marvin detecta só o Claude); projeto de cliente (Payless, Bemol); reabrir a [US-43](../../../Manutencao/ferramentas-opcionais/adaptadores/US-43-grafo-rota-de-busca/Sobre.md) sem caso real em que o graphify errou.
+**Não entra:** instalar o plugin ou escrever em `~/.claude` e `.ua/` (o Marvin só detecta); tornar obrigatório ou rodar `/understand` por conta própria; trocar ou desligar o graphify; avaliar `/understand-diff` contra `graphify affected` (outra US, se a fonte mostrar que vale); tours e dashboard como entrega; as 17 plataformas (o Marvin detecta só o Claude); projeto de cliente (Payless, Bemol); reabrir a [US-43](../../../../Manutencao/ferramentas-opcionais/adaptadores/US-43-grafo-rota-de-busca/Sobre.md) sem caso real em que o graphify errou.
 
 ## Perguntas
 - ~~❓ 1. Qual a tarefa de domínio no Parci para o par opcional?~~ → **o caminho de uma `finalidade`, da tela ao banco** (dono, 09/11/2026, "pode ser" à proposta). O par continua opcional: só roda se o dono pedir.

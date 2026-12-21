@@ -39,6 +39,7 @@ pai: ../Sobre.md
 - [US-134-segundo-marvin-em-subrepo](US-134-segundo-marvin-em-subrepo/Sobre.md)
 - [US-142-sobre-da-us-sem-teto-de-tamanho](US-142-sobre-da-us-sem-teto-de-tamanho/Sobre.md)
 - [US-145-teste-trava-base-atras-da-versao](US-145-teste-trava-base-atras-da-versao/Sobre.md)
+- [US-146-release-aceita-sem-evidencia-justificada](US-146-release-aceita-sem-evidencia-justificada/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.

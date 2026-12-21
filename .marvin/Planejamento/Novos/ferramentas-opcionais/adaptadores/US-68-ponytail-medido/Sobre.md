@@ -80,4 +80,4 @@ Nada depende do que ela toca — folha do grafo.
   **Veredito: `não`.** Régua: B só viraria `sim` com aceite >= A e custo <= 0,9 x A. B custou 1,22 x A e o aceite teve ressalva: sai do `dev-back`. Diff menor não pagou. n=1; reabre com um par que mostre ganho. **Destino:** o diff de A foi aplicado no repo como implementação da US-63 (`tl` lendo). O ponytail segue desligado no usuário; só os clones o ligaram e serão apagados.
 
 ## Evidência
-- Par medido em 23/10/2026, números na tabela do Rumo. Efeito: linha `ponytail` do [ferramentas.md](../../../../ferramentas.md) = `não`; instrução removida do `.claude/agents/dev-back.md` e do `.claude/agents/README.md`.
+- Par medido em 23/10/2026, números na tabela do Rumo. Efeito: linha `ponytail` do [ferramentas.md](../../../../../ferramentas.md) = `não`; instrução removida do `.claude/agents/dev-back.md` e do `.claude/agents/README.md`.

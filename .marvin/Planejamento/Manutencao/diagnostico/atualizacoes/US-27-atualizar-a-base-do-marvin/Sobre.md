@@ -28,8 +28,8 @@ pai: ../Sobre.md
 - Não mexer no `marvin.mjs` nesta US. Se uma marca estiver errada (casa só um texto impossível), é bug do produto: abrir outra US.
 
 ## Fluxos ligados
-- [montagem](../../../../Contexto/Fluxos/montagem.md) — o passo 10 e a tabela `UPDATES`
-- [delegação](../../../../Contexto/Fluxos/delegacao.md) — onde a triagem já está escrita
+- [montagem](../../../../../Contexto/Fluxos/montagem.md) — o passo 10 e a tabela `UPDATES`
+- [delegação](../../../../../Contexto/Fluxos/delegacao.md) — onde a triagem já está escrita
 
 ## Código tocado
 - `AGENTS.md`, `CLAUDE.md` — textos à mão (sem função)
@@ -39,7 +39,7 @@ pai: ../Sobre.md
 > Nenhum arquivo de código (`marvin.mjs` fica de fora). Sem nó de código, o grafo não calcula *Impacto*.
 
 ## Time
-Decomposição ([delegação](../../../../Contexto/Fluxos/delegacao.md)): **escrita de texto** nos 6 arquivos → **conferência** pelo dry-run → **revisão** do que muda de sentido (o `tl` lê o diff do `AGENTS.md`/`CLAUDE.md`, que têm invariantes). Risco baixo-médio: texto, mas `AGENTS.md` é fonte de verdade. Check: `git diff --check`, `node marvin.mjs --dry-run --no-questions` e `node teste.mjs`. Na triagem obrigatória, Graphify estava velho (14/09/2026), sem nó da US-27; a consulta falhou (`uv trampoline failed to canonicalize script path`). Fallback declarado: US-27, links e `rg`; *Impacto* ficou indisponível.
+Decomposição ([delegação](../../../../../Contexto/Fluxos/delegacao.md)): **escrita de texto** nos 6 arquivos → **conferência** pelo dry-run → **revisão** do que muda de sentido (o `tl` lê o diff do `AGENTS.md`/`CLAUDE.md`, que têm invariantes). Risco baixo-médio: texto, mas `AGENTS.md` é fonte de verdade. Check: `git diff --check`, `node marvin.mjs --dry-run --no-questions` e `node teste.mjs`. Na triagem obrigatória, Graphify estava velho (14/09/2026), sem nó da US-27; a consulta falhou (`uv trampoline failed to canonicalize script path`). Fallback declarado: US-27, links e `rg`; *Impacto* ficou indisponível.
 - `dev-back` · capacidade: edição de texto guiada pelas marcas de `UPDATES` · fornecedor/ferramenta: OpenAI/Codex, agente via `collaboration.spawn_agent`; modelo e esforço herdados da sessão, nível não confirmado
   — aplicar itens 1–10 nos seis arquivos, um por vez, com dry-run após cada arquivo; estado: concluído; configuração aplicada: não confirmada
 - `qa` · capacidade: verificação sem editar · fornecedor/ferramenta: OpenAI/Codex, agente via `collaboration.spawn_agent`; modelo e esforço herdados da sessão, nível não confirmado

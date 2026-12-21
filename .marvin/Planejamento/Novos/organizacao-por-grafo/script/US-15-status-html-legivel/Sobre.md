@@ -40,7 +40,7 @@ Padrão dos 4 cards de resumo clicáveis vem de dashboard financeiro de mercado.
 (a força já existe); qualquer fonte ou asset externo.
 
 ## Fluxos ligados
-- [`status-html`](../../../../Contexto/Fluxos/status-html.md) — nota criada em 15/09/2026
+- [`status-html`](../../../../../Contexto/Fluxos/status-html.md) — nota criada em 15/09/2026
 
 ## Código tocado
 - `marvin.mjs` — `escreverStatusHtml`: o template inteiro (CSS, ordem das seções, cards, Corrigir,
@@ -62,7 +62,7 @@ _(nenhuma — layout roda uma vez; se a segunda tela de status aparecer, aí sim
 
 ## Ordem
 
-**Antes da [US-14](../../../../Planejamento/Manutencao/codigo/ingles/US-14-codigo-em-ingles/Sobre.md)**,
+**Antes da [US-14](../../../../Manutencao/codigo/ingles/US-14-codigo-em-ingles/Sobre.md)**,
 por decisão do `po` em 15/09/2026: a 14 reescreve o `marvin.mjs` inteiro; mexer no template
 depois é reconverter. A 14 fica *ativa* mas parada até esta fechar.
 

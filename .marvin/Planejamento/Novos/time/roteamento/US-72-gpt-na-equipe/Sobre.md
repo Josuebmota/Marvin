@@ -33,7 +33,7 @@ Fatos medidos em 23/10: `codex` CLI 0.160.1 no PATH, logado via ChatGPT, padrão
 - ~~❓ 6. Papéis do GPT ainda não medidos: a matriz mostra "não medido" ou omite a linha?~~ → mostra "não medido" (dono, 29/10/2026).
 
 ## Fluxos ligados
-- [delegacao.md](../../../../Contexto/Fluxos/delegacao.md) · [IA.md](../../../../Contexto/IA.md) · [mapa-capacidades.md](../../../../Contexto/mapa-capacidades.md)
+- [delegacao.md](../../../../../Contexto/Fluxos/delegacao.md) · [IA.md](../../../../../Contexto/IA.md) · [mapa-capacidades.md](../../../../../Contexto/mapa-capacidades.md)
 
 ## Código tocado
 - `marvin.mjs` — `validAvailability`
@@ -78,7 +78,7 @@ Nenhuma.
     - Nenhum dos dois substituiu o `tl` no erro de escopo.
     - Custo marginal $0, mas uns 40 a 70 mil tokens da cota por revisão.
   - **Pela régua do `po`** ("se pagar, a revisão pelo GPT vira obrigatória com Codex disponível"), **não pagou como obrigatória**. A detecção e a matriz não abrem com base nisso. Decisão final do dono.
-- **29/10/2026** — **concluída.** Decisão do dono depois dos pares: a revisão pelo GPT fica **opcional**. O procedimento do `codex exec` foi para [controles.md](../../../../Contexto/Fluxos/delegacao/controles.md), com o custo de cota e o limite medido. Detecção, matriz e custo do Codex não abrem. Reabre se a revisão pelo GPT pegar algo que o `qa` e o `tl` deixarem passar.
+- **29/10/2026** — **concluída.** Decisão do dono depois dos pares: a revisão pelo GPT fica **opcional**. O procedimento do `codex exec` foi para [controles.md](../../../../../Contexto/Fluxos/delegacao/controles.md), com o custo de cota e o limite medido. Detecção, matriz e custo do Codex não abrem. Reabre se a revisão pelo GPT pegar algo que o `qa` e o `tl` deixarem passar.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

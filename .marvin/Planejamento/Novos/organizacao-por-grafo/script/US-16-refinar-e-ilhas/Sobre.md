@@ -32,7 +32,7 @@ iniciada hoje só pode ser `ativa`: no Parci são 27 assim, e o `--status` recla
 `Ilha:` no `Sobre.md`; paralelismo — ilha ordena, não paraleliza.
 
 ## Fluxos ligados
-- [../../../../Contexto/Fluxos/README.md](../../../../Contexto/Fluxos/README.md)
+- [../../../../Contexto/Fluxos/README.md](../../../../../Contexto/Fluxos/README.md)
 
 ## Código tocado
 - `marvin.mjs` — `computeStatus`

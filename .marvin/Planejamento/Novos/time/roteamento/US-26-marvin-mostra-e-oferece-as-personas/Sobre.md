@@ -26,8 +26,8 @@ pai: ../Sobre.md
 4. **Item 5:** feito (invariante 4 e *Triagem*, acima). Fica: levar a triagem ao template gerado (`/us` e `Planejamento/README.md`) é **outra US, só com medição** (2 US daqui com triagem explícita) e exige `ATUALIZACOES`.
 
 ## Fluxos ligados
-- [delegação](../../../../Contexto/Fluxos/delegacao.md) — onde o papel certo por atividade já é descrito (itens 2 e 4)
-- [montagem](../../../../Contexto/Fluxos/montagem.md) — o passo que escreve o `.claude/agents/README.md` e o que a saída imprime
+- [delegação](../../../../../Contexto/Fluxos/delegacao.md) — onde o papel certo por atividade já é descrito (itens 2 e 4)
+- [montagem](../../../../../Contexto/Fluxos/montagem.md) — o passo que escreve o `.claude/agents/README.md` e o que a saída imprime
 
 ## Código tocado
 - `marvin.mjs` — o bloco que escreve `.claude/agents/README.md` e calcula as fronteiras (~2731-2783), e o fechamento da saída "Left for you to write by hand" (~4034-4036)
@@ -37,7 +37,7 @@ pai: ../Sobre.md
 > O grafo não existe nesta máquina; rode `marvin --graphify` e depois `marvin --us` de novo para gerar a seção *Impacto*. O `marvin.mjs`, o `teste.mjs` e os READMEs são o **núcleo** (≥3 US, 2+ features), então o `tl` lê o diff, sempre.
 
 ## Time
-Decomposição ([delegação](../../../../Contexto/Fluxos/delegacao.md)): **julgamento de escopo** (o que entra e a pergunta do item 5) → **implementação** do texto da saída e do teste → **revisão do diff** pelo `tl` (escreve no terminal, não no disco de alguém, mas toca o núcleo) → **documentação** dos dois READMEs. Risco médio: muda `marvin.mjs`; o check é `npm run test` e o `tl` lendo o diff. Modelo, ferramenta e esforço **concretos** ficam a escolher na hora entre os acessos da sessão; nada aqui presume fornecedor, e menor esforço não reduz a verificação.
+Decomposição ([delegação](../../../../../Contexto/Fluxos/delegacao.md)): **julgamento de escopo** (o que entra e a pergunta do item 5) → **implementação** do texto da saída e do teste → **revisão do diff** pelo `tl` (escreve no terminal, não no disco de alguém, mas toca o núcleo) → **documentação** dos dois READMEs. Risco médio: muda `marvin.mjs`; o check é `npm run test` e o `tl` lendo o diff. Modelo, ferramenta e esforço **concretos** ficam a escolher na hora entre os acessos da sessão; nada aqui presume fornecedor, e menor esforço não reduz a verificação.
 - `po` · capacidade: julgamento de escopo e produto · modelo/ferramenta/esforço: a definir na execução
   — responder o item 5 com o dono e cortar os itens 2–4; estado: pendente; aplicado: não confirmado
 - `dev-back` · capacidade: edição de código Node e texto de saída · modelo/ferramenta/esforço: a definir na execução
