@@ -3001,6 +3001,32 @@ if (process.argv.some(a => a === '--ecc' || a.startsWith('--ecc='))) {
   process.exit(0);
 }
 
+// ── US-134. Install only (every subcommand has exited above): a folder with no base under one that has a base is
+// usually a sub-repo of it, and installing would plant a second, empty base. Refused before any write, dry-run included.
+// "This folder has a base" is, in any candidate, the script's own criterion (isVault) or ferramentas.md (Memoria/ may be git-ignored).
+// An ancestor needs a Marvin mark: `.obsidian` or a bare Memoria/ in some `docs/` is not one. A linked worktree installs
+// (US-13); a submodule also has a `.git` file but is a sub-repo, so only `gitdir: …/worktrees/<name>` is exempt —
+// except `…/modules/worktrees/<name>`, which is a submodule living in a folder called worktrees.
+// The climb stops before the home directory, which does not count.
+{
+  const linked = (() => { try { return WORKTREE && /(?<![\\/]modules)[\\/]worktrees[\\/][^\\/\r\n]+[\\/]?\s*$/.test(fs.readFileSync(path.join(ROOT, '.git'), 'utf8')); } catch { return false; } })();
+  if (!linked && !CANDIDATES.some(d => isVault(d) || fs.existsSync(path.join(d, 'ferramentas.md')))) {
+    const key = (p) => { let r = path.resolve(p); try { r = fs.realpathSync.native(r); } catch {} return process.platform === 'win32' ? r.toLowerCase() : r; };
+    const home = key(os.homedir());
+    const marks = ['.marvin/Memoria', '.marvin/08_Memoria', '.marvin/ferramentas.md',
+      ...['.docs', 'Docs', 'docs', 'doc'].flatMap(d => [d + '/Memoria/onde_paramos.md', d + '/08_Memoria/onde_paramos.md'])];
+    for (let dir = ROOT; key(dir) !== home && path.dirname(dir) !== dir;) {
+      dir = path.dirname(dir);
+      if (key(dir) === home) break;
+      const mark = marks.find(m => fs.existsSync(path.join(dir, m)));
+      if (!mark) continue;
+      err('a parent folder already has a Marvin base: ' + dir + '  (found ' + mark + ')');
+      info('nothing was written. Run marvin from there:  cd "' + dir + '"');
+      process.exit(1);
+    }
+  }
+}
+
 // ── 0a. AI availability: local declarations only, no credential discovery or calls.
 const AVAILABILITY = path.join(DOCS, '.local', 'disponibilidade.json');
 const AVAILABILITY_REL = path.relative(ROOT, AVAILABILITY).replace(/\\/g, '/');

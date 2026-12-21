@@ -200,6 +200,10 @@ New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\projects\<path>\memo
 Then update the references to `Docs/` in `AGENTS.md`, in the tool adapter, in
 `retomar.md`, and in the memory notes.
 
+**One base per tree.** Installing in a folder with no base, under a parent that already has a Marvin
+base, exits 1 before writing anything and tells you to run it from the parent (worktrees still install;
+submodules don't; your home folder doesn't count).
+
 ## What it deliberately does NOT do
 
 **It doesn't write your agents, and it doesn't write the body of `AGENTS.md`.** That
@@ -804,7 +808,7 @@ rather than final text.
 node teste.mjs
 ```
 
-839 checks, no dependencies. It covers the invariants that protect other
+850 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

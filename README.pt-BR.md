@@ -198,6 +198,10 @@ New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\projects\<caminho>\m
 Depois atualize as referências a `Docs/` no `AGENTS.md`, no adaptador da ferramenta, no
 `retomar.md` e nas notas de memória.
 
+**Uma base por árvore.** Instalar numa pasta sem base, abaixo de um pai que já tem base do Marvin, sai
+com código 1 antes de escrever qualquer coisa e manda rodar a partir do pai (worktree continua instalando;
+submódulo não; a sua pasta de usuário não conta).
+
 ## O que ele NÃO faz, de propósito
 
 **Não escreve os agentes nem o conteúdo do `AGENTS.md`.** Isso exige conhecer as armadilhas
@@ -792,7 +796,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-839 verificações, zero dependência. Cobre os invariantes que protegem o disco
+850 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

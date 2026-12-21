@@ -71,10 +71,10 @@ function check(description, condition, detail = '') {
  */
 function arena(name) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'marvin-teste-' + name + '-')));
-  const proj = path.join(base, 'projeto');
   const home = path.join(base, 'lar');
+  // US-134: inside the fake home, so the install's climb stops there and never reads the real one.
+  const proj = path.join(home, 'projeto');
   fs.mkdirSync(proj, { recursive: true });
-  fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(proj, 'package.json'), '{"name":"cobaia"}\n');
   return { base, proj: proj, lar: home };
 }
@@ -4559,6 +4559,58 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   check('US-128: a concluida sem Evidência que está na nota não repete na lista', !/US-136-a/.test(sec(plain(run(a, '--status')), 'US concluídas sem Evidência')));
   check('US-128: o --curto não ganha as seções novas', !/Links quebrados|Por preencher|Ids de US repetidos/.test(plain(run(a, '--status', '--curto'))));
   cleanup(a);
+}
+
+// ── US-134: install refuses a folder with no base under one that has it; nothing written in the child nor in HOME.
+{
+  const a = arena('us134');
+  const put = (rel, txt = 'x\n') => { const p = path.join(a.base, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); };
+  const child = (name) => { const proj = path.join(a.proj, name); fs.mkdirSync(path.join(proj, '.git'), { recursive: true }); return { ...a, proj }; };
+  const gitFile = (x, txt) => { fs.rmSync(path.join(x.proj, '.git'), { recursive: true }); fs.writeFileSync(path.join(x.proj, '.git'), txt); return x; };
+  const snap = () => files(a.base).sort().join('|') + '#' + fs.readdirSync(a.lar).join('|');
+  const refused = (x, flags = []) => { const before = snap(), r = run(x, ...flags); return { r, ok: r.status === 1 && r.stdout.includes(a.proj) && snap() === before && !fs.existsSync(path.join(x.proj, '.marvin')) }; };
+  const installs = (x) => { const r = run(x, '--no-questions'); return { r, ok: r.status === 0 && fs.existsSync(path.join(x.proj, '.marvin', 'Memoria')) }; };
+
+  put('lar/projeto/docs/.obsidian/app.json'); put('lar/projeto/doc/Memoria/nota.md');
+  const lookalike = installs(child('parecido'));
+  check('US-134: pai sem base (docs/.obsidian e Memoria/ solta não contam) instala', lookalike.ok, lookalike.r.stdout + lookalike.r.stderr);
+
+  put('lar/projeto/.marvin/Memoria/onde_paramos.md');
+  const sub = child('sub');
+  const real = refused(sub);
+  check('US-134: filho sem base sob pai com base sai com 1, mostra o pai e não escreve nada no filho nem na HOME', real.ok, real.r.stdout + real.r.stderr);
+  const dry = refused(sub, ['--dry-run']);
+  check('US-134: o --dry-run recusa igual', dry.ok, dry.r.stdout);
+  const module = refused(gitFile(child('modulo'), 'gitdir: ../.git/modules/modulo\n'));
+  check('US-134: submódulo (.git arquivo fora de worktrees/) também é recusado', module.ok, module.r.stdout);
+  const inFolder = refused(gitFile(child('modulo-wt'), 'gitdir: ../.git/modules/worktrees/modulo-wt\n'));
+  check('US-134: submódulo num caminho worktrees/<nome> também é recusado', inFolder.ok, inFolder.r.stdout);
+  const wtOfModule = installs(gitFile(child('wt-de-modulo'), 'gitdir: ' + a.proj.replace(/\\/g, '/') + '/.git/modules/x/worktrees/y\n'));
+  check('US-134: worktree de submódulo instala', wtOfModule.ok, wtOfModule.r.stdout + wtOfModule.r.stderr);
+  const clone = child('clone-docs');
+  put('lar/projeto/clone-docs/docs/ferramentas.md');
+  const byDocs = run(clone, '--no-questions');
+  check('US-134: filho com docs/ferramentas.md e sem Memoria/ não é recusado', byDocs.status === 0, byDocs.stdout + byDocs.stderr);
+  const wt = installs(gitFile(child('wt'), 'gitdir: ' + a.proj.replace(/\\/g, '/') + '/.git/worktrees/wt\n'));
+  check('US-134: worktree instala', wt.ok, wt.r.stdout + wt.r.stderr);
+
+  const own = child('proprio');
+  fs.mkdirSync(path.join(own.proj, '.marvin', 'Memoria'), { recursive: true });
+  const kept = installs(own);
+  check('US-134: filho com base própria continua rodando', kept.ok, kept.r.stdout + kept.r.stderr);
+  const stamped = child('carimbo');
+  put('lar/projeto/carimbo/.marvin/ferramentas.md', '---\nmarvin_montado: 1.0.0\nmarvin: 1.0.0\n---\n');
+  const byStamp = installs(stamped);
+  check('US-134: filho só com o carimbo (Memoria/ fora do git) continua rodando', byStamp.ok, byStamp.r.stdout);
+  cleanup(a);
+
+  const h = arena('us134-home');
+  fs.mkdirSync(path.join(h.lar, '.marvin', 'Memoria'), { recursive: true });
+  const under = { ...h, proj: path.join(h.lar, 'codigo', 'novo') };
+  fs.mkdirSync(under.proj, { recursive: true });
+  const r = run(under, '--no-questions');
+  check('US-134: base na própria HOME não conta', r.status === 0 && fs.existsSync(path.join(under.proj, '.marvin', 'Memoria')), r.stdout + r.stderr);
+  cleanup(h);
 }
 
 // ── LAST. The number of checks claimed in the READMEs matches the real one.
