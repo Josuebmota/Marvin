@@ -1532,7 +1532,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   const mk = (rel, estado) => {
     const d = path.join(m, 'Planejamento', 'Novos', rel);
     fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(d, 'Sobre.md'), '---\ntipo: us\nestado: ' + estado + '\npai: ../Sobre.md\n---\n' + big);
+    fs.writeFileSync(path.join(d, 'Sobre.md'), '---\ntipo: us\nestado: ' + estado + '\npai: ../Sobre.md\n---\n' + big + (estado === 'concluida' ? '\n## Evidência\nteste passou\n' : ''));
   };
   mk('US-1-noRelease', 'concluida'); mk('US-2-foraRelease', 'concluida'); mk('US-3-cancelada', 'cancelada'); mk('US-4-ativa', 'ativa');
   fs.mkdirSync(path.join(m, 'Releases'), { recursive: true });
@@ -4521,6 +4521,44 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('US-145: a base deste repo não está atrás da versão do package.json (sincronize: node marvin.mjs --no-questions)',
           stamp !== null && version !== null && !behind(stamp, version), 'base ' + stamp + ', versão ' + version);
   }
+}
+
+// ── US-128: --status checks that what the base says still holds (broken .md link, concluida without Evidence,
+// repeated US id, something left to fill in). Warnings only: the exit code stays.
+{
+  const a = arena('base-confere');
+  run(a);
+  const m = path.join(a.proj, '.marvin');
+  const put = (rel, txt) => { const p = path.join(m, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); };
+  const us = (dir, estado, evid, body = '') => put('Planejamento/' + dir + '/Sobre.md', '---\ntipo: us\nestado: ' + estado + '\n---\n\n# ' + dir + '\n\n' + body + '\n\n## Evidência\n' + evid + '\n');
+  const plain = (r) => r.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+  const antes = run(a, '--status');
+  const sec = (s, nome) => (s.match(new RegExp('^' + nome + '  \\(\\d+\\)\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\r?\\n|(?![\\s\\S]))', 'm')) || [])[1] || '';
+  put('Contexto/nota-128.md', '# n\n\n[x](sumiu-128.md) [web](https://exemplo.invalid/web.md) [anc](#sec) `[c](em-crase.md)`\n\n```\n[b](em-bloco.md)\n```\n\nA marca `_(preencher)_` citada.\n\n[m](<caminho>/x-128.md) [n](<nome>.md) [ok](/AGENTS.md) [r](/raiz-sumiu-128.md)\n\n`<!--` [d](depois-crase-128.md) <!-- fim -->\n');
+  put('Contexto/falta-128.md', '# f\n\nstack: _(preencher)_\n');
+  put('Contexto/check-128.md', '# c\n\n## A preencher\n- [ ] dono\n');
+  put('Contexto/outra-caixa-128.md', '# o\n\n## Tarefas\n- [ ] livre\n');
+  put('Fontes/f-128.md', '# f\n\n[x](sumiu-fonte.md)\n');
+  put('99_Backup/b-128.md', '# b\n\n[x](sumiu-backup.md) _(preencher)_\n');
+  put('Releases/9.9.9.md', '# r\n\n_(preencher)_\n');
+  us('Novos/US-136-a', 'concluida', '', '_(uma frase)_ _(preencher)_');
+  us('Novos/US-136C-b', 'refinada', '');
+  us('Novos/US-137-com', 'concluida', 'teste passou');
+  us('Novos/US-138-um', 'refinada', '');
+  us('Manutencao/US-138-dois', 'refinada', '');
+  const r = run(a, '--status'), s = plain(r);
+  check('US-128: link .md inexistente sai com arquivo e destino', /nota-128\.md → sumiu-128\.md/.test(sec(s, 'Links quebrados')) && /→ \/raiz-sumiu-128\.md/.test(sec(s, 'Links quebrados')) && /→ depois-crase-128\.md/.test(sec(s, 'Links quebrados')), s.slice(-1500));
+  check('US-128: http, âncora, crase, bloco de código, Fontes/ e 99_Backup/ não viram link quebrado', !/web\.md|x-128|nome>|→ \/AGENTS|em-crase|em-bloco|sumiu-fonte|sumiu-backup/.test(sec(s, 'Links quebrados')), sec(s, 'Links quebrados'));
+  check('US-128: concluida sem Evidência fora da nota é citada, a com Evidência não', /US-136-a/.test(sec(s, 'US concluídas sem Evidência')) && !/US-137/.test(sec(s, 'US concluídas sem Evidência')), s.slice(-1500));
+  check('US-128: o mesmo id em duas pastas é citado; US-136 e US-136C não colidem', /US-138: .*US-138-dois e .*US-138-um/.test(sec(s, 'Ids de US repetidos')) && !/US-136/.test(sec(s, 'Ids de US repetidos')), sec(s, 'Ids de US repetidos'));
+  const pp = sec(s, 'Por preencher');
+  check('US-128: _(preencher)_ e caixa aberta em "A preencher" são citados', /falta-128/.test(pp) && /check-128/.test(pp), pp);
+  check('US-128: crase, caixa em outra seção, Sobre.md de US, Releases/ e 99_Backup/ ficam fora do "Por preencher"', !/nota-128|outra-caixa|US-136|9\.9\.9|b-128/.test(pp), pp);
+  check('US-128: os avisos não mudam o exit code do --status', r.status === antes.status, r.status + ' vs ' + antes.status);
+  fs.appendFileSync(path.join(m, 'Memoria', 'onde_paramos.md'), '\n- [US-136](../Planejamento/Novos/US-136-a/Sobre.md) — x\n');
+  check('US-128: a concluida sem Evidência que está na nota não repete na lista', !/US-136-a/.test(sec(plain(run(a, '--status')), 'US concluídas sem Evidência')));
+  check('US-128: o --curto não ganha as seções novas', !/Links quebrados|Por preencher|Ids de US repetidos/.test(plain(run(a, '--status', '--curto'))));
+  cleanup(a);
 }
 
 // ── LAST. The number of checks claimed in the READMEs matches the real one.

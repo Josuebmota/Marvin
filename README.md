@@ -399,7 +399,9 @@ usually ~⅔ of it: every turn re-reads the whole context.
 --dry-run         print everything it would do, write nothing
 --status          dashboard, read-only: active USs with their last Rumo, progress per
                   Epic, last release, the fixed-context bill, graph age. Exits non-zero
-                  when the note and the nodes disagree. Run it when you open a session
+                  when the note and the nodes disagree. Run it when you open a session.
+                  Also warns, without changing the exit code, about broken .md links,
+                  done USs without Evidence, repeated US ids and unfilled placeholders
    --curto        only active USs and warnings, no header, always exit 0 — the
                   SessionStart hook the scaffold writes to .claude/settings.json runs it;
                   it also warns when the fixed context passes its ceiling or the note
@@ -802,7 +804,7 @@ rather than final text.
 node teste.mjs
 ```
 
-830 checks, no dependencies. It covers the invariants that protect other
+839 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

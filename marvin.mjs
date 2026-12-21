@@ -1813,6 +1813,20 @@ const computeStatus = () => {
   // (raw sources, same as Releases/). Ceiling exemption (US-87): a node with `estado: cancelada`, or `concluida`
   // and linked from a Releases/*.md, is closed history and does not count as oversized.
   st.documentos = { grandes: [], orfaos: [] };
+  // US-128: does what the base says still hold? Read only, full status only, never counted in st.problemas.
+  const inNote = new Set(st.ativas.map(a => a.arq));
+  const usNodes = nodes.filter(n => n.tipo === 'us');
+  const porId = new Map();
+  for (const n of usNodes) {
+    const dir = path.dirname(n.arq), id = (path.basename(dir).match(/^US-\d+[a-z]?(?![a-z\d])/i) || [''])[0].toUpperCase();
+    if (id) porId.set(id, [...(porId.get(id) || []), path.relative(ROOT, dir).replace(/\\/g, '/')]);
+  }
+  st.base = { links: [], porPreencher: [],
+    semEvidencia: usNodes.filter(n => n.estado === 'concluida' && !n.comEvidencia && !inNote.has(path.resolve(n.arq))).map(n => path.relative(ROOT, n.arq).replace(/\\/g, '/')).sort(),
+    duplicadas: [...porId].filter(([, d]) => d.length > 1).map(([id, d]) => id + ': ' + d.sort().join(' e ')).sort() };
+  // A link or a placeholder quoted in code (fence, backticks) or in a comment is an example, not the base speaking.
+  const semCodigo = (t) => t.replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?(?:^[ \t]*\1|(?![\s\S]))/gm, '').replace(/(`+)(?:(?!\n[ \t]*\r?\n)[\s\S])*?\1/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
   try {
     const dg = docsGraph(new Set());
     const shipped = shippedHrefs(path.join(DOCS, 'Releases'));
@@ -1830,9 +1844,27 @@ const computeStatus = () => {
       const hasPai = /^pai:[ \t]*\S/m.test(fm);
       const root = base === 'README.md' || base === 'onde_paramos.md' || rel.startsWith(memRel) || rel.startsWith(relDocs + 'Releases/') || rel.startsWith(relDocs + 'Fontes/');
       if (!root && !hasPai && !inbound.has(nd.id)) st.documentos.orfaos.push(rel);
+      if (!rel.startsWith(relDocs)) continue;
+      const inDocs = rel.slice(relDocs.length), prosa = semCodigo(txt);
+      if (!inDocs.startsWith('Fontes/')) for (const m of prosa.matchAll(/\[[^\]]*\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
+        const href = m[1];
+        if (/^[a-z]+:/i.test(href) || /[<>]/.test(href) || !/\.md$/i.test(href)) continue;   // <caminho> is a placeholder
+        let alvo = href; try { alvo = decodeURIComponent(href); } catch {}
+        // a leading "/" means the repository root, not the disk root
+        if (fs.existsSync(alvo.startsWith('/') ? path.join(ROOT, alvo) : path.resolve(ROOT, path.posix.dirname(rel), alvo))) continue;
+        // a broken pointer line of the note is already an error above
+        if (rel === memRel + 'onde_paramos.md' && pointers.some(p => p[2] === href)) continue;
+        st.base.links.push(rel + ' → ' + href);
+      }
+      if (!/^(Planejamento|Releases|99_Backup)\//.test(inDocs)) {
+        const secao = [...prosa.matchAll(/^##[ \t]+A preencher[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/gm)];
+        if (prosa.includes('_(preencher)_') || secao.some(x => /^[ \t]*[-*][ \t]+\[ \]/m.test(x[1]))) st.base.porPreencher.push(rel);
+      }
     }
     st.documentos.grandes.sort((a, b) => a.rel.localeCompare(b.rel));
     st.documentos.orfaos.sort();
+    st.base.links = [...new Set(st.base.links)].sort();
+    st.base.porPreencher.sort();
   } catch {}
   const GRAPH_ST = path.join(ROOT, 'graphify-out', 'graph.json');
   if (fs.existsSync(GRAPH_ST)) {
@@ -1941,6 +1973,17 @@ const printStatus = (st, short) => {
     log('\n\x1b[1mFragmentos órfãos\x1b[0m  (' + dc.orfaos.length + ' — ninguém aponta para eles e não têm pai:)');
     for (const o of dc.orfaos) warn(o);
     info('ligue cada um ao pai: link no índice ou pai: no frontmatter');
+  }
+  for (const [titulo, itens, dica] of [
+    ['Links quebrados', st.base.links, 'corrija o destino ou tire o link'],
+    ['US concluídas sem Evidência', st.base.semEvidencia, 'preencha a seção Evidência ou reveja o estado'],
+    ['Ids de US repetidos', st.base.duplicadas, 'renumere uma delas'],
+    ['Por preencher', st.base.porPreencher, 'preencha, ou apague o item que não se aplica']]) {
+    if (!itens.length) continue;
+    log('\n\x1b[1m' + titulo + '\x1b[0m  (' + itens.length + ')');
+    for (const i of itens.slice(0, ANNOTATED_LIST_CEILING)) warn(i);
+    if (itens.length > ANNOTATED_LIST_CEILING) info('… e mais ' + (itens.length - ANNOTATED_LIST_CEILING));
+    info(dica);
   }
   if (st.epics.length) {
     log('\n\x1b[1mEpics\x1b[0m');

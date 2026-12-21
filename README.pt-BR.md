@@ -397,7 +397,9 @@ turno relê o contexto inteiro.
 --dry-run         mostra tudo o que faria, sem escrever
 --status          dashboard, só leitura: US ativas com o último Rumo, progresso por Epic,
                   última release, a conta do contexto fixo, idade do grafo. Sai != 0 quando
-                  a nota e os nós discordam. Rode ao abrir a sessão
+                  a nota e os nós discordam. Rode ao abrir a sessão. Avisa também, sem
+                  mudar o código de saída, de link .md quebrado, US concluída sem
+                  Evidência, id de US repetido e item por preencher
    --curto        só US ativas e avisos, sem cabeçalho, sempre sai 0 — é o que o hook
                   SessionStart que o scaffold escreve em .claude/settings.json roda;
                   avisa também quando o contexto fixo passa do teto ou a nota vira relatório
@@ -790,7 +792,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-830 verificações, zero dependência. Cobre os invariantes que protegem o disco
+839 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:
