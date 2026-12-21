@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-131-registro-curto-de-decisoes
@@ -25,6 +25,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **14/12/2026** — anotada a pedido do dono, para a versão depois da 3.4.6.
+- **21/12/2026** — **cancelada pelo dono** (crivo `tl`+`po`): a decisão já mora no nó que a tomou e em `Contexto/Arquitetura`; um índice à parte seria mais um derivado mantido à mão, sem caso medido.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

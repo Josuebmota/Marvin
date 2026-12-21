@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-135-regra-sugerida-com-aprovacao
@@ -25,6 +25,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **14/12/2026** — aberta.
+- **21/12/2026** — **cancelada pelo dono** (crivo `tl`+`po`): o `/fechar` (passo 4) já registra a armadilha nova; um arquivo de recusas seria estado novo sem caso medido.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-130-fechar-poda-a-nota
@@ -25,6 +25,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **14/12/2026** — anotada a pedido do dono, para a versão depois da 3.4.6.
+- **21/12/2026** — **cancelada pelo dono** (crivo `tl`+`po`): já coberta. O `/fechar` (passos 2 e 3) manda o relato para o Rumo e deixa a nota em ponteiros; o `--status` acusa nota acima do teto, seção com cara de relato e mais de 15 US (US-120); a US-139 lista os maiores cortes.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

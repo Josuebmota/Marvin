@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-132-temporarios-esquecidos
@@ -25,6 +25,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **14/12/2026** — anotada a pedido do dono, para a versão depois da 3.4.6.
+- **21/12/2026** — **cancelada pelo dono** (crivo `tl`+`po`): já há a etapa de lixo na raiz do script, a regra de higiene dos agentes e o `git status` do `/fechar`; sem caso medido. Reabre com os nomes de arquivo que escaparam.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

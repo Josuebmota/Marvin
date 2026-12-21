@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-133-segredos-em-subpastas
@@ -25,6 +25,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **14/12/2026** — anotada a pedido do dono, para a versão depois da 3.4.6.
+- **21/12/2026** — **cancelada pelo dono** (crivo `tl`+`po`), com o *Pronto quando* conferido: o `.gitignore` gerado usa padrões sem barra e `**/credentials/`, que valem em qualquer profundidade. O script não gera proteção de leitura, e criá-la seria convenção nova (invariante 3).
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
