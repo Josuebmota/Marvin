@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-142-sobre-da-us-sem-teto-de-tamanho
@@ -27,6 +27,8 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **19/12/2026** — aberta.
+
+- **21/12/2026** — **cancelada pelo dono: duplicada** da US-78/US-87 (crivo `tl`+`po`). O teto vale para qualquer documento (`DOC_BYTES_CEILING`, `DOC_LINES_CEILING`) e o `--status` lista os `Sobre.md` acima dele; a US-19 está concluída e por isso fica fora do aviso. A premissa do *Por quê* estava errada.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

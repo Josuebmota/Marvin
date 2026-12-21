@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-141-memoria-com-tipos-e-poda
@@ -27,6 +27,8 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **19/12/2026** — aberta.
+
+- **21/12/2026** — **cancelada pelo dono** (crivo `tl`+`po`). O índice já é medido e a US-139 já manda podá-lo acima do teto. Sobrava avisar nota sem `type`/`description` e desencontro entre índice e notas (o `tl` faria, o `po` não), sem caso medido; dias sem leitura não é medível (atime, `Date.now()`). Reabre se um segundo projeto mostrar o índice entre os maiores cortes sem poda.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

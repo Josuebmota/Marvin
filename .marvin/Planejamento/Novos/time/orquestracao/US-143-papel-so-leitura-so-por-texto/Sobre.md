@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-143-papel-so-leitura-so-por-texto
@@ -28,6 +28,8 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **19/12/2026** — aberta.
+
+- **21/12/2026** — **cancelada pelo dono** (crivo `tl`+`po`). `qa`, `tl`, `po` e `scout` precisam do `Bash` (grafo, `git`, teste), que já permite gravar; um aviso sobre `Edit`/`Write` não pegaria nada hoje. Sem incidente. A ❓ do `Agent` fica sem efeito: nada muda nos agentes.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
