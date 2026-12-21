@@ -1,6 +1,8 @@
 ---
 tipo: us
-estado: refinada
+estado: pausada
+espera: o dono decidir rodar a medição, junto da etapa 3 da US-114
+desde: 21/12/2026
 pai: ../Sobre.md
 ---
 # US-112 — par medido Haiku 5.5 vs Sonnet 5.5 em implementação com spec fechada
@@ -40,6 +42,7 @@ Nenhuma por enquanto.
 - **10/12/2026** — refinada (`/refinar`, crivo `po`; `tl` não entrou: não há código próprio). Par proposto: a etapa 3 da US-114. ❓ pendente: o dono aceita a US-114 como par. Grafo fresco (`graph.json` mais novo que o último commit); `OPTIONAL_TOOLS` L2836 é tocado também por US-71, US-114 e US-117.
 
 - **10/12/2026** — o dono aceitou a US-114 como a US do par ("Sim, aceito"). Sem ❓ aberta. Regra de execução: ao pegar a US-114, a etapa 3 **não** roda uma vez só: roda nos dois braços desta US (Haiku · alto e Sonnet · alto, worktrees do mesmo commit) e só o braço aceito entra.
+- **21/12/2026** — pausada: o dono decidir rodar a medição, junto da etapa 3 da US-114
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

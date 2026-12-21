@@ -1,6 +1,8 @@
 ---
 tipo: us
-estado: refinada
+estado: pausada
+espera: o dono medir o custo do Understand-Anything pelo /context
+desde: 21/12/2026
 pai: ../Sobre.md
 name: US-114-understand-anything-opcional
 description: "Refinada: o Marvin sugere o Understand-Anything depois da instalação (oferta, molde da US-106); quem roda `/understand` é o dono, quando quiser. Antes, ler a fonte e medir o custo para a sugestão não mentir. Entra `usa: não`."
@@ -117,6 +119,7 @@ Nada depende do que ela toca — folha do grafo.
 - Próximo passo: o dono instala o plugin no Parci e lê o `/context` com e sem (item 2); depois a oferta no `marvin.mjs` (etapa 3). Sem pergunta aberta. Fila: depois da US-108 e da US-110. Prioridade baixa. A ilha agora toca o `marvin.mjs`.
 
 - **10/12/2026** — a etapa 3 desta US é o par medido da [US-112](../../../time/roteamento/US-112-par-medido-haiku-vs-sonnet/Sobre.md) (aceito pelo dono): roda duas vezes, Haiku · alto e Sonnet · alto, cada braço no seu worktree do mesmo commit; só o braço aceito entra. Não implemente a etapa 3 uma vez só sem passar pela US-112.
+- **21/12/2026** — pausada: o dono medir o custo do Understand-Anything pelo /context
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

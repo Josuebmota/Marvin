@@ -1,6 +1,8 @@
 ---
 tipo: us
-estado: refinada
+estado: pausada
+espera: US-108: gateway no ar e termos conferidos
+desde: 21/12/2026
 pai: ../Sobre.md
 ---
 # US-110 — FreeLLMAPI via MCP: o par com e sem
@@ -52,6 +54,7 @@ Nenhuma.
 
 ## Rumo
 - **06/11/2026** — refinada, esperando a [US-108](../US-108-freellmapi-gateway-e-termos/Sobre.md). Nasce da conversa "baratear e ter o fallback". Leitura de 06/11 do guia de clientes do repositório (resumo de página, **não** uso): o MCP expõe `ask_freellmapi`, chama o mesmo `/v1/chat/completions` do gateway (roteamento, fallback, cache e compressão de prompt incluídos, segundo o guia) e vem desligado em instalação nova. Compressão de prompt e cache do gateway podem mexer no custo: se existirem, o par anota se estavam ligados.
+- **21/12/2026** — pausada: US-108: gateway no ar e termos conferidos
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

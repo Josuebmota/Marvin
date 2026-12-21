@@ -1,6 +1,8 @@
 ---
 tipo: us
-estado: refinada
+estado: pausada
+espera: US-108: gateway no ar e termos conferidos
+desde: 21/12/2026
 pai: ../Sobre.md
 ---
 # US-109 — FreeLLMAPI como fallback por cota (`launch`)
@@ -49,6 +51,7 @@ Nenhuma.
 
 ## Rumo
 - **06/11/2026** — refinada, esperando a [US-108](../US-108-freellmapi-gateway-e-termos/Sobre.md). Nasce da conversa "baratear e ter o fallback". **Contradição a resolver, não a esconder:** a decisão `po` de 07/10/2026 (US-20 item 4) e o *Fora do escopo* do `handoff.md` dizem que gateway para modelo não-Claude não é suportado; esta US só roda depois da palavra do dono (❓ 1) e do ensaio. Fonte da decisão antiga: página oficial lida em 07/10/2026 (resumo de página, citada na US-19).
+- **21/12/2026** — pausada: US-108: gateway no ar e termos conferidos
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
