@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: concluida
 pai: ../Sobre.md
 name: US-117-pen-dev-design-opcional
 description: "pen.dev (editor de design vetorial local-first, MCP e CLI) oferecido como ferramenta opcional de design, ao lado do Impeccable: sem instalar, `usa: não` até um par medido."
@@ -71,5 +71,7 @@ Nada depende do que ela toca — folha do grafo.
 ## Rumo
 - **09/12/2026** — anotada e refinada na mesma sessão a pedido do dono ("pacote de atuação opcional, principalmente em design, para tirar a cara de IA com o Impeccable"). Crivo `tl` + `po` em paralelo; divergência na ❓ 1. Ordem: depois da US-114 (mesma ilha). Um par de direção visual, o da US-115, só vem depois desta.
 
+- **21/12/2026** — o dono decidiu a ❓1: **só o registro** (a versão do `po`). Caem os itens 3 e 4 do *Pronto quando* (detecção, oferta e teste) e o `marvin.mjs` não muda. Item 1, lido em docs.pen.dev e pen.dev/pricing em 21/12/2026 (por subagente, páginas não abertas aqui): CLI `@pen.dev/cli`, comando `pen` (`pen version`), sessão em `~/.pencil/session-cli.json`; extensão `highagency.pencildev`; servidor MCP `pencil`, registrado pelo app ou extensão; `.pen` baseado em JSON, com comentários aceitos. **Não documentado:** caminho do app de desktop em Windows e Linux, pasta de config e comando do servidor MCP. ❓2 e ❓3 ficam para uma US de par.
+
 ## Evidência
-<!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+21/12/2026: linha `pen.dev` | não em `.marvin/ferramentas.md`, 369 caracteres (teto 600), sem caminho pessoal. Só documentação.

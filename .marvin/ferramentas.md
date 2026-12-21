@@ -42,6 +42,7 @@ padrão é obrigatório.
 | gsap-skills | não | **Não medido.** Skills (MIT) de uso do GSAP, só texto. Serve a projeto com animação web, não ao Marvin. Reabrir numa US de motion que use GSAP. Fontes lidas em 14/12 | 2026-12-14 |
 | motion-skills | não | **Não medido.** Skills (MIT) de motion e vídeo, sincronizadas diariamente sem versão fixa; MCP de nuvem pago é opcional. Serve a projeto de vídeo, não ao Marvin. Fontes lidas em 14/12 | 2026-12-14 |
 | watch | não | só Claude Code — plugin de análise de vídeo instalado pelo dono; o marvin só detecta e registra, não instala nem configura. O motor local vê quadros e transcrição sem o vídeo sair da máquina; o Google recebe o vídeo. **Ordem dos motores (edite aqui):** local; se falhar, Google; usando os que existirem. Vídeo privado ou de cliente: só o motor local. Confiança baixa, não medido | 2026-12-20 |
+| pen.dev | não | **Não medido; o Marvin não detecta nem instala (US-117, dono: só o registro).** Editor vetorial (`.pen`) com MCP `pencil` e CLI `@pen.dev/cli`; o app escreve a config MCP do cliente. Free: 5 dias/mês de agente; Pro US$ 16/usuário/mês. Falta o par contra Impeccable `critique` num front real. Fonte: docs.pen.dev e pen.dev/pricing | 2026-12-21 |
 
 ecc fora: build-error-resolver, code-reviewer, typescript-reviewer
 
