@@ -43,6 +43,7 @@ pai: ../Sobre.md
 - [US-147-higiene-cobra-o-residuo](US-147-higiene-cobra-o-residuo/Sobre.md)
 - [US-148-higiene-portao-com-saida-diferente-de-zero](US-148-higiene-portao-com-saida-diferente-de-zero/Sobre.md)
 - [US-149-fechar-oferece-limpar-worktree-e-ramo](US-149-fechar-oferece-limpar-worktree-e-ramo/Sobre.md)
+- [US-150-pre-push-opt-in-do-portao-de-higiene](US-150-pre-push-opt-in-do-portao-de-higiene/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.

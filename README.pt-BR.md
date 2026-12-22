@@ -425,6 +425,11 @@ turno relê o contexto inteiro.
                   frontmatter, mais uma linha no Rumo. Mesma espera = não escreve nada;
                   outra espera = troca só o `espera:`. Nunca cria a US
    --ativa        o caminho de volta: `estado: ativa`, sem espera/desde, linha no Rumo
+--higiene         portão só leitura para CI ou hook: sai 1, com uma linha por achado
+                  (`arquivo:linha: motivo — o que fazer`), quando a nota lista US concluída
+                  ou cancelada, aponta arquivo que não existe, mantém o `_(uma frase)_` ou
+                  há US ativa fora da nota. Termina sempre com `marvin higiene: N
+                  problema(s)`. Layout antigo e sem .marvin: avisa e sai 0
 --prontas         só leitura: as US refinadas que já podem começar (sem dependência aberta),
                   as que esperam exatamente uma US, as que esperam 2 ou mais e as
                   dependências inválidas (id inexistente, ciclo). Lê `**Depende de:** US-1, US-2`
@@ -801,7 +806,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-868 verificações, zero dependência. Cobre os invariantes que protegem o disco
+886 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

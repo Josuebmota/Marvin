@@ -233,6 +233,11 @@ Flags:
      --curto        only active USs and warnings, always exit 0 — for the session hook
      --html         also writes .marvin/.status/index.html and records one point per
                     commit in historico.jsonl: the trend of fixed context, USs, graph age
+  --higiene         read-only gate for CI or a hook: exits 1 with one line per finding
+                    (\`file:line: reason — fix\`) when the note lists a concluida or cancelada
+                    US, points to a missing file, keeps the \`_(uma frase)_\` placeholder, or
+                    an ativa US is outside the note. Always ends with \`marvin higiene: N
+                    problema(s)\`. Old layout and no .marvin: warns, exits 0
   --prontas         read-only: the refinada USs that can start (no open dependency), the ones
                     waiting for exactly one US, the ones waiting for 2+, and invalid
                     dependencies (unknown id, cycle). Reads \`**Depende de:** US-1, US-2\` or
@@ -1693,11 +1698,16 @@ const computeStatus = () => {
   // US-120: read only. Count the US the note lists (paused ones too) and flag a paused US linked outside "Pausadas".
   const headings = [...note.matchAll(/^##\s+(.+)$/gm)].map(h => ({ at: h.index, nome: h[1].trim() }));
   let usListed = 0; const pausarCand = [], pausadaFora = [];
+  // US-148: the closed list that --higiene fails on (five reasons only), apart from st.problemas, which mixes judgement calls.
+  st.portao = [];
+  const noteRel = path.relative(ROOT, path.join(DEST, 'onde_paramos.md')).replace(/\\/g, '/');
+  const lineOf = (idx) => note.slice(0, idx).split('\n').length;
+  const portaoNote = (idx, motivo, conserto) => st.portao.push({ arq: noteRel, linha: lineOf(idx), motivo, conserto });
   for (const pm of pointers) {
     const [, label, href, rest] = pm;
     const abs = path.resolve(DEST, href);
     const n = byFile.get(abs) || readNode(abs);
-    if (!n) { st.avisos.push({ nivel: 'err', texto: label + ' → ' + href + '  (file not found)' }); st.problemas++; continue; }
+    if (!n) { st.avisos.push({ nivel: 'err', texto: label + ' → ' + href + '  (file not found)' }); st.problemas++; portaoNote(pm.index, `ponteiro para arquivo que não existe (${href})`, 'corrija o caminho ou tire a linha da nota'); continue; }
     // A pointer to a file that is not a planning node (Contexto/, an ADR) is not a US: no ✗, no problem.
     if (!['us', 'epic', 'feature'].includes(n.tipo)) { st.contextoPonteiros.push(path.basename(abs, '.md')); continue; }
     // US-73: a paused US pointed from the note ("Pausadas" section) is not work in progress.
@@ -1712,6 +1722,8 @@ const computeStatus = () => {
     const item = { titulo: n.titulo, arq: abs, cadeia: chain(n), estado: n.estado, proximo: (rest || '').trim(),
                    rumo: last ? last.texto : null, rumoData: last ? last.data : null, idade: last ? days(last.data) : null, avisos: [], time: n.time };
     if (n.estado === 'concluida') { item.avisos.push('concluida but still in the note — it belongs in Releases/<versao>.md, and out of here'); st.problemas++; }
+    if (n.estado === 'concluida') portaoNote(pm.index, `${n.titulo.split(' — ')[0]} está concluída e ainda na nota`, 'tire da nota; ela vai para Releases/');
+    if (n.estado === 'cancelada') portaoNote(pm.index, `${n.titulo.split(' — ')[0]} está cancelada e ainda na nota`, 'tire da nota');
     if (n.estado === 'concluida' && !n.comEvidencia) { item.avisos.push('concluida without Evidência'); st.problemas++; }
     // US-99: warnings only (not counted in st.problemas, so the exit code stays): a cancelada still in the note, and the placeholder `--us` writes.
     if (n.estado === 'cancelada') item.avisos.push('cancelada but still in the note — out of here: it is not work in progress');
@@ -1735,6 +1747,9 @@ const computeStatus = () => {
   const linkedInNote = new Set([...note.matchAll(/\]\(([^)\s#]+)/g)].map(m => path.resolve(DEST, m[1])));
   const notInNote = nodes.filter(n => n.tipo === 'us' && n.estado === 'ativa' && !linkedInNote.has(path.resolve(n.arq)));
   if (notInNote.length) st.avisos.push({ nivel: 'warn', texto: `${notInNote.length} US marked ativa but not in the note: ${notInNote.map(n => n.titulo.split(' — ')[0]).join(', ')}` });
+  for (const n of notInNote) st.portao.push({ arq: path.relative(ROOT, n.arq).replace(/\\/g, '/'), linha: 1, motivo: `${n.titulo.split(' — ')[0]} está ativa e fora da nota`, conserto: 'rode `marvin --us <caminho>` ou pause (`marvin --us <caminho> --pausar "<motivo>"`)' });
+  // The placeholder on ANY line of the note (a pointer to a paused US skips the loop above, the line is still residue).
+  for (const m of note.matchAll(/^.*_\(uma frase\)_.*$/gm)) portaoNote(m.index, 'o próximo passo ainda é o texto de exemplo _(uma frase)_', 'troque pelo próximo passo, em uma frase, ou tire a linha');
   // US-90: stalled / looks-done also hold for an ativa outside the note. Warnings only: not counted in st.problemas.
   const idadeRumo = (n) => n.rumo.length ? days(n.rumo[n.rumo.length - 1].data) : null;
   st.foraParadas = notInNote.filter(n => idadeRumo(n) !== null && idadeRumo(n) > STALE_DAYS).map(n => ({ titulo: n.titulo.split(' — ')[0], idade: idadeRumo(n) }));
@@ -2269,6 +2284,19 @@ if (hasFlag('--status')) {
   if (HTML) { if (!SHORT) log(''); writeStatusHtml(st, SHORT); }
   if (!SHORT) log('\n' + (st.problemas ? `\x1b[33m${st.problemas} thing(s) to fix\x1b[0m` : '\x1b[32mall consistent\x1b[0m') + '\n');
   process.exit(SHORT ? 0 : st.problemas ? 1 : 0);
+}
+
+// ── --higiene (US-148): read-only gate. Fails (exit 1) only for the closed list in st.portao (five reasons about the note),
+//     one line per finding `<file>:<line>: <reason> — <fix>`, and ALWAYS ends with the stable mark `marvin higiene: N problema(s)`
+//     (the pre-push of the US-150 matches it). Old layout and no .marvin: a short warning, exit 0 (unlike --status).
+if (hasFlag('--higiene')) {
+  const mark = (n) => log(`marvin higiene: ${n} problema(s)`);
+  if (OLD_LAYOUT) { warn('layout antigo — o --higiene lê Planejamento/<Epic>/<Feature>/<US>/Sobre.md. Rode `marvin --migrar` antes.'); mark(0); process.exit(0); }
+  if (!fs.existsSync(DOCS)) { warn('sem .marvin neste repositório — nada a conferir.'); mark(0); process.exit(0); }
+  const { portao } = computeStatus();
+  for (const p of portao) log(`${p.arq}:${p.linha}: ${p.motivo} — ${p.conserto}`);
+  mark(portao.length);
+  process.exit(portao.length ? 1 : 0);
 }
 
 // ── --prontas (US-122): read-only. Of the refinada USs: the ones with no open dependency, the ones waiting for

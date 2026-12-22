@@ -428,6 +428,11 @@ usually ~⅔ of it: every turn re-reads the whole context.
                   the frontmatter plus a line in the Rumo. Same espera = nothing written;
                   another espera = only `espera:` changes. Never creates the US
    --ativa        the way back: `estado: ativa`, espera/desde removed, line in the Rumo
+--higiene         read-only gate for CI or a hook: exits 1 with one line per finding
+                  (`file:line: reason — fix`) when the note lists a concluida or cancelada
+                  US, points to a missing file, keeps the `_(uma frase)_` placeholder, or
+                  an ativa US is outside the note. Always ends with `marvin higiene: N
+                  problema(s)`. Old layout and no .marvin: warns, exits 0
 --prontas         read-only: the refinada USs that can start (no open dependency), the ones
                   waiting for exactly one US, the ones waiting for 2+, and invalid
                   dependencies (unknown id, cycle). Reads `**Depende de:** US-1, US-2` or
@@ -813,7 +818,7 @@ rather than final text.
 node teste.mjs
 ```
 
-868 checks, no dependencies. It covers the invariants that protect other
+886 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

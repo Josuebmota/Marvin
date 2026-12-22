@@ -1653,6 +1653,86 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(a);
 }
 
+// ── 9w6b. US-148: --higiene, the read-only gate. One case per reason, clean base, old layout, no .marvin, git status unchanged,
+//      and --status/--curto keep their exit codes (the gate adds a list in computeStatus, not a warning or a problem).
+{
+  const a = arena('higiene');
+  run(a, '--no-git');
+  const m = path.join(a.proj, '.marvin');
+  const noteFile = path.join(m, 'Memoria', 'onde_paramos.md');
+  const strip = (r) => r.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+  const mk = (nome, estado) => {
+    const d = path.join(m, 'Planejamento', 'Novos', nome);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'Sobre.md'), '---\ntipo: us\nestado: ' + estado + '\npai: ../Sobre.md\n---\n# ' + nome + ' — x\n\n## Rumo\n\n- **01/01/2020** — andou\n');
+  };
+  mk('US-481-viva', 'ativa'); mk('US-482-feita', 'concluida'); mk('US-483-morta', 'cancelada');
+  const base = fs.readFileSync(noteFile, 'utf8').replace(/\s+$/, '') + '\n';
+  const ptr = (n, nome, resto) => `- [${n}](../Planejamento/Novos/${nome}/Sobre.md) — ${resto}\n`;
+  const viva = ptr('US-481', 'US-481-viva', 'seguir com o teste');
+  const caso = (txt) => { fs.writeFileSync(noteFile, base + '\n' + txt); return run(a, '--higiene'); };
+  const marca = (r) => (strip(r).match(/^marvin higiene: (\d+) problema\(s\)$/m) || [])[1];
+  const codes = () => [run(a, '--status').status, run(a, '--status', '--curto').status];
+
+  const limpa = caso(viva);
+  check('US-148: base limpa sai 0 e termina com a marca de 0 problemas', limpa.status === 0 && marca(limpa) === '0' && strip(limpa).trim().split('\n').pop() === 'marvin higiene: 0 problema(s)' && !/:\d+: /.test(strip(limpa)), strip(limpa));
+  const cLimpa = codes();
+
+  const conc = caso(viva + ptr('US-482', 'US-482-feita', 'fechada'));
+  check('US-148: US concluída na nota sai 1 com arquivo:linha, motivo e conserto', conc.status === 1 && marca(conc) === '1'
+    && /^\.marvin\/Memoria\/onde_paramos\.md:\d+: US-482\S* está concluída e ainda na nota — tire da nota; ela vai para Releases\/$/m.test(strip(conc)), strip(conc));
+  check('US-148: o --status e o --curto de concluída não mudam o código de saída', codes().join() === '1,0', codes().join());
+  const canc = caso(viva + ptr('US-483', 'US-483-morta', 'morta'));
+  check('US-148: US cancelada na nota sai 1 ("tire da nota")', canc.status === 1 && marca(canc) === '1' && /US-483\S* está cancelada e ainda na nota — tire da nota$/m.test(strip(canc)), strip(canc));
+  check('US-148: o --status e o --curto de cancelada saem como a base limpa', codes().join() === cLimpa.join(), codes().join() + ' vs ' + cLimpa.join());
+  const sumiu = caso(viva + ptr('US-484', 'US-484-nao-existe', 'sumiu'));
+  check('US-148: ponteiro para arquivo inexistente sai 1', sumiu.status === 1 && marca(sumiu) === '1' && /ponteiro para arquivo que não existe/.test(strip(sumiu)), strip(sumiu));
+  check('US-148: o --status e o --curto de ponteiro inexistente mantêm o código de saída', codes().join() === '1,0', codes().join());
+  const fora = caso('');
+  check('US-148: ativa fora da nota sai 1, cita o Sobre.md da US e o conserto', fora.status === 1 && marca(fora) === '1'
+    && /^\.marvin\/Planejamento\/Novos\/US-481-viva\/Sobre\.md:1: US-481\S* está ativa e fora da nota — rode `marvin --us <caminho>` ou pause/m.test(strip(fora)), strip(fora));
+  check('US-148: o --status e o --curto de ativa fora da nota mantêm o código de saída', codes().join() === cLimpa.join(), codes().join() + ' vs ' + cLimpa.join());
+  const ph = caso(ptr('US-481', 'US-481-viva', 'aberta 22/12/2026; próximo passo: _(uma frase)_'));
+  check('US-148: o placeholder _(uma frase)_ sai 1 e a linha da nota é citada', ph.status === 1 && marca(ph) === '1'
+    && /^\.marvin\/Memoria\/onde_paramos\.md:\d+: o próximo passo ainda é o texto de exemplo _\(uma frase\)_ — troque pelo próximo passo, em uma frase, ou tire a linha$/m.test(strip(ph)), strip(ph));
+  check('US-148: o --status e o --curto do placeholder mantêm o código de saída', codes().join() === cLimpa.join(), codes().join() + ' vs ' + cLimpa.join());
+  const dois = caso(viva + ptr('US-482', 'US-482-feita', 'fechada') + ptr('US-483', 'US-483-morta', 'morta'));
+  check('US-148: dois achados somam na marca', dois.status === 1 && marca(dois) === '2', strip(dois));
+
+  // the ativa that came back from pausada by --ativa gets no pointer: the gate catches it
+  run(a, '--us', 'Novos/E/F/US-485-volta');
+  run(a, '--us', 'Novos/E/F/US-485-volta', '--pausar', 'o dono responder');
+  fs.writeFileSync(noteFile, base + '\n' + viva);   // the note no longer lists it
+  const pausada = run(a, '--higiene');
+  check('US-148: pausada fora da nota não reprova', pausada.status === 0 && marca(pausada) === '0', strip(pausada));
+  run(a, '--us', 'Novos/E/F/US-485-volta', '--ativa');
+  const volta = run(a, '--higiene');
+  check('US-148: a ativa que voltou de pausada pelo --ativa e ficou fora da nota reprova', volta.status === 1 && /US-485\S* está ativa e fora da nota/.test(strip(volta)) && marca(volta) === '1', strip(volta));
+
+  // read only: git status is the same before and after
+  fs.writeFileSync(noteFile, base + '\n' + viva + ptr('US-482', 'US-482-feita', 'fechada'));
+  spawnSync('git', ['init', '-q'], { cwd: a.proj });
+  const gs = () => spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: a.proj, encoding: 'utf8' }).stdout;
+  const antes = gs(), snap = fs.readFileSync(noteFile, 'utf8');
+  run(a, '--higiene');
+  check('US-148: o --higiene não escreve nada (git status e a nota iguais antes e depois)', gs() === antes && fs.readFileSync(noteFile, 'utf8') === snap);
+  cleanup(a);
+
+  // old layout: a short warning, exit 0 (the --status exits 1 here, the gate does not repeat it)
+  const o = arena('higiene-antigo');
+  fs.mkdirSync(path.join(o.proj, '.marvin', '08_Memoria'), { recursive: true });
+  const ro = run(o, '--higiene');
+  check('US-148: layout antigo avisa e sai 0, sem repetir o desvio do --status', ro.status === 0 && /layout antigo/.test(strip(ro)) && marca(ro) === '0', strip(ro));
+  check('US-148: o --status do layout antigo segue saindo 1', run(o, '--status').status === 1);
+  cleanup(o);
+
+  // no .marvin at all
+  const s = arena('higiene-sem-base');
+  const rs = run(s, '--higiene');
+  check('US-148: repositório sem .marvin avisa e sai 0, sem criar nada', rs.status === 0 && marca(rs) === '0' && !fs.existsSync(path.join(s.proj, '.marvin')), strip(rs));
+  cleanup(s);
+}
+
 // ── 9w7. US-120: a note listing more US than the ceiling (15) makes --status and --curto name what to pause, with the
 //     command ready (oldest Rumo first); a pausada linked outside "Pausadas" is flagged. Read only: the note is untouched
 //     and the exit code does not change.
