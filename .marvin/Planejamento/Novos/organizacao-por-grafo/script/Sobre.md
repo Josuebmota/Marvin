@@ -41,6 +41,8 @@ pai: ../Sobre.md
 - [US-145-teste-trava-base-atras-da-versao](US-145-teste-trava-base-atras-da-versao/Sobre.md)
 - [US-146-release-aceita-sem-evidencia-justificada](US-146-release-aceita-sem-evidencia-justificada/Sobre.md)
 - [US-147-higiene-cobra-o-residuo](US-147-higiene-cobra-o-residuo/Sobre.md)
+- [US-148-higiene-portao-com-saida-diferente-de-zero](US-148-higiene-portao-com-saida-diferente-de-zero/Sobre.md)
+- [US-149-fechar-oferece-limpar-worktree-e-ramo](US-149-fechar-oferece-limpar-worktree-e-ramo/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.
