@@ -61,3 +61,5 @@ ecc fora: build-error-resolver, code-reviewer, typescript-reviewer
 **Ponytail** (confiança **baixa** — plugin instalado e README lido, não medido): escada de simplicidade que faz o agente parar no primeiro degrau que resolve (não existir → reutilizar → stdlib → …). Vale para quem **implementa**. Ele **não substitui**: os invariantes do `AGENTS.md`, o `tl` lendo diff, o `po` questionando requisito, nem o `teste.mjs` — o "um check" dele é o piso, não o teto. Quais papéis o carregam: `.claude/agents/README.md`. Ativo nesta máquina = `~/.claude/.ponytail-active`; instalado sem ativo não faz nada.
 
 **Graphify** instala-se à parte (`uv tool install graphifyy`); **não** é dependência npm, o `package.json` continua sem `dependencies`. Neste repo é obrigatório na triagem — regra completa em `Contexto/Fluxos/delegacao.md`.
+
+hook de higiene: ligado — escolha do dono; para desligar: marvin --no-higiene-hook
