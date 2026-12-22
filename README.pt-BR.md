@@ -433,7 +433,12 @@ turno relê o contexto inteiro.
                   (limpas e já no HEAD da principal; imprime o `git worktree remove`), com
                   alterações não commitadas, ou limpas com commits fora do HEAD. Travadas,
                   ausentes do disco (prunable), a atual, as com arquivos ignorados e as de caminho
-                  com caractere especial vão à parte, sem comando. Não remove nada
+                  com caractere especial vão à parte, sem comando. Não remove nada. Imprime cada
+                  uma ao classificá-la e depois o grupo "ramos já juntados (N)": os ramos locais
+                  já juntados na principal, cada um com o seu `git branch -d "<ramo>"` (no máximo
+                  20, depois "e mais N"; nunca o atual, o principal nem o de uma worktree, nunca
+                  -D, nunca remoto). O `--status --curto` lembra dele a partir de 10 worktrees
+                  ou 20 ramos juntados
 --fechar          só leitura: o que mudou no git (não commitado + commits de hoje) e NÃO
                   está no "Código tocado" de nenhuma US ativa — o mapa está incompleto ou o
                   trabalho vazou. O /fechar roda
@@ -796,7 +801,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-854 verificações, zero dependência. Cobre os invariantes que protegem o disco
+868 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

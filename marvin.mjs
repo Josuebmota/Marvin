@@ -241,7 +241,12 @@ Flags:
                     already in the main HEAD; prints the \`git worktree remove\`), with
                     uncommitted changes, or clean with commits outside HEAD. Locked, prunable,
                     the current one, those with ignored files and those whose path has a special
-                    character go apart, without command. Removes nothing
+                    character go apart, without command. Removes nothing. Prints each one as
+                    it is classified, then a group "ramos já juntados (N)": the local branches
+                    already merged into the main one, each with its \`git branch -d "<branch>"\`
+                    (20 at most, then "e mais N"; never the current, the main or a worktree's
+                    branch, never -D, never remote). --status --curto reminds of it once there
+                    are 10+ worktrees or 20+ merged branches
   --us <caminho>    open a US: Novos|Manutencao/<Epic>/<Feature>/<US> — creates the
                     Sobre.md chain that is missing and adds the pointer to the note
      --refinada     the US is born \`estado: refinada\` — refined, in the queue, NOT in the
@@ -448,7 +453,10 @@ const DOC_BYTES_CEILING = 15 * 1024;
 const DOC_LINES_CEILING = 300;
 const STALE_DAYS = 14;              // US-90: an ativa whose last Rumo is older than this is flagged as stalled, in the note or not
 const ANNOTATED_LIST_CEILING = 10;  // US-85: annotations named in the full --status; the rest is "… e mais N"
-const TABLE_LINE_CEILING = 600;     // one table row above this chars is a paragraph in disguise
+const MERGED_LIST_CEILING = 20;     // US-147: merged branches named (with their `git branch -d`) in --worktrees; the rest is "e mais N"
+const WORKTREES_REMINDER_CEILING = 10;  // US-147: worktrees besides the main one that make --status --curto remind about --worktrees
+const MERGED_REMINDER_CEILING = 20;     // US-147: merged branches that do the same
+const TABLE_LINE_CEILING = 600;    // one table row above this chars is a paragraph in disguise
 // Every href inside Releases/*.md, resolved: the USs that already shipped. `onUnparsed(file)` is called for a
 // release that names USs but has no "- [US](path)" line (--release warns; --status stays silent).
 function shippedHrefs(relDir, onUnparsed) {
@@ -2174,6 +2182,32 @@ const put = (label, command, origin) => {
   }
 })();
 
+// ── git reads shared by --worktrees and the --status --curto reminder (US-147). Read-only: --no-optional-locks keeps
+//     a plain read from rewriting an index. null = git said no (or is not there).
+const gitRead = (cwd, ...args) => { try { return execFileSync('git', ['--no-optional-locks', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
+// allow-list: what survives inside double quotes in bash, PowerShell and cmd (no $ ` % ! \ or curly quotes)
+const QUOTABLE = /^[\p{L}\p{M}\p{N} _.\/:@+,=~()'&-]+$/u;
+// Every worktree as an object (the main one first); undefined = not a git repository. -z keeps a newline inside a path
+// in one field; git < 2.36 has no -z.
+const worktreeList = () => {
+  const list = gitRead(ROOT, 'worktree', 'list', '--porcelain', '-z') ?? gitRead(ROOT, 'worktree', 'list', '--porcelain')?.replace(/\r?\n/g, '\0');
+  if (list === undefined || list === null) return undefined;
+  return list.split('\0\0').filter(b => b.trim()).map(b => Object.fromEntries(
+    b.split('\0').filter(Boolean).map(l => { const [k, ...v] = l.split(' '); return [k, v.join(' ')]; })));
+};
+// Branches already merged into the main worktree's branch, safe to name in a `git branch -d`: not the current one, not the
+// main one, not one a live worktree has checked out, no name the shell interprets. Squash-merge shows up as not merged.
+const mergedBranches = (wts) => {
+  const main = wts[0];
+  if (!main || !main.branch) return [];
+  const live = new Set(wts.map(w => w.branch).filter(Boolean));
+  const cur = (gitRead(ROOT, 'branch', '--show-current') || '').trim();
+  if (cur) live.add('refs/heads/' + cur);
+  const out = gitRead(ROOT, 'branch', '--merged', main.branch, '--format=%(refname)');
+  if (out === null) return [];
+  return out.split(/\r?\n/).filter(r => r.startsWith('refs/heads/') && !live.has(r)).map(r => r.slice(11)).filter(n => QUOTABLE.test(n));
+};
+
 // ── --status. The dashboard the graph organization made possible: every node has a state
 // in the frontmatter and a dated Rumo, so the project state is a READ. It is the command
 // you run when opening a session, and where the ruler catches things before they become a
@@ -2192,6 +2226,16 @@ if (hasFlag('--status')) {
   if (OLD_LAYOUT) { if (!SHORT) warn('old layout — --status reads Planejamento/<Epic>/<Feature>/<US>/Sobre.md. Run `marvin --migrar` first.'); process.exit(SHORT ? 0 : 1); }
   const st = computeStatus();
   printStatus(st, SHORT);
+  // US-147: the residue reminder, one line, only the hook. Just `worktree list` and `branch --merged` (no `git status` per
+  // worktree); a git failure or a folder outside a repository is silence. Reads only.
+  if (SHORT && fs.existsSync(DOCS)) {
+    const wts = worktreeList();
+    if (wts && wts.length) {
+      const nWt = wts.length - 1, nMerged = mergedBranches(wts).length;
+      if (nWt >= WORKTREES_REMINDER_CEILING || nMerged >= MERGED_REMINDER_CEILING)
+        log(`  ${nWt} worktree(s) fora da principal e ${nMerged} ramo(s) já juntado(s) — limpe com: marvin --worktrees`);
+    }
+  }
   if (Object.keys(trackFlag).length && !SHORT) warn('--track/--untrack in --status holds for this run only — run marvin --track=' + Object.keys(trackFlag).join(',') + ' (or --untrack=) without --status to record it');
   // The session opened at a path with no junction (worktree, fresh clone, moved folder):
   // everything the agent writes to memory lands in a real directory and never reaches the
@@ -2251,22 +2295,33 @@ if (hasFlag('--prontas')) {
 // ── --worktrees (US-124): read-only. Every worktree but the main one (git lists it first), in three groups;
 //     only the safe one gets the remove command, and nothing is ever removed here. The rest without command go apart.
 if (hasFlag('--worktrees')) {
-  // --no-optional-locks: a plain `git status` may rewrite the worktree's index. null = git said no.
-  const git = (cwd, ...args) => { try { return execFileSync('git', ['--no-optional-locks', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
-  // -z keeps a newline inside a path in one field; git < 2.36 has no -z
-  const list = git(ROOT, 'worktree', 'list', '--porcelain', '-z') ?? git(ROOT, 'worktree', 'list', '--porcelain')?.replace(/\r?\n/g, '\0');
-  if (list === undefined) { log('worktrees: aqui não é um repositório git.'); process.exit(0); }
-  const [main, ...others] = list.split('\0\0').filter(b => b.trim()).map(b => Object.fromEntries(
-    b.split('\0').filter(Boolean).map(l => { const [k, ...v] = l.split(' '); return [k, v.join(' ')]; })));
-  if (!others.length) { log('worktrees: nenhuma além da principal.'); process.exit(0); }
+  const git = gitRead;   // --no-optional-locks: a plain `git status` may rewrite the worktree's index
+  const wts = worktreeList();
+  if (wts === undefined) { log('worktrees: aqui não é um repositório git.'); process.exit(0); }
+  const [main, ...others] = wts;
+  // US-147: merged branches are listed even with no extra worktree (that is where a residue of 500 of them hides)
+  const merged = mergedBranches(wts);
+  const printMerged = () => {
+    log(`\n  ramos já juntados (${merged.length}):`);
+    for (const b of merged.slice(0, MERGED_LIST_CEILING)) info('git branch -d "' + b + '"');
+    if (merged.length > MERGED_LIST_CEILING) info('… e mais ' + (merged.length - MERGED_LIST_CEILING));
+  };
+  if (!others.length) {
+    log('worktrees: nenhuma além da principal.');
+    if (merged.length) printMerged();
+    process.exit(0);
+  }
+  // US-147: the header and one line per worktree come out while git works (47 worktrees took 100 s on Windows in silence)
+  log('\x1b[1mworktrees\x1b[0m — read-only\n');
   const safe = [], dirty = [], ahead = [], apart = [];
   const real = (p) => { try { p = fs.realpathSync.native(p); } catch {} return process.platform === 'win32' ? p.toLowerCase() : p; };
   const here = real((git(ROOT, 'rev-parse', '--show-toplevel') ?? ROOT).replace(/\r?\n$/, ''));
-  // allow-list: what survives inside double quotes in bash, PowerShell and cmd (no $ ` % ! \ or curly quotes); an unknown key is a
-  // path cut by a newline (the plain porcelain of an old git)
-  const unquotable = (w) => !/^[\p{L}\p{M}\p{N} _.\/:@+,=~()'&-]+$/u.test(w.worktree) || Object.keys(w).some(k => !/^(worktree|HEAD|branch|bare|detached|locked|prunable)$/.test(k));
+  // QUOTABLE is the allow-list; an unknown key is a path cut by a newline (the plain porcelain of an old git)
+  const unquotable = (w) => !QUOTABLE.test(w.worktree) || Object.keys(w).some(k => !/^(worktree|HEAD|branch|bare|detached|locked|prunable)$/.test(k));
+  let n = 0;
   for (const w of others) {
     const dir = w.worktree;
+    info(`[${++n}/${others.length}] ${dir}`);
     if ('locked' in w) { apart.push(dir + ' — travada' + (w.locked ? ': ' + w.locked : '')); continue; }
     if ('prunable' in w || !fs.existsSync(dir)) { apart.push(dir + ' — ausente do disco (prunable)'); continue; }
     // explicit flags: a `status.showUntrackedFiles=no` in the config must not turn a dirty worktree into a safe one
@@ -2283,8 +2338,7 @@ if (hasFlag('--worktrees')) {
       else safe.push(dir);
     }
   }
-  log('\x1b[1mworktrees\x1b[0m — read-only\n');
-  log(`  seguras para remover (${safe.length}):`);
+  log(`\n  seguras para remover (${safe.length}):`);
   for (const d of safe) info('git worktree remove "' + d + '"');
   log(`\n  com alterações não commitadas (${dirty.length}):`);
   for (const d of dirty) info(d);
@@ -2294,6 +2348,7 @@ if (hasFlag('--worktrees')) {
     log(`\n  à parte (${apart.length}):`);
     for (const d of apart) info(d);
   }
+  printMerged();
   process.exit(0);
 }
 

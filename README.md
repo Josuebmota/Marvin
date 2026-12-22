@@ -436,7 +436,12 @@ usually ~⅔ of it: every turn re-reads the whole context.
                   already in the main HEAD; prints the `git worktree remove`), with
                   uncommitted changes, or clean with commits outside HEAD. Locked, prunable,
                   the current one, those with ignored files and those whose path has a special
-                  character go apart, without command. Removes nothing
+                  character go apart, without command. Removes nothing. Prints each one as
+                  it is classified, then a group "ramos já juntados (N)": the local branches
+                  already merged into the main one, each with its `git branch -d "<branch>"`
+                  (20 at most, then "e mais N"; never the current, the main or a worktree's
+                  branch, never -D, never remote). --status --curto reminds of it once there
+                  are 10+ worktrees or 20+ merged branches
 --fechar          read-only: what changed in git (uncommitted + today's commits) and is
                   in NO active US's "Código tocado" — the map is incomplete or the work
                   leaked. /fechar runs it
@@ -808,7 +813,7 @@ rather than final text.
 node teste.mjs
 ```
 
-854 checks, no dependencies. It covers the invariants that protect other
+868 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

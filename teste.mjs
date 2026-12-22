@@ -1787,6 +1787,87 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(a);
 }
 
+// ── 9w10. US-147: --worktrees prints as it goes and names the merged branches (`git branch -d`, 20 at most); the --status --curto
+//     hook reminds of it, one line, at 10 worktrees or 20 merged branches. All of it only reads. Needs git on PATH.
+{
+  if (spawnSync('git', ['--version']).status !== 0) { console.log('  - 9w10 pulado: precisa de git no PATH (14 checks)'); skipped += 14; }
+  else {
+    const strip = (r) => r.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+    const mk = (nome, install) => {
+      const a = arena(nome);
+      if (install) run(a);
+      const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: a.proj, encoding: 'utf8' });
+      git('init', '-q'); git('config', 'core.autocrlf', 'false'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+      // what must stay the same after any run: the branches and the worktrees
+      const state = () => git('branch', '--list').stdout + git('worktree', 'list', '--porcelain').stdout;
+      return { a, git, state };
+    };
+
+    // (a) merged vs not merged, live worktree, special name, progress, reads only
+    {
+      const { a, git, state } = mk('ramos-juntados');
+      const mainBranch = git('branch', '--show-current').stdout.trim();
+      git('branch', 'ja-juntado'); git('branch', 'juntado$especial');
+      git('checkout', '-q', '-b', 'nao-juntado'); git('commit', '-q', '--allow-empty', '-m', 'frente'); git('checkout', '-q', mainBranch);
+      const wt = path.join(a.base, 'wt-viva');
+      git('worktree', 'add', '-q', wt, '-b', 'ramo-da-worktree');
+      const before = state();
+      const r = run(a, '--worktrees'), s = strip(r);
+      const after = state();
+      const grp = (s.match(/ramos já juntados \(\d+\):\n([\s\S]*?)(?:\n\n|$)/) || [, ''])[1];
+      check('US-147: ramo já juntado sai com `git branch -d` entre aspas', /ramos já juntados \(1\):/.test(s) && /git branch -d "ja-juntado"/.test(grp), s + r.stderr);
+      check('US-147: ramo não juntado fica fora do grupo', !/nao-juntado/.test(grp), s);
+      check('US-147: ficam fora o principal, o ramo de worktree viva e o nome que o shell interpreta', !new RegExp('"' + mainBranch + '"').test(grp) && !/ramo-da-worktree/.test(grp) && !/especial/.test(grp), s);
+      check('US-147: nunca `-D` nem ramo remoto', !/branch -D|push|--remote|origin/.test(s), s);
+      check('US-147: o cabeçalho sai antes da primeira worktree classificada (progresso)', s.indexOf('worktrees — read-only') >= 0 && s.indexOf('worktrees — read-only') < s.indexOf('[1/1]') && s.indexOf('[1/1]') < s.indexOf('seguras para remover'), s);
+      check('US-147: o --worktrees sai 0 e não muda `git branch` nem `git worktree list`', r.status === 0 && before === after && /ja-juntado/.test(after));
+      cleanup(a);
+    }
+
+    // (b) the ceiling of the list: 23 merged -> 20 commands and "e mais 3", with no extra worktree at all
+    {
+      const { a, git, state } = mk('ramos-teto');
+      for (let i = 1; i <= 23; i++) git('branch', 'juntado-' + String(i).padStart(2, '0'));
+      const before = state();
+      const r = run(a, '--worktrees'), s = strip(r);
+      check('US-147: só a principal, mas com ramos juntados: o grupo aparece', /nenhuma além da principal/.test(s) && /ramos já juntados \(23\):/.test(s), s + r.stderr);
+      check('US-147: no máximo 20 comandos e depois "e mais N"', (s.match(/git branch -d "/g) || []).length === 20 && /… e mais 3/.test(s) && r.status === 0 && before === state(), s);
+      cleanup(a);
+    }
+
+    // (c) the hook line at 20 merged branches (needs a base; --curto without it stays silent)
+    {
+      const { a, git, state } = mk('lembrete-ramos', true);
+      for (let i = 1; i <= 19; i++) git('branch', 'juntado-' + String(i).padStart(2, '0'));
+      const low = run(a, '--status', '--curto');
+      check('US-147: 19 ramos juntados e nenhuma worktree: o --curto não lembra', low.status === 0 && !/marvin --worktrees/.test(low.stdout), low.stdout);
+      git('branch', 'juntado-20');
+      const before = state();
+      const high = run(a, '--status', '--curto');
+      check('US-147: 20 ramos juntados: o --curto lembra com UMA linha e sai 0', high.status === 0 && (high.stdout.match(/marvin --worktrees/g) || []).length === 1 && /20 ramo\(s\) já juntado/.test(high.stdout), high.stdout);
+      check('US-147: o lembrete não muda `git branch` nem `git worktree list`', state() === before && /juntado-20/.test(before));
+      cleanup(a);
+    }
+
+    // (d) the hook line at 10 worktrees besides the main one; outside a repository it is silent
+    {
+      const { a, git } = mk('lembrete-worktrees', true);
+      const add = (i) => git('worktree', 'add', '-q', path.join(a.base, 'wt' + i), '-b', 'wt' + i);
+      for (let i = 1; i <= 9; i++) add(i);
+      const low = run(a, '--status', '--curto');
+      check('US-147: 9 worktrees fora da principal: o --curto não lembra', low.status === 0 && !/marvin --worktrees/.test(low.stdout), low.stdout);
+      add(10);
+      const high = run(a, '--status', '--curto');
+      check('US-147: 10 worktrees: o --curto lembra com UMA linha e sai 0', high.status === 0 && (high.stdout.match(/marvin --worktrees/g) || []).length === 1 && /10 worktree\(s\)/.test(high.stdout), high.stdout);
+      cleanup(a);
+      const out = arena('lembrete-fora-do-git'); run(out);
+      const silent = run(out, '--status', '--curto');
+      check('US-147: fora de um repositório git o --curto fica em silêncio e sai 0', silent.status === 0 && !/marvin --worktrees/.test(silent.stdout), silent.stdout);
+      cleanup(out);
+    }
+  }
+}
+
 // ── 9x. --status --html: the only form of --status that writes — and only in .marvin/.status/,
 //     git-ignored. One point per COMMIT (git date, not Date.now()): two runs on the same
 //     commit do not duplicate. Without --html the jsonl is not born. The HTML opens offline: inline JSON.
