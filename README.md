@@ -433,6 +433,14 @@ usually ~⅔ of it: every turn re-reads the whole context.
                   US, points to a missing file, keeps the `_(uma frase)_` placeholder, or
                   an ativa US is outside the note. Always ends with `marvin higiene: N
                   problema(s)`. Old layout and no .marvin: warns, exits 0
+--higiene-hook    opt-in: records `hook de higiene: ligado` in .marvin/ferramentas.md and installs
+                  .git/hooks/pre-push, which runs `--higiene` and blocks the push only when the
+                  gate failed (exit 1 plus the `marvin higiene: N problema(s)` line, N > 0); any
+                  other failure (no node, an old marvin, a crash) warns and lets the push go.
+                  `MARVIN_SKIP_HIGIENE=1` skips once; the gate reads the working tree, not what
+                  is being pushed. Never overwrites a pre-push you already have (prints the line
+                  to paste); with `core.hooksPath` (husky) or in a worktree it writes nothing
+--no-higiene-hook removes that line; the hook file stays (without the line it exits 0 on its own)
 --prontas         read-only: the refinada USs that can start (no open dependency), the ones
                   waiting for exactly one US, the ones waiting for 2+, and invalid
                   dependencies (unknown id, cycle). Reads `**Depende de:** US-1, US-2` or
@@ -818,7 +826,7 @@ rather than final text.
 node teste.mjs
 ```
 
-886 checks, no dependencies. It covers the invariants that protect other
+927 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

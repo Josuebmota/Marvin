@@ -4207,6 +4207,197 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   cleanup(d);
 }
 
+// ── US-150. The pre-push gate is opt-in: `--higiene-hook` records the consent line in ferramentas.md and installs
+//     `.git/hooks/pre-push`; `--no-higiene-hook` removes the line and keeps the file. The hook is EXECUTED here, with `sh`, in
+//     a temporary repository. It blocks only on exit 1 + the mark `marvin higiene: N problema(s)` with N > 0; every other failure
+//     warns and lets the push go. A fake marvin stands in for each failure by swapping the command inside a copy of the hook.
+//     Needs git and sh on PATH.
+{
+  if (spawnSync('git', ['--version']).status !== 0 || spawnSync('sh', ['-c', 'exit 0']).status !== 0) { console.log('  - US-150 pulado: precisa de git e sh no PATH (40 checks)'); skipped += 40; }
+  else {
+    const SELF = SCRIPT.replace(/\\/g, '/');
+    const REL = '.git/hooks/pre-push';
+    const ON = /^hook de higiene: ligado — escolha do dono; para desligar: marvin --no-higiene-hook\r?$/m;
+    const count = (t) => (t.match(/^hook de higiene:/gm) || []).length;
+    const strip = (r) => r.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+    const go = (x, ...flags) => run(x, '--no-git', '--no-questions', ...flags);
+    const git = (x, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: x.proj, encoding: 'utf8' });
+    const mk = (name) => { const x = arena(name); go(x); git(x, 'init', '-q'); return x; };
+    const hookOf = (x) => path.join(x.proj, '.git', 'hooks', 'pre-push');
+    const readHook = (x) => { try { return fs.readFileSync(hookOf(x), 'utf8'); } catch { return null; } };
+    const recPath = (x) => path.join(x.proj, '.marvin', 'ferramentas.md');
+    const recOf = (x) => { try { return fs.readFileSync(recPath(x), 'utf8'); } catch { return ''; } };
+    const noteFile = (x) => path.join(x.proj, '.marvin', 'Memoria', 'onde_paramos.md');
+    const porcelain = (x) => git(x, 'status', '--porcelain', '--untracked-files=all').stdout;
+    const hookEnv = (x) => ({ ...hermeticEnv(), HOME: x.lar, USERPROFILE: x.lar, ...pathWith(NO_GRAPHIFY + path.delimiter + path.dirname(process.execPath)) });
+    // stdin carries what git passes to a pre-push (refs); the hook must not depend on it
+    const runHook = (x, file = REL, env = {}) => spawnSync('sh', [file], { cwd: x.proj, encoding: 'utf8', input: 'refs/heads/main 1 refs/heads/main 2\n', env: { ...hookEnv(x), ...env } });
+    // a concluida US still listed in the note: the gate fails with exactly one problem
+    const reprova = (x) => {
+      const d = path.join(x.proj, '.marvin', 'Planejamento', 'Novos', 'US-901-feita');
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, 'Sobre.md'), '---\ntipo: us\nestado: concluida\npai: ../Sobre.md\n---\n# US-901 — x\n\n## Rumo\n\n- **01/01/2020** — andou\n');
+      fs.appendFileSync(noteFile(x), '\n- [US-901](../Planejamento/Novos/US-901-feita/Sobre.md) — fechada\n');
+    };
+
+    // 1. consent: nothing without the line (also with --dry-run), the flag writes the line once and installs the hook
+    const a = mk('us150-liga');
+    const rec0 = recOf(a);
+    const sem = go(a);
+    check('US-150: sem consentimento o passo de instalação não escreve o pre-push, a linha nem fala do portão', readHook(a) === null && recOf(a) === rec0 && !/8c\./.test(strip(sem)), strip(sem).slice(-400));
+    const dry = go(a, '--higiene-hook', '--dry-run');
+    check('US-150: --higiene-hook --dry-run não escreve o hook nem a linha', dry.status === 0 && readHook(a) === null && recOf(a) === rec0, strip(dry).slice(-400));
+    const r1 = go(a, '--higiene-hook');
+    const h1 = readHook(a), rec1 = recOf(a);
+    check('US-150: --higiene-hook grava a linha de consentimento, uma vez, com o texto combinado', ON.test(rec1) && count(rec1) === 1, rec1.slice(-300));
+    check('US-150: o pre-push nasce com #!/bin/sh, assinatura própria (v1), sem \\r e fora do regex do hook do grafo',
+      h1 !== null && h1.startsWith('#!/bin/sh\n') && /#\s+marvin\s+—\s+portão\s+de\s+higiene\s+\(v1\)/.test(h1) && !/\r/.test(h1) && !/#\s+marvin\s+—\s+atualiza\s+o\s+grafo/.test(h1), String(h1).slice(0, 200));
+    check('US-150: o hook chama o marvin com --higiene --dry-run --no-questions </dev/null, caminho com /', h1 !== null && h1.includes('node "' + SELF + '" --higiene --dry-run --no-questions </dev/null 2>/dev/null'), String(h1).slice(-700));
+    check('US-150: o cabeçalho ensina a pular uma vez, a desligar e diz que o portão lê a árvore de trabalho', /MARVIN_SKIP_HIGIENE=1/.test(h1) && /marvin --no-higiene-hook/.test(h1) && /ÁRVORE DE TRABALHO/.test(h1) && /não no que vai no push|não o que vai no push/.test(h1), String(h1).slice(0, 700));
+    check('US-150: a instalação diz o que fez, como pular e como desligar, e que hoje o portão passa', /\.git\/hooks\/pre-push —/.test(strip(r1)) && /MARVIN_SKIP_HIGIENE=1/.test(strip(r1)) && /--no-higiene-hook/.test(strip(r1)) && /hoje o portão passa: 0 problema\(s\)/.test(strip(r1)), strip(r1).slice(-600));
+    const mt = fs.statSync(hookOf(a)).mtimeMs;
+    go(a, '--higiene-hook'); go(a);
+    check('US-150: instalar de novo (com a flag e só pelo registro) não muda o hook nem a linha', readHook(a) === h1 && recOf(a) === rec1 && fs.statSync(hookOf(a)).mtimeMs === mt && count(recOf(a)) === 1);
+
+    // 2. the hook, executed: a clean note passes, a concluida US in the note blocks, the skip works, nothing is written
+    const pb0 = porcelain(a);
+    const h0 = runHook(a);
+    check('US-150: nota em ordem: o hook sai 0 e fica calado', h0.status === 0 && h0.stderr === '' && h0.stdout === '', h0.status + ' ' + h0.stderr);
+    check('US-150: o hook não escreve nada com a nota em ordem (git status igual antes e depois)', porcelain(a) === pb0);
+    const limpa = fs.readFileSync(noteFile(a));
+    reprova(a);
+    const pb1 = porcelain(a);
+    const hb = runHook(a);
+    check('US-150: US concluída na nota: o hook sai 1 mostrando o achado e a marca', hb.status === 1 && /onde_paramos\.md:\d+: US-901\S* está concluída e ainda na nota/.test(hb.stderr) && /^marvin higiene: 1 problema\(s\)$/m.test(hb.stderr) && /push bloqueado/.test(hb.stderr), hb.status + ' ' + hb.stderr);
+    check('US-150: o hook que bloqueia também não escreve nada (git status igual antes e depois)', porcelain(a) === pb1);
+    const hs = runHook(a, REL, { MARVIN_SKIP_HIGIENE: '1' });
+    check('US-150: MARVIN_SKIP_HIGIENE=1 pula o portão (sai 0, sem barulho) com a nota reprovando', hs.status === 0 && hs.stderr === '', hs.status + ' ' + hs.stderr);
+    const rl = go(a, '--higiene-hook');
+    check('US-150: ao ligar com a nota reprovando, a instalação diz "hoje o push seria bloqueado: N problema(s)"', /hoje o push seria bloqueado: 1 problema\(s\)/.test(strip(rl)), strip(rl).slice(-500));
+
+    // 3. turning it off: the line goes, the file stays, the hook then exits 0 on its own
+    const off = go(a, '--no-higiene-hook');
+    check('US-150: --no-higiene-hook tira a linha, não apaga o hook e manda apagá-lo à mão', count(recOf(a)) === 0 && readHook(a) === h1 && /apague o arquivo à mão/.test(strip(off)), strip(off).slice(-400));
+    const hoff = runHook(a);
+    check('US-150: sem a linha o hook que ficou sai 0 sem rodar o portão, mesmo com a nota reprovando', hoff.status === 0 && hoff.stderr === '', hoff.status + ' ' + hoff.stderr);
+    go(a);
+    check('US-150: a rodada seguinte, sem flag, não religa a linha nem reescreve o hook', count(recOf(a)) === 0 && readHook(a) === h1);
+    const recOff = recOf(a);
+    go(a, '--no-higiene-hook');
+    check('US-150: repetir --no-higiene-hook não muda o ferramentas.md', recOf(a) === recOff);
+    go(a, '--higiene-hook');
+    check('US-150: --higiene-hook de novo religa: a linha volta uma vez e o hook segue o mesmo', count(recOf(a)) === 1 && ON.test(recOf(a)) && readHook(a) === h1);
+
+    // 4. ferramentas.md with CRLF keeps only CRLF, on and off
+    const c = mk('us150-crlf');
+    fs.writeFileSync(recPath(c), recOf(c).replace(/\r?\n/g, '\r\n'));
+    go(c, '--higiene-hook');
+    const rc = recOf(c);
+    check('US-150: ferramentas.md com CRLF ganha a linha uma vez e só com CRLF', ON.test(rc) && count(rc) === 1 && !/[^\r]\n/.test(rc), JSON.stringify(rc.slice(-200)));
+    go(c, '--no-higiene-hook');
+    check('US-150: ferramentas.md com CRLF perde a linha sem deixar LF solto', count(recOf(c)) === 0 && !/[^\r]\n/.test(recOf(c)), JSON.stringify(recOf(c).slice(-200)));
+    cleanup(c);
+
+    // 5. every other failure warns and lets the push go (fake marvins, swapped into a copy of the hook; the note is clean)
+    fs.writeFileSync(noteFile(a), limpa);
+    const fake = (nome, src) => { const f = path.join(a.base, nome + '.mjs'); fs.writeFileSync(f, src); return 'node "' + f.replace(/\\/g, '/') + '"'; };
+    const via = (nome, cmd) => {
+      const t = h1.replace('node "' + SELF + '"', () => cmd);
+      fs.writeFileSync(path.join(a.proj, '.git', 'hooks', nome), t);
+      return runHook(a, '.git/hooks/' + nome);
+    };
+    const avisa = (r) => r.status === 0 && /não rodou direito/.test(r.stderr) && /push liberado/.test(r.stderr);
+    const f1 = via('f1', fake('f1', "console.log('boom'); process.exit(1);"));
+    check('US-150: marvin que sai 1 sem a marca: o hook sai 0 com aviso', avisa(f1), f1.status + ' ' + f1.stderr);
+    const f2 = via('f2', fake('f2', "console.log('marvin higiene: 0 problema(s)'); process.exit(1);"));
+    check('US-150: sai 1 com a marca de 0 problemas: o hook sai 0', f2.status === 0, f2.status + ' ' + f2.stderr);
+    const f3 = via('f3', fake('f3', "console.log('marvin higiene: 3 problema(s)'); process.exit(2);"));
+    check('US-150: marca com N>0 mas código 2: o hook sai 0 (só o código 1 bloqueia)', f3.status === 0 && avisa(f3), f3.status + ' ' + f3.stderr);
+    const f4 = via('f4', fake('f4', "console.log('xx marvin higiene: 5 problema(s)'); process.exit(1);"));
+    check('US-150: a marca tem de ser a linha inteira: texto antes dela não bloqueia', f4.status === 0 && avisa(f4), f4.status + ' ' + f4.stderr);
+    const f5 = via('f5', fake('f5', "process.stdout.write('.marvin/Memoria/onde_paramos.md:7: US-1 está concluída e ainda na nota — tire da nota\\r\\nmarvin higiene: 2 problema(s)\\r\\n'); process.exit(1);"));
+    check('US-150: código 1 e a marca com N>0 (saída com CRLF) bloqueiam, mostrando o achado', f5.status === 1 && /onde_paramos\.md:7: US-1 está concluída/.test(f5.stderr) && /^marvin higiene: 2 problema\(s\)$/m.test(f5.stderr), f5.status + ' ' + JSON.stringify(f5.stderr));
+    const f6 = via('f6', 'naoexiste-marvin-xyz');
+    check('US-150: marvin ausente do PATH: o hook sai 0 com aviso', avisa(f6), f6.status + ' ' + f6.stderr);
+    const f7 = via('f7', 'node "' + a.base.replace(/\\/g, '/') + '/nao/existe/marvin.mjs"');
+    check('US-150: módulo não encontrado: o hook sai 0 com aviso', avisa(f7), f7.status + ' ' + f7.stderr);
+
+    // 6. an old marvin ignores the unknown --higiene and would run the whole install: --dry-run keeps it from writing
+    const src = fs.readFileSync(SCRIPT, 'utf8');
+    const velho = path.join(a.base, 'marvin-velho.mjs');
+    fs.writeFileSync(velho, src.replace("hasFlag('--higiene')", () => "hasFlag('--higiene-que-nao-existe')"));
+    const pv0 = porcelain(a), recV = recOf(a), noteV = fs.readFileSync(noteFile(a), 'utf8');
+    const rv = spawnSync(process.execPath, [velho, '--higiene', '--dry-run', '--no-questions'], { cwd: a.proj, encoding: 'utf8', input: '', env: hookEnv(a) });
+    check('US-150: premissa: o marvin antigo ignora --higiene e roda a instalação inteira (sem a marca)', src.includes("hasFlag('--higiene')") && /1\. Stack detected/.test(rv.stdout) && !/marvin higiene:/.test(rv.stdout), rv.stdout.slice(0, 300));
+    const fv = via('fv', 'node "' + velho.replace(/\\/g, '/') + '"');
+    check('US-150: marvin antigo que ignora a flag não bloqueia: o hook sai 0 com aviso', avisa(fv), fv.status + ' ' + fv.stderr);
+    check('US-150: o marvin antigo não escreve (git status, ferramentas.md e nota iguais antes e depois)', porcelain(a) === pv0 && recOf(a) === recV && fs.readFileSync(noteFile(a), 'utf8') === noteV);
+    cleanup(a);
+
+    // 7. someone else's pre-push is never touched: the line to paste is printed
+    const b = mk('us150-alheio');
+    const alheio = '#!/bin/sh\necho lint\n';
+    fs.mkdirSync(path.dirname(hookOf(b)), { recursive: true });
+    fs.writeFileSync(hookOf(b), alheio);
+    const rb = go(b, '--higiene-hook'); go(b);
+    check('US-150: pre-push alheio fica intocado byte a byte, na instalação e na rodada seguinte', readHook(b) === alheio);
+    check('US-150: pre-push alheio: avisa e imprime a linha para colar', /já existe um pre-push/.test(strip(rb)) && strip(rb).includes('--higiene --dry-run --no-questions </dev/null 2>/dev/null)') && /grep -Eq/.test(strip(rb)) && !/\|\| exit 1/.test(strip(rb)), strip(rb).slice(-500));
+    cleanup(b);
+
+    // 8. core.hooksPath (husky): git never runs .git/hooks. Nothing is written, the line is printed (US-82 mold)
+    const hp = mk('us150-hookspath');
+    git(hp, 'config', 'core.hooksPath', '.husky');
+    const rh = go(hp, '--higiene-hook');
+    check('US-150: core.hooksPath=.husky: nada em .git/hooks nem em .husky/, só o aviso e a linha para colar', readHook(hp) === null && !fs.existsSync(path.join(hp.proj, '.husky')) && /core\.hooksPath=\.husky/.test(strip(rh)) && /grep -Eq/.test(strip(rh)) && !/\|\| exit 1/.test(strip(rh)) && !/o push só passa/.test(strip(rh)), strip(rh).slice(-500));
+    fs.mkdirSync(path.join(hp.proj, '.husky'));
+    fs.writeFileSync(path.join(hp.proj, '.husky', 'pre-push'), '#!/bin/sh\n' + 'o=$(node "' + SELF + '" --higiene --dry-run --no-questions </dev/null 2>/dev/null); printf \'%s\\n\' "$o" | grep -Eq \'^marvin higiene: [1-9]\' && { printf \'%s\\n\' "$o" >&2; exit 1; } || true' + '\n');
+    // the pasted line, executed for real: blocks only on a marker with N > 0; a moved clone or a crash lets the push go
+    const pasted = (m) => 'o=$(node "' + m + '" --higiene --dry-run --no-questions </dev/null 2>/dev/null); printf \'%s\\n\' "$o" | grep -Eq \'^marvin higiene: [1-9]\' && { printf \'%s\\n\' "$o" >&2; exit 1; } || true';
+    const badM = path.join(hp.proj, 'bad.mjs'), okM = path.join(hp.proj, 'ok.mjs');
+    fs.writeFileSync(badM, 'console.log("marvin higiene: 2 problema(s)"); process.exit(1);\n');
+    fs.writeFileSync(okM, 'console.log("marvin higiene: 0 problema(s)");\n');
+    const runPasted = (m) => spawnSync('sh', ['-c', pasted(m.split(path.sep).join('/'))], { encoding: 'utf8' }).status;
+    check('US-150: a linha colada bloqueia (1) com a marca N>0 e deixa passar (0) com N=0, com clone movido e com crash', runPasted(badM) === 1 && runPasted(okM) === 0 && runPasted(path.join(hp.proj, 'nao-existe.mjs')) === 0, [runPasted(badM), runPasted(okM)].join(','));
+    const rh2 = go(hp, '--higiene-hook');
+    check('US-150: linha colada no pre-push do hooksPath: diz que já roda o portão e não avisa o desvio', /\.husky\/pre-push já roda o portão/.test(strip(rh2)) && !/core\.hooksPath=\.husky/.test(strip(rh2)), strip(rh2).slice(-400));
+    cleanup(hp);
+    const hd = mk('us150-hookspath-morto');
+    git(hd, 'config', 'core.hooksPath', '.husky');
+    const morto = '#!/bin/sh\n# marvin — portão de higiene (v1)\nexit 0\n';
+    fs.mkdirSync(path.dirname(hookOf(hd)), { recursive: true });
+    fs.writeFileSync(hookOf(hd), morto);
+    const rd = go(hd, '--higiene-hook');
+    check('US-150: hook do Marvin morto em .git/hooks com core.hooksPath: avisado e deixado como está', readHook(hd) === morto && /está morto com este core\.hooksPath/.test(strip(rd)), strip(rd).slice(-500));
+    cleanup(hd);
+
+    // 9. a git worktree (`.git` is a FILE): no crash, no hook, a warning
+    const w = mk('us150-worktree');
+    fs.rmSync(path.join(w.proj, '.git'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(w.proj, '.git'), 'gitdir: ../elsewhere\n');
+    const rw = go(w, '--higiene-hook');
+    check('US-150: worktree (.git é arquivo): não quebra, avisa que pulou e não escreve hook', rw.status === 0 && /worktree/.test(strip(rw)) && fs.statSync(path.join(w.proj, '.git')).isFile(), strip(rw).slice(-400) + rw.stderr.slice(-300));
+    cleanup(w);
+
+    // 10. versions: an older signature is rewritten; the same or a newer one is left alone (no byte comparison: the command
+    //     changes between a clone and npx, and a byte comparison would erase the user's edit)
+    const v = mk('us150-versao');
+    go(v, '--higiene-hook');
+    const novo = readHook(v);
+    fs.writeFileSync(hookOf(v), novo.replace('(v1)', '(v0)') + '# editado pelo usuário\n');
+    go(v);
+    check('US-150: assinatura de versão menor é reescrita pela versão atual', readHook(v) === novo, String(readHook(v)).slice(0, 200));
+    const editado = novo + '# editado pelo usuário\n';
+    fs.writeFileSync(hookOf(v), editado);
+    go(v);
+    check('US-150: mesma versão: nada é reescrito, a edição do usuário fica', readHook(v) === editado);
+    const maior = novo.replace('(v1)', '(v9)');
+    fs.writeFileSync(hookOf(v), maior);
+    go(v);
+    check('US-150: versão maior que a deste marvin também fica como está', readHook(v) === maior);
+    cleanup(v);
+  }
+}
+
 // ── US-88: the commit lock (.claude/hooks/trava-commit.mjs), run with simulated stdin.
 {
   const hook = path.join(HERE, '.claude', 'hooks', 'trava-commit.mjs');

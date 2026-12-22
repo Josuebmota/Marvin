@@ -430,6 +430,14 @@ turno relê o contexto inteiro.
                   ou cancelada, aponta arquivo que não existe, mantém o `_(uma frase)_` ou
                   há US ativa fora da nota. Termina sempre com `marvin higiene: N
                   problema(s)`. Layout antigo e sem .marvin: avisa e sai 0
+--higiene-hook    opt-in: registra `hook de higiene: ligado` no .marvin/ferramentas.md e instala o
+                  .git/hooks/pre-push, que roda o `--higiene` e só bloqueia o push quando o portão
+                  reprovou (saída 1 mais a linha `marvin higiene: N problema(s)`, N > 0); qualquer
+                  outra falha (sem node, marvin antigo, crash) avisa e deixa o push passar.
+                  `MARVIN_SKIP_HIGIENE=1` pula uma vez; o portão lê a árvore de trabalho, não o que
+                  vai no push. Nunca sobrescreve um pre-push que já existe (imprime a linha para
+                  colar); com `core.hooksPath` (husky) ou numa worktree não escreve nada
+--no-higiene-hook tira essa linha; o arquivo do hook fica (sem a linha ele sai 0 sozinho)
 --prontas         só leitura: as US refinadas que já podem começar (sem dependência aberta),
                   as que esperam exatamente uma US, as que esperam 2 ou mais e as
                   dependências inválidas (id inexistente, ciclo). Lê `**Depende de:** US-1, US-2`
@@ -806,7 +814,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-886 verificações, zero dependência. Cobre os invariantes que protegem o disco
+927 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

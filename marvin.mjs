@@ -115,6 +115,12 @@ const GRAPHIFY_REBUILD = hasFlag('--graphify-rebuild');
 // force: it also lifts a recorded opt-out. Someone else's post-commit is never touched (invariant 1).
 const GRAPHIFY_GIT_HOOK = hasFlag('--graphify-git-hook');
 const NO_GRAPH_HOOK = hasFlag('--no-graph-hook');
+// US-150: the pre-push that runs the `--higiene` gate. OPT-IN (the owner's call, 22/12/2026): `--higiene-hook` records the
+// consent line `hook de higiene: ligado` in ferramentas.md and installs `.git/hooks/pre-push`; `--no-higiene-hook` removes
+// the line and leaves the hook file alone. Same rules as the graph hook: someone else's pre-push is never touched (invariant 1).
+// (flags match exactly, so neither of these two runs the `--higiene` gate itself.)
+const HIGIENE_HOOK = hasFlag('--higiene-hook');
+const NO_HIGIENE_HOOK = hasFlag('--no-higiene-hook');
 // Only diagnoses the mount and exits non-zero if it is broken.
 // Writes nothing — neither in the repository nor in the profile.
 const CHECK = hasFlag('--check');
@@ -238,6 +244,14 @@ Flags:
                     US, points to a missing file, keeps the \`_(uma frase)_\` placeholder, or
                     an ativa US is outside the note. Always ends with \`marvin higiene: N
                     problema(s)\`. Old layout and no .marvin: warns, exits 0
+  --higiene-hook    opt-in: records \`hook de higiene: ligado\` in .marvin/ferramentas.md and installs
+                    .git/hooks/pre-push, which runs --higiene and blocks the push ONLY when the gate
+                    failed (exit 1 plus the \`marvin higiene: N problema(s)\` line, N > 0); any other
+                    failure (no node, old marvin, crash) warns and lets the push go. Skip once with
+                    MARVIN_SKIP_HIGIENE=1. Never overwrites a pre-push you already have (prints the
+                    line to paste); with core.hooksPath (husky) or in a worktree it writes nothing
+  --no-higiene-hook removes that line from ferramentas.md; the hook file stays (delete it by hand
+                    if you want — without the line it exits 0 without running the gate)
   --prontas         read-only: the refinada USs that can start (no open dependency), the ones
                     waiting for exactly one US, the ones waiting for 2+, and invalid
                     dependencies (unknown id, cycle). Reads \`**Depende de:** US-1, US-2\` or
@@ -440,6 +454,11 @@ const stampOf = () => {
 // with spaces or hyphens, and `desligado`/`não`/`off` as the value. Read-only here; the write goes through fsw below.
 const HOOK_OPT_OUT_LINE = /^[ \t>*-]*`?hook[ \t-]+do[ \t-]+grafo`?:[ \t]*`?(?:desligado|n[aã]o|off)\b[^\n]*(?:\r?\n|(?![\s\S]))/mi;
 const hookOptedOut = () => { try { return HOOK_OPT_OUT_LINE.test(fs.readFileSync(RECORD_FILE, 'utf8')); } catch { return false; } };
+// US-150: the opposite polarity. The pre-push gate is opt-in, so the loose line `hook de higiene: ligado` IS the consent
+// (written by `--higiene-hook`, removed by `--no-higiene-hook`). Same tolerance as above; `[ \t]` inside the line, never `\s*`.
+// The generated hook greps the same shape, so a hand-written variant (backticks, list item) counts for both.
+const HIGIENE_ON_LINE = /^[ \t>*-]*`?hook[ \t-]+de[ \t-]+higiene`?:[ \t]*`?(?:ligado|sim|on)\b[^\n]*(?:\r?\n|(?![\s\S]))/mi;
+const higieneConsent = () => { try { return HIGIENE_ON_LINE.test(fs.readFileSync(RECORD_FILE, 'utf8')); } catch { return false; } };
 let STAMP_BEFORE = null;   // what the record said BEFORE this run rewrote it — step 10 reports the migration from it
 
 // ── What loads in EVERY session, unasked: the source (AGENTS.md), the adapter
@@ -1676,16 +1695,22 @@ const divertedHooksPath = () => {
 // The line Marvin tells the user to paste has no HOOK_SIGNATURE: recognise it by what it runs.
 // husky 9 sets core.hooksPath to the generated `.husky/_` (it has the script `h`, which runs the versioned
 // `.husky/post-commit`): the file the user edits is one level up.
-const userPostCommit = (v) => {
+// US-150: the same lookup for any hook name (the pre-push gate reads `pre-push`).
+const userHook = (v, name) => {
   const dir = path.resolve(ROOT, v);
-  const file = path.basename(dir) === '_' && fs.existsSync(path.join(dir, 'h')) ? path.join(path.dirname(dir), 'post-commit') : path.join(dir, 'post-commit');
+  const file = path.basename(dir) === '_' && fs.existsSync(path.join(dir, 'h')) ? path.join(path.dirname(dir), name) : path.join(dir, name);
   const rel = path.relative(ROOT, file);
   return { file, rel: (rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : file).replace(/\\/g, '/') };
 };
 // Only an uncommented line counts: a commented-out paste still leaves the graph ageing.
 const hooksPathRunsRefresh = (v) => {
-  try { return /^[ \t]*[^#\s][^\n]*(--graph-docs|--graphify-rebuild)/m.test(fs.readFileSync(userPostCommit(v).file, 'utf8')); } catch { return false; }
+  try { return /^[ \t]*[^#\s][^\n]*(--graph-docs|--graphify-rebuild)/m.test(fs.readFileSync(userHook(v, 'post-commit').file, 'utf8')); } catch { return false; }
 };
+// How a hook calls this script. Forward slash on Windows too: inside `sh` quotes the backslash only avoids becoming an
+// escape by luck, and node accepts both. A script run from the npx cache has no stable path: ask npx for the installed
+// package instead. Shared by the graph hook (8b) and the pre-push gate (8c).
+const SELF_PATH = String(process.argv[1] || '').replace(/\\/g, '/');
+const marvinCmd = /_npx/.test(SELF_PATH) ? 'npx --no-install marvin-kb' : 'node "' + SELF_PATH + '"';
 const computeStatus = () => {
   const nodes = planningNodes();
   const byFile = new Map(nodes.map(n => [path.resolve(n.arq), n]));
@@ -1914,7 +1939,7 @@ const computeStatus = () => {
         // background run still going (or about to), so it is shown but does not flip the exit code.
         // US-80: whoever turned the hook off on purpose (`hook do grafo: desligado` in ferramentas.md) is not a problem.
         const semHook = !hookOk && !hookOptedOut();
-        st.grafoAlerta = { velho, semHook, desvio: semHook ? desvio : null, alvo: semHook && desvio ? userPostCommit(desvio).rel : null };
+        st.grafoAlerta = { velho, semHook, desvio: semHook ? desvio : null, alvo: semHook && desvio ? userHook(desvio, 'post-commit').rel : null };
         if (semHook) st.problemas++;
       }
     } catch {}
@@ -3482,6 +3507,25 @@ do projeto com o nome de uma do catálogo só saem com \`--forcar\` e o id nomea
     } else if (t && HOOK_OPT_OUT_LINE.test(t)) {
       fsw.writeFileSync(RECORD, t.replace(new RegExp(HOOK_OPT_OUT_LINE.source, 'gmi'), () => ''));
       ok(RECORD_REL + ': hook do grafo: opt-out removed');
+    }
+  }
+  // Pre-push gate choice (US-150): opt-in, so the loose line is the CONSENT and only a flag writes it. `--higiene-hook`
+  // appends `hook de higiene: ligado` (once, keeping the file's line ending); `--no-higiene-hook` removes it. Both through fsw.
+  // The line is not in the generated template (no UPDATES mark): it belongs to whoever opted in.
+  if (NO_HIGIENE_HOOK || HIGIENE_HOOK) {
+    let t = ''; try { t = fs.readFileSync(RECORD, 'utf8'); } catch {}
+    if (NO_HIGIENE_HOOK && HIGIENE_HOOK) warn('--higiene-hook and --no-higiene-hook together: the opt-out wins');
+    if (NO_HIGIENE_HOOK) {
+      if (t && HIGIENE_ON_LINE.test(t)) {
+        fsw.writeFileSync(RECORD, t.replace(new RegExp(HIGIENE_ON_LINE.source, 'gmi'), () => ''));
+        ok(RECORD_REL + ': hook de higiene: consentimento removido');
+      }
+    } else if (!t) info(RECORD_REL + ': would record `hook de higiene: ligado`');   // dry-run: the template is not on disk yet
+    else if (!HIGIENE_ON_LINE.test(t)) {
+      const nl = /\r\n/.test(t) ? '\r\n' : '\n';
+      const gap = /\n[ \t]*\r?\n$/.test(t) ? '' : t.endsWith('\n') ? nl : nl + nl;   // one blank line before it, never a growing stack
+      fsw.writeFileSync(RECORD, t + gap + 'hook de higiene: ligado — escolha do dono; para desligar: marvin --no-higiene-hook' + nl);
+      ok(RECORD_REL + ': hook de higiene: ligado');
     }
   }
 }
@@ -5682,13 +5726,9 @@ if (GRAPHIFY) {
     if (hookOff) {
       info('post-commit hook off (' + (NO_GRAPH_HOOK ? '--no-graph-hook' : '`hook do grafo: desligado` in ' + RECORD_REL) + ') — the graph will age; to turn it on:  marvin --graphify-git-hook');
     } else {
-      // Forward slash on Windows too: inside `sh` quotes the backslash only avoids
-      // becoming an escape by luck, and node accepts both. Do not depend on luck.
       // Monorepo: the full cycle already merges the docs. Otherwise `graphify update .` drops
-      // them, so the same subshell puts them back with --graph-docs (US-70). A script run
-      // from the npx cache has no stable path: ask npx for the installed package instead.
-      const selfPath = process.argv[1].replace(/\\/g, '/');
-      const marvinCmd = /_npx/.test(selfPath) ? 'npx --no-install marvin-kb' : 'node "' + selfPath + '"';
+      // them, so the same subshell puts them back with --graph-docs (US-70). `marvinCmd` (module level)
+      // carries the forward-slash path and the npx case.
       const command = subRepos.length
         ? marvinCmd + ' --graphify --graphify-rebuild'
         : 'graphify update . && ' + marvinCmd + ' --graph-docs';
@@ -5729,10 +5769,10 @@ echo "[marvin] atualizando o grafo em segundo plano (log: $LOG)"
         // US-82: git runs the hooks of core.hooksPath, never .git/hooks. Writing there would be a dead hook plus a
         // false `ok`. Nothing is written (.husky/ is the team's versioned folder) and a dead Marvin hook is not deleted.
         if (hooksPathRunsRefresh(hp)) {
-          info(`${userPostCommit(hp).rel} already runs the refresh — nothing to do`);
+          info(`${userHook(hp, 'post-commit').rel} already runs the refresh — nothing to do`);
         } else {
           warn(`core.hooksPath=${hp} — git does not run .git/hooks, so the post-commit hook was NOT installed`);
-          info(`  to get the refresh, add this line to ${userPostCommit(hp).rel} by hand:`);
+          info(`  to get the refresh, add this line to ${userHook(hp, 'post-commit').rel} by hand:`);
           info('    ' + command);
           info('  or silence this for good:  marvin --no-graph-hook');
         }
@@ -5791,6 +5831,118 @@ echo "[marvin] atualizando o grafo em segundo plano (log: $LOG)"
     info('  · the graph does not warn when it is stale — refresh it before trusting');
     info('    an answer after you have touched the code:');
     info(subRepos.length ? '      marvin --graphify --graphify-rebuild' : '      graphify update .');
+  }
+}
+
+// ═══════════════════════════════════════════ 8c. PRE-PUSH GATE (opt-in, US-150)
+//
+// Outside the `if (GRAPHIFY)` above: the gate has nothing to do with the graph. The CONSENT is the loose line `hook de higiene:
+// ligado` in ferramentas.md (`--higiene-hook` writes it in block 0b). Without it this step writes NOTHING, not even in --dry-run.
+// The hook runs `<marvinCmd> --higiene --dry-run --no-questions` and blocks only on exit 1 AND the mark `marvin higiene: N
+// problema(s)` with N > 0; anything else (node missing, crash, a marvin older than --higiene, which ignores the unknown flag
+// and would run the whole install: that is why --dry-run) warns and lets the push go. Never overwrites someone else's pre-push.
+const HIGIENE_HOOK_VERSION = 1;
+const HIGIENE_SIGNATURE = /#\s+marvin\s+—\s+portão\s+de\s+higiene\s+\(v(\d+)\)/;
+{
+  const on = !NO_HIGIENE_HOOK && (HIGIENE_HOOK || higieneConsent());
+  const hooksDir = path.join(ROOT, '.git', 'hooks');
+  const target = path.join(hooksDir, 'pre-push');
+  let existing = ''; try { existing = fs.readFileSync(target, 'utf8'); } catch {}
+  if (!on) {
+    // Turning it off never deletes the file (invariant 1): a hook of ours without the consent line exits 0 on its own.
+    if (NO_HIGIENE_HOOK && HIGIENE_SIGNATURE.test(existing)) {
+      log('\n\x1b[1m8c. Pre-push (--no-higiene-hook)\x1b[0m');
+      info('.git/hooks/pre-push fica onde está e sai 0 sem rodar o portão; apague o arquivo à mão se quiser');
+    }
+  } else {
+    log('\n\x1b[1m8c. Pre-push (--higiene-hook)\x1b[0m');
+    // The line the user pastes into a pre-push that is not ours (it has no signature): like our hook, it blocks only when the
+    // marker line says N > 0, so a moved clone or a crash never traps every push (|| true keeps the hook's exit status 0).
+    const line = 'o=$(' + marvinCmd + " --higiene --dry-run --no-questions </dev/null 2>/dev/null); printf '%s\\n' \"$o\" | grep -Eq '^marvin higiene: [1-9]' && { printf '%s\\n' \"$o\" >&2; exit 1; } || true";
+    const script = `#!/bin/sh
+# marvin — portão de higiene (v${HIGIENE_HOOK_VERSION})
+# Trava o push enquanto a nota do projeto estiver desatualizada: US concluída ou cancelada ainda
+# listada, ponteiro para arquivo que não existe, US ativa fora da nota ou próximo passo no texto de exemplo.
+# Instalado por: marvin --higiene-hook (escolha do dono, gravada em ${RECORD_REL}).
+#   pular uma vez:  MARVIN_SKIP_HIGIENE=1 git push …
+#   desligar:       marvin --no-higiene-hook   (este arquivo fica; apague-o à mão se quiser)
+# O portão lê a ÁRVORE DE TRABALHO, não o que vai no push: conserto ainda não commitado passa,
+# e árvore suja derruba um push que estava limpo. O --no-verify do git também pula.
+# Só bloqueia (sai 1) quando o marvin sai 1 E imprime "marvin higiene: N problema(s)" com N > 0.
+# Node ou marvin ausente, módulo não achado, crash ou marvin antigo (sem a marca): só avisa e sai 0.
+
+[ "\${MARVIN_SKIP_HIGIENE:-0}" = "1" ] && exit 0
+
+# Sem a linha de consentimento no ferramentas.md, este hook não faz nada.
+grep -Eiq '^[[:blank:]>*-]*\`?hook[[:blank:]-]+de[[:blank:]-]+higiene\`?:[[:blank:]]*\`?(ligado|sim|on)([^[:alnum:]_]|$)' "${RECORD_REL}" 2>/dev/null || exit 0
+
+# </dev/null: o git passa as refs no stdin do pre-push. --dry-run --no-questions: um marvin anterior
+# ao --higiene ignora a flag desconhecida e roda a instalação inteira; assim ele não escreve nada.
+OUT=$(${marvinCmd} --higiene --dry-run --no-questions </dev/null 2>/dev/null)
+CODE=$?
+N=$(printf '%s\\n' "$OUT" | tr -d '\\r' | sed -En 's/^marvin higiene: ([0-9]+) problema[(]s[)]$/\\1/p' | tail -n 1)
+
+if [ "$CODE" = "1" ] && [ -n "$N" ] && [ "$N" -gt 0 ]; then
+  printf '%s\\n' "$OUT" | tr -d '\\r' | grep -E '^.+:[0-9]+: |^marvin higiene: ' >&2
+  echo "[marvin] push bloqueado pelo portão de higiene: ajuste a nota e tente de novo (pular uma vez: MARVIN_SKIP_HIGIENE=1 git push)." >&2
+  exit 1
+fi
+[ "$CODE" = "0" ] && [ "$N" = "0" ] && exit 0
+echo "[marvin] o portão de higiene não rodou direito (saída $CODE, sem a marca esperada): push liberado. Para ver: marvin --higiene" >&2
+exit 0
+`;
+    let gitDir = false; try { gitDir = fs.statSync(path.join(ROOT, '.git')).isDirectory(); } catch {}
+    const hp = gitDir ? divertedHooksPath() : null;
+    let tell = false;   // say today's answer: only when turning it on (the flag) or when this run wrote the hook
+    const write = () => {
+      fsw.mkdirSync(hooksDir, { recursive: true });
+      fsw.writeFileSync(target, script);
+      try { if (!DRY) fs.chmodSync(target, 0o755); } catch {}   // no-op on Windows
+      tell = true;
+    };
+    if (!gitDir) {
+      // A worktree has a `.git` FILE (its hooks live in the main repository): mkdir under it would throw.
+      warn('pre-push não instalado: ' + (fs.existsSync(path.join(ROOT, '.git')) ? 'esta é uma worktree do git (os hooks ficam no repositório principal); rode --higiene-hook lá' : 'isto não é um repositório git'));
+    } else if (hp) {
+      // US-82 mold: git runs the hooks of core.hooksPath, never .git/hooks. Nothing is written (.husky/ is the team's versioned folder).
+      const mine = userHook(hp, 'pre-push');
+      let there = ''; try { there = fs.readFileSync(mine.file, 'utf8'); } catch {}
+      if (/^[ \t]*[^#\s][^\n]*--higiene(?![-\w])/m.test(there)) info(`${mine.rel} já roda o portão — nada a fazer`);
+      else {
+        warn(`core.hooksPath=${hp} — o git não roda .git/hooks, então o pre-push NÃO foi instalado`);
+        info(`  para ter o portão, acrescente esta linha a ${mine.rel} à mão:`);
+        info('    ' + line);
+      }
+      if (HIGIENE_SIGNATURE.test(existing)) warn('.git/hooks/pre-push (Marvin) está morto com este core.hooksPath — deixado como está; apague à mão se quiser');
+    } else if (fs.existsSync(target)) {
+      const m = existing.match(HIGIENE_SIGNATURE);
+      if (!m) {
+        // Invariant 1: someone else's hook is never overwritten.
+        warn('já existe um pre-push — deixado como está');
+        info('  para ter o portão, acrescente esta linha a ele à mão:');
+        info('    ' + line);
+      } else if (Number(m[1]) < HIGIENE_HOOK_VERSION) {
+        write();
+        ok('.git/hooks/pre-push — atualizado para a versão ' + HIGIENE_HOOK_VERSION + ' do portão');
+      } else {
+        tell = HIGIENE_HOOK;
+        info('.git/hooks/pre-push já tem o portão (v' + m[1] + ') — nada a fazer');
+      }
+    } else {
+      write();
+      ok('.git/hooks/pre-push — o push só passa com a nota em ordem (US concluída na nota, ponteiro quebrado, ativa fora da nota)');
+      info('  NÃO versionado: mora em .git/, não chega ao time');
+      info('  pular uma vez:  MARVIN_SKIP_HIGIENE=1 git push …   ·   desligar:  marvin --no-higiene-hook');
+    }
+    // Say today's answer now, not at the first push. Read-only child (--dry-run), and it exits before reaching this step.
+    if (tell) {
+      let out = '';
+      try { out = execFileSync(process.execPath, [process.argv[1], '--higiene', '--dry-run', '--no-questions'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+      catch (e) { out = String((e && e.stdout) || ''); }
+      const n = Number((out.replace(/\r/g, '').match(/^marvin higiene: (\d+) problema\(s\)$/m) || [])[1]);
+      if (n > 0) warn(`hoje o push seria bloqueado: ${n} problema(s) — veja com  marvin --higiene`);
+      else if (n === 0) info('hoje o portão passa: 0 problema(s)');
+    }
   }
 }
 
