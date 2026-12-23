@@ -389,6 +389,20 @@ write ≈ 1.25×). On a fixed plan (Max) your real spend is the subscription —
 you how much of the API that subscription is buying, not what you paid. Cache read is
 usually ~⅔ of it: every turn re-reads the whole context.
 
+### The live panel — `marvin --painel`
+
+```bash
+marvin --painel                 # prints http://127.0.0.1:<port>/ and serves until Ctrl+C
+marvin --painel --porta=8123    # another port (0 = any free one)
+```
+
+A read-only web view of the same computation `--status` prints: board by state, epics and
+features, alerts, and a page per US with the graph around its *Código tocado*. It updates by
+itself when a note, a commit or the graph changes. It listens only on 127.0.0.1, refuses other
+`Host` names and other origins, and writes nothing. The port is fixed per project folder name;
+if it is taken, it says by whom and exits instead of moving. There is no password: anyone on the
+same machine can read it.
+
 ## Flags
 
 <details>
@@ -428,6 +442,8 @@ usually ~⅔ of it: every turn re-reads the whole context.
                   the frontmatter plus a line in the Rumo. Same espera = nothing written;
                   another espera = only `espera:` changes. Never creates the US
    --ativa        the way back: `estado: ativa`, espera/desde removed, line in the Rumo
+--painel          serves the live panel of this project on 127.0.0.1, read-only, until Ctrl+C
+   --porta=<n>    another port (0 = any free one); the default is fixed per project folder name
 --higiene         read-only gate for CI or a hook: exits 1 with one line per finding
                   (`file:line: reason — fix`) when the note lists a concluida or cancelada
                   US, points to a missing file, keeps the `_(uma frase)_` placeholder, or
@@ -826,7 +842,7 @@ rather than final text.
 node teste.mjs
 ```
 
-927 checks, no dependencies. It covers the invariants that protect other
+974 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

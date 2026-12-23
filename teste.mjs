@@ -42,6 +42,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import http from 'node:http';
+import net from 'node:net';
+import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
 
@@ -4971,6 +4974,359 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   const r = run(under, '--no-questions');
   check('US-134: base na própria HOME não conta', r.status === 0 && fs.existsSync(path.join(under.proj, '.marvin', 'Memoria')), r.stdout + r.stderr);
   cleanup(h);
+}
+
+// ── US-144. --painel: the read-only local panel. Every case spawns the real server with --porta=0, waits on a condition
+//     (30 s ceiling, never a fixed sleep) and kills only the process it started.
+{
+  const envOf = (x) => ({ ...hermeticEnv(), HOME: x.lar, USERPROFILE: x.lar, ...pathWith(NO_GRAPHIFY) });
+  const until = async (fn, ms = 30000) => {
+    for (const end = Date.now() + ms; ;) {
+      const v = await fn();
+      if (v || Date.now() > end) return v;
+      await new Promise(r => setTimeout(r, 50));
+    }
+  };
+  const children = new Set();
+  const launch = (x, ...flags) => {
+    const child = spawn(process.execPath, [SCRIPT, '--painel', ...flags], { cwd: x.proj, env: envOf(x), stdio: ['ignore', 'pipe', 'pipe'] });
+    const s = { child, out: '', done: null };
+    children.add(child);
+    child.stdout.on('data', d => { s.out += d; });
+    child.stderr.on('data', d => { s.out += d; });
+    child.on('close', (code, signal) => { s.done = { code, signal }; children.delete(child); });
+    return s;
+  };
+  const stop = async (s) => { if (!s.done) s.child.kill(); await until(() => s.done); };
+  const serve = async (x, ready = true) => {
+    const s = launch(x, '--porta=0');
+    await until(() => s.done || /marvin painel: http:\/\/[^\s]+\//.test(s.out));
+    const m = s.out.match(/marvin painel: http:\/\/([^:]+):(\d+)\//);
+    s.host = m ? m[1] : ''; s.port = m ? Number(m[2]) : 0;
+    if (ready) await until(async () => s.done || JSON.parse((await req(s.port, '/api/estado')).body || '{}').completo);
+    return s;
+  };
+  const req = (port, route, { method = 'GET', headers = {} } = {}) => new Promise((done) => {
+    const r = http.request({ host: '127.0.0.1', port, path: route, method, headers: { host: '127.0.0.1:' + port, ...headers }, agent: false }, (res) => {
+      let body = ''; res.setEncoding('utf8');
+      res.on('data', d => { body += d; });
+      res.on('end', () => done({ status: res.statusCode, headers: res.headers, body }));
+    });
+    r.on('error', (e) => done({ status: 0, headers: {}, body: '', error: e.message }));
+    r.setTimeout(30000, () => r.destroy());
+    r.end();
+  });
+  const sse = (port, headers = {}) => new Promise((done) => {
+    const r = http.request({ host: '127.0.0.1', port, path: '/api/eventos', headers: { host: '127.0.0.1:' + port, ...headers }, agent: false }, (res) => {
+      const s = { status: res.statusCode, headers: res.headers, text: '', close: () => r.destroy() };
+      res.setEncoding('utf8');
+      res.on('data', d => { s.text += d; });
+      res.on('error', () => {});
+      done(s);
+    });
+    r.on('error', () => done({ status: 0, headers: {}, text: '', close: () => {} }));
+    r.end();
+  });
+  const changes = (s) => (s.text.match(/event: mudou/g) || []).length;
+  const state = async (port) => JSON.parse((await req(port, '/api/estado')).body);
+  const usPage = async (port, key) => JSON.parse((await req(port, '/api/us?chave=' + encodeURIComponent(key))).body);
+  const file = (x, rel, text) => { const p = path.join(x.proj, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
+  const PL = '.marvin/Planejamento';
+  const note = (lines) => '## Em andamento\n' + lines.join('\n') + '\n';
+  const usText = (name, estado, { code = '`src/a.js`', evidence = '', rumo = '01/01/2020', why = 'porque sim', extra = '' } = {}) =>
+    `---\ntipo: us\nestado: ${estado}\npai: ../Sobre.md\n---\n# ${name}\n\n**Por quê:** ${why}\n**Pronto quando:** funciona\n${extra}\n## Código tocado\n- ${code}\n\n## Time\n| etapa | papel | modelo · esforço | motivo | estado |\n|---|---|---|---|---|\n| um | tl | Opus · médio | x | feito |\n| dois | dev | Sonnet · médio | y | pendente |\n\n## Rumo\n- **${rumo}** — aberta.\n\n## Evidência\n${evidence}\n`;
+  const US = (name) => `${PL}/Novos/Loja/Pag/${name}/Sobre.md`;
+  const KEY = (name) => `Novos/Loja/Pag/${name}`;
+  const GRAPH = (extraNodes = []) => JSON.stringify({ nodes: [{ id: 'src_a', label: 'a.js', source_file: 'src/a.js', source_location: 'L1' }, { id: 'src_b', label: 'b.js', source_file: 'src/b.js' }, ...extraNodes], links: [{ source: 'src_b', target: 'src_a', relation: 'imports' }] });
+  const base = (x) => {
+    file(x, `${PL}/Novos/Loja/Sobre.md`, '---\ntipo: epic\nestado: ativa\npai: ../../README.md\n---\n# Loja\n');
+    file(x, `${PL}/Novos/Loja/Pag/Sobre.md`, '---\ntipo: feature\nestado: ativa\npai: ../Sobre.md\n---\n# Pag\n');
+    file(x, US('US-01-um'), usText('US-01-um', 'ativa'));
+    file(x, US('US-02-dois'), usText('US-02-dois', 'ativa'));
+    file(x, US('US-03-tres'), usText('US-03-tres', 'concluida', { evidence: '- teste verde' }));
+    file(x, US('US-04-quatro'), usText('US-04-quatro', 'cancelada'));
+    file(x, '.marvin/Memoria/onde_paramos.md', note(['- [US-01](../Planejamento/Novos/Loja/Pag/US-01-um/Sobre.md) — seguir o passo']));
+    file(x, '.marvin/Contexto/c.md', '# c\n');
+    file(x, 'src/a.js', 'a\n'); file(x, 'src/b.js', 'b\n'); file(x, '.env', 'SEGREDO=1\n');
+  };
+  const hasGit = spawnSync('git', ['--version']).status === 0;
+  const gitIn = (x, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd: x.proj, encoding: 'utf8', env: envOf(x) });
+  const junction = (target, link) => { fs.mkdirSync(path.dirname(link), { recursive: true }); fs.symlinkSync(target, link, 'junction'); };
+
+  // Hostile Markdown and traversal in *Código tocado*, on one US.
+  const EVIL = '<script>alert(1)</script> <img src=x onerror=alert(1)> [x](javascript:alert(1)) [y](JaVaScRiPt:alert(1)) [z](java\tscript:alert(1)) [p](//evil) [d](data:text/html,1) [q](http://a" onmouseover="1) **[a](http://x/**) `[c](javascript:1)` [`k`](http://ok/) [o\0k](vbscript:1)';
+  const EVIL_EXTRA = '\n- [ ] <b>\n- [x] _i_ ~~r~~ [us](../US-01-um/Sobre.md) [ctx](../../../../../Contexto/c.md) [env](../../../../../../.env)\n\n| a<img> | b |\n|---|---|\n| [x](javascript:1) | ![i](http://img/x.png) |\n\n### título <img onerror=1>\n\n```\n<script>2</script>\n```\n';
+
+  const a = arena('painel');
+  try {
+    base(a);
+    const xss = usText('US-05-xss', 'refinada', { why: EVIL + EVIL_EXTRA, code: '`src/a.js`\n- `../sentinela.txt`\n- `C:/Windows/win.ini`\n- `\\\\host\\share\\x`' });
+    file(a, US('US-05-xss'), xss);
+    fs.writeFileSync(path.join(a.lar, 'sentinela.txt'), 'x');
+    let linked = false;
+    try { fs.symlinkSync(path.join(a.proj, '.env'), path.join(a.proj, '.marvin', 'Contexto', 'vaza.md'), 'file'); linked = true; } catch {}
+    if (hasGit) { gitIn(a, 'init', '-q'); gitIn(a, 'config', 'core.hooksPath', path.join(a.lar, 'ganchos').replace(/\\/g, '/')); gitIn(a, 'add', '-A'); gitIn(a, 'commit', '-q', '-m', 'um'); }
+    const s = await serve(a);
+    const port = s.port;
+    check('US-144: o endereço impresso é 127.0.0.1', s.host === '127.0.0.1' && port > 0, s.out);
+
+    let st = await state(port);
+    const card = (d, name) => d.us.find(u => u.chave === KEY(name));
+    check('US-144: estado traz os campos, as contagens e a ordem por estado',
+      st.completo === true && st.contagem.total === 5 && st.contagem.ativa === 2 && st.contagem.concluida === 1 && st.contagem.cancelada === 1 && st.contagem.refinada === 1
+      && st.us[0].estado === 'refinada' && st.epicos[0].chave === 'Novos/Loja' && st.epicos[0].pct === 25 && st.epicos[0].features[0].chave === 'Novos/Loja/Pag'
+      && card(st, 'US-01-um').epico === 'Novos/Loja' && card(st, 'US-01-um').etapaAtual.etapa === 'dois' && card(st, 'US-01-um').proximo === 'seguir o passo' && card(st, 'US-01-um').etapas[1].modelo === 'Sonnet · médio', JSON.stringify(st).slice(0, 600));
+    check('US-144: parada e ativa fora da nota vêm como alerta do mesmo cálculo',
+      card(st, 'US-01-um').parada === true && st.alertas.some(x => x.tipo === 'parada') && st.alertas.some(x => x.tipo === 'ativa-fora-da-nota' && x.us[0] === KEY('US-02-dois')), JSON.stringify(st.alertas));
+    check('US-144: sem grafo, a tela recebe sem-grafo', st.grafo.situacao === 'sem-grafo' && (await usPage(port, KEY('US-01-um'))).vizinhanca.situacao === 'sem-grafo', JSON.stringify(st.grafo));
+    file(a, 'graphify-out/graph.json', '{quebrado');
+    check('US-144: graph.json quebrado é ilegivel, não sem-grafo', (await state(port)).grafo.situacao === 'ilegivel');
+
+    const events = await sse(port);
+    const wait = async (before) => until(() => changes(events) > before);
+    let seen = changes(events);
+    file(a, 'graphify-out/graph.json', GRAPH());
+    await wait(seen);
+    st = await state(port);
+    check('US-144: grafo legível: colisão entre as duas ativas', st.grafo.situacao === 'ok' && st.grafo.nos === 2 && st.alertas.some(x => x.tipo === 'colisao' && x.us.length === 2), JSON.stringify(st.alertas));
+    const page = await usPage(port, KEY('US-01-um'));
+    check('US-144: a página da US traz a vizinhança do Código tocado',
+      page.vizinhanca.situacao === 'ok' && page.vizinhanca.tocados[0].arquivo === 'src/a.js' && page.vizinhanca.dependentes[0].rotulo === 'b.js' && page.vizinhanca.outrasUs.some(u => u.chave === KEY('US-02-dois')), JSON.stringify(page.vizinhanca));
+    seen = changes(events);
+    file(a, 'graphify-out/graph.json', GRAPH([{ id: 'src_c', label: 'c.js', source_file: 'src/c.js' }]));
+    const graphSeen = await wait(seen);
+    check('US-144: trocar o graph.json empurra mudou e muda a contagem de nós', graphSeen && (await state(port)).grafo.nos === 3, events.text);
+
+    seen = changes(events);
+    file(a, US('US-02-dois'), usText('US-02-dois', 'pausada'));
+    const pushed = await wait(seen);
+    check('US-144: mudar o estado: empurra mudou, sem pedido nenhum, e o estado novo aparece', pushed && card(await state(port), 'US-02-dois').estado === 'pausada', events.text);
+
+    const before = (await state(port)).versao;
+    file(a, '.marvin/.status/index.html', 'x');
+    file(a, US('US-02-dois'), usText('US-02-dois', 'pausada'));
+    fs.utimesSync(path.join(a.proj, US('US-02-dois')), new Date(), new Date());
+    const same = (await state(port)).versao;
+    file(a, US('US-02-dois'), usText('US-02-dois novo', 'pausada'));
+    const bumped = await state(port);
+    check('US-144: .status/ e regravar igual não sobem a versão; editar a nota sobe só 1', same === before && bumped.versao === before + 1, `${before} ${same} ${bumped.versao}`);
+
+    file(a, US('US-04-quatro'), usText('US-04-quatro um pouco maior', 'cancelada'));
+    const read = await req(port, '/api/estado');
+    check('US-144: editar 1 nota relê no máximo 2 arquivos', Number(read.headers['x-marvin-lidos']) >= 1 && Number(read.headers['x-marvin-lidos']) <= 2, read.headers['x-marvin-lidos']);
+    const cached = await req(port, '/api/estado', { headers: { 'if-none-match': read.headers.etag } });
+    check('US-144: ETag igual responde 304', cached.status === 304 && cached.body === '', String(cached.status));
+
+    seen = changes(events);
+    file(a, US('US-01-um'), usText('US-01-um', 'ativa', { why: 'outro motivo' }));
+    check('US-144: editar só o Por quê também empurra mudou', await wait(seen) && /outro motivo/.test((await usPage(port, KEY('US-01-um'))).porqueHtml), events.text);
+
+    if (hasGit) {
+      const old = (await state(port)).git.commit;
+      seen = changes(events);
+      gitIn(a, 'commit', '-q', '--allow-empty', '-m', 'dois');
+      const committed = await wait(seen);
+      st = await state(port);
+      check('US-144: commitar empurra mudou e muda o commit', committed && st.git.commit !== old && !!st.git.ramo, JSON.stringify(st.git));
+      const texts = st.alertas.filter(x => x.tipo === 'grafo-sem-hook').map(x => x.texto).join(' ');
+      const slashes = (p) => [p, p.replace(/\\/g, '/'), JSON.stringify(p).slice(1, -1)];
+      const json = (await req(port, '/api/estado')).body.toLowerCase();
+      check('US-144: core.hooksPath dentro do HOME vira ~ e o JSON não tem ROOT nem HOME',
+        texts.includes('~/ganchos') && ![...slashes(a.proj), ...slashes(a.lar)].some(p => json.includes(p.toLowerCase())), texts);
+    } else { console.log('  - US-144 git pulado: git ausente (2 checks)'); skipped += 2; }
+    events.close();
+
+    const evil = await usPage(port, KEY('US-05-xss'));
+    const htmls = Object.entries(evil).filter(([k, v]) => k.endsWith('Html') && v).map(([, v]) => v).join('\n');
+    const TAG = /^(<\/?(p|h3|h4|ul|ol|li|table|thead|tbody|tr|th|td|pre|code|strong|em|del)>|<a href="(https?:\/\/|#\/us\/|\/api\/arquivo\?caminho=)[^"<>]*"( target="_blank" rel="noopener noreferrer")?>|<\/a>|<input type="checkbox" disabled( checked)?>)$/i;
+    const strange = (htmls.match(/<[^>]*>?/g) || []).filter(t => !TAG.test(t));
+    check('US-144: toda tag dos campos *Html está na lista de permissão', htmls.length > 100 && !strange.length && /&lt;script&gt;/.test(htmls), JSON.stringify(strange));
+    const hrefs = [...htmls.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
+    check('US-144: link só http(s), US ou .md do índice; o resto vira texto',
+      hrefs.every(h => /^(https?:\/\/|#\/us\/|\/api\/arquivo\?)/.test(h)) && hrefs.includes('#/us/' + encodeURIComponent(KEY('US-01-um'))) && hrefs.includes('/api/arquivo?caminho=' + encodeURIComponent('.marvin/Contexto/c.md')) && !hrefs.some(h => /script|evil|\.env|data:/i.test(h)), JSON.stringify(hrefs));
+    const code = Object.fromEntries(evil.codigo.map(c => [c.caminho, c.existe]));
+    check('US-144: Código tocado fora do projeto sai só com o nome e existe:false', code['src/a.js'] === true && code['sentinela.txt'] === false && code['win.ini'] === false && code.x === false && evil.codigo.length === 4, JSON.stringify(evil.codigo));
+
+    const get = (p) => req(port, '/api/arquivo?caminho=' + p);
+    const good = await get(encodeURIComponent(US('US-01-um')));
+    check('US-144: /api/arquivo entrega o Markdown cru de uma US', good.status === 200 && /^text\/plain/.test(good.headers['content-type']) && /# US-01-um/.test(good.body), good.status + good.body.slice(0, 80));
+    const refused = [];
+    for (const p of ['../.env', '%2e%2e%2f.env', '.marvin/Planejamento/../../.env', '.env', encodeURIComponent(path.join(a.proj, '.env')), encodeURIComponent(path.join(a.proj, US('US-01-um'))), '.marvin/Memoria/onde_paramos.md', 'src/a.js'])
+      if ((await get(p)).status !== 404) refused.push(p);
+    check('US-144: /api/arquivo recusa .., %2e, absoluto, .env, Memoria e código', !refused.length, refused.join(' | '));
+    if (linked) check('US-144: symlink .md para o .env é 404', (await get('.marvin/Contexto/vaza.md')).status === 404);
+    else { console.log('  - US-144 symlink pulado: sem permissão para criar symlink de arquivo (1 check)'); skipped += 1; }
+
+    const evilHost = await req(port, '/api/estado', { headers: { host: 'evil.test' } });
+    const otherPort = await req(port, '/', { headers: { host: '127.0.0.1:1' } });
+    check('US-144: Host de outro nome é 403', evilHost.status === 403 && /host-invalido/.test(evilHost.body) && otherPort.status === 403, evilHost.status + ' ' + otherPort.status);
+    check('US-144: localhost:<porta> é aceito', (await req(port, '/api/estado', { headers: { host: 'localhost:' + port } })).status === 200);
+    const post = await req(port, '/api/estado', { method: 'POST' });
+    check('US-144: POST é 405 com Allow', post.status === 405 && post.headers.allow === 'GET, HEAD', String(post.status));
+    check('US-144: //x/api/estado é 400', (await req(port, '//x/api/estado')).status === 400);
+    const bad = [];
+    for (const q of ['chave=%', 'chave=%ZZ', 'chave=__proto__', 'chave=constructor', 'chave=Novos%2FLoja', `chave=${encodeURIComponent(KEY('US-01-um'))}&chave=x`, '']) {
+      const r = await req(port, '/api/us?' + q);
+      if (r.status < 400 || r.status > 499) bad.push(q + ' → ' + r.status);
+    }
+    check('US-144: entrada malformada é 4xx e o servidor segue de pé', !bad.length && (await req(port, '/api/saude')).status === 200, bad.join(' | '));
+
+    const foreign = [];
+    for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'http://evil.test' }]) {
+      const e = await sse(port, headers);
+      foreign.push(e.status, (await req(port, '/api/estado', { headers })).status);
+      e.close();
+    }
+    const own = await req(port, '/api/estado', { headers: { origin: 'http://127.0.0.1:' + port, 'sec-fetch-site': 'same-origin' } });
+    check('US-144: outra origem é 403 em /api/*; a própria e / passam', foreign.every(x => x === 403) && own.status === 200 && (await req(port, '/', { headers: { 'sec-fetch-site': 'cross-site' } })).status === 200, foreign.join(' '));
+    const open = [];
+    // the slot of the events closed above may take a moment to be released
+    await until(async () => { const e = await sse(port); if (e.status === 200) { open.push(e); } return open.length >= 32 || e.status !== 200 && open.length > 30; });
+    const full = await sse(port);
+    open.pop().close();
+    const freed = await until(async () => { const e = await sse(port); if (e.status === 200) { open.push(e); return true; } return false; });
+    check('US-144: 32 clientes de evento; o 33º é 503 e a vaga volta ao fechar', full.status === 503 && freed === true, full.status + ' ' + freed);
+    for (const e of [...open, full]) e.close();
+
+    const routes = [await req(port, '/'), await req(port, '/api/estado'), await get(encodeURIComponent(US('US-01-um'))), evilHost, await req(port, '/nada'), await req(port, '/painel.js'), post];
+    const e2 = await sse(port); routes.push(e2); e2.close();
+    const naked = routes.filter(r => !(/default-src 'none'/.test(r.headers['content-security-policy']) && r.headers['x-content-type-options'] === 'nosniff' && r.headers['referrer-policy'] === 'no-referrer'
+      && r.headers['cross-origin-resource-policy'] === 'same-origin' && r.headers['cache-control'] && !Object.keys(r.headers).some(h => h.startsWith('access-control'))));
+    check('US-144: CSP e demais cabeçalhos em toda resposta, sem CORS', !naked.length, JSON.stringify(naked.map(r => r.status)));
+
+    const [html, css, js] = [(await req(port, '/')).body, (await req(port, '/painel.css')).body, (await req(port, '/painel.js')).body];
+    let parses = true; try { new vm.Script(js); } catch { parses = false; }
+    check('US-144: /painel.js é JavaScript válido', parses && js.length > 0);
+    check('US-144: CSS e HTML sem rede e sem style=', !!html && !!css && ![html, css].some(t => /http|@import|style=/i.test(t)), html + css.slice(0, 200));
+
+    const connects = (host) => new Promise((done) => {
+      const c = net.connect({ host, port });
+      const end = (v) => { c.destroy(); done(v); };
+      c.on('connect', () => end(true)); c.on('error', () => end(false)); c.setTimeout(2000, () => end(false));
+    });
+    const others = ['::1', ...Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address)];
+    const reached = [];
+    for (const h of others) if (await connects(h)) reached.push(h);
+    check('US-144: escuta só em 127.0.0.1 (::1 e a rede não conectam)', await connects('127.0.0.1') && !reached.length, reached.join(' '));
+
+    const twin = launch(a, '--porta=' + port);
+    await until(() => twin.done);
+    check('US-144: porta ocupada pelo mesmo projeto: diz que já roda e sai 0', twin.done?.code === 0 && /já está rodando/.test(twin.out), twin.out);
+    await stop(twin);
+
+    if (process.platform === 'win32') { console.log('  - US-144 SIGINT pulado: Windows não entrega o sinal ao filho (1 check)'); skipped += 1; await stop(s); }
+    else { s.child.kill('SIGINT'); await until(() => s.done); check('US-144: SIGINT encerra com exit 0', s.done?.code === 0, JSON.stringify(s.done)); }
+
+    for (const [name, answer] of [['outro programa', JSON.stringify({ projeto: '\x1b[31mmau', raiz: 'x' })], ['quem não responde', null]]) {
+      const sockets = new Set();
+      const squat = http.createServer((q, r) => { if (answer !== null) r.end(answer); });
+      squat.on('connection', c => sockets.add(c));
+      await new Promise(r => squat.listen(0, '127.0.0.1', r));
+      const late = launch(a, '--porta=' + squat.address().port);
+      await until(() => late.done);
+      check(`US-144: porta ocupada por ${name}: avisa e sai 1`, late.done?.code === 1 && /ocupada/.test(late.out) && !late.out.includes('\x1b[31mmau') && (answer === null || late.out.includes('mmau')), late.out);
+      await stop(late);
+      for (const c of sockets) c.destroy();
+      squat.close();
+    }
+
+    const wrong = ['--porta=65536', '--porta=abc', '--porta'].filter(f => run(a, '--painel', f).status !== 2);
+    check('US-144: --porta inválida sai 2', !wrong.length, wrong.join(' '));
+    const fixed = 21000 + parseInt(crypto.createHash('sha1').update('projeto').digest('hex').slice(0, 8), 16) % 11000;
+    const dry = run(a, '--painel', '--dry-run');
+    check('US-144: --painel --dry-run mostra a porta fixa do nome do projeto e sai 0 sem escutar', dry.status === 0 && dry.stdout.includes(`http://127.0.0.1:${fixed}/`), dry.stdout + dry.stderr);
+  } finally {
+    for (const c of children) c.kill();
+    cleanup(a);
+  }
+
+  // First screen before the slow part, a first computation that fails, and a cycle in `pai:` saved with the panel open.
+  const c = arena('painel-subida');
+  let up;
+  try {
+    base(c);
+    file(c, '.marvin/Releases/9.md/x.txt', 'x');   // a folder named like a release: the computation throws
+    up = await serve(c, false);
+    const [noState, noPage] = [await req(up.port, '/api/estado'), await req(up.port, '/api/us?chave=' + encodeURIComponent(KEY('US-01-um')))];
+    fs.rmSync(path.join(c.proj, '.marvin', 'Releases'), { recursive: true });
+    const peek = async () => JSON.parse((await req(up.port, '/api/estado')).body || '{}');
+    const first = await peek();
+    check('US-144: cálculo que falha na subida é 500 com mensagem, nunca 200 vazio, e se recupera', noState.status === 500 && noPage.status === 500 && /"interno"/.test(noState.body) && first.contagem?.total === 4, noState.status + ' ' + noState.body + ' ' + noPage.status);
+    const later = await until(async () => { const d = await peek(); return d.completo && d; });
+    check('US-144: a primeira tela sai sem esperar o grafo; o resto chega depois', first.completo === false && first.grafo === null && later?.grafo?.situacao === 'sem-grafo', JSON.stringify([first.completo, first.grafo]));
+    file(c, US('US-02-dois'), usText('US-02-dois', 'ativa').replace('pai: ../Sobre.md', 'pai: ./Sobre.md'));
+    const looped = await req(up.port, '/api/estado');
+    check('US-144: ciclo no pai: não trava o painel', looped.status === 200 && JSON.parse(looped.body).us.find(u => u.chave === KEY('US-02-dois')).epico === null && (await req(up.port, '/api/saude')).status === 200, String(looped.status));
+    file(c, `${PL}/Novos/Loja/Sobre.md`, '---\ntipo: epic\nestado: ativa\npai: ./Pag/US-01-um/Sobre.md\n---\n# Loja\n');
+    const page = run(c, '--status', '--html');
+    check('US-144: ciclo no pai: que inclui o épico não derruba o --status --html', /thing\(s\) to fix|all consistent/.test(page.stdout) && !/RangeError/.test(page.stderr), page.stdout.slice(-300) + page.stderr.slice(0, 300));
+  } finally {
+    if (up) await stop(up);
+    cleanup(c);
+  }
+
+  const o = arena('painel-guardas');
+  try {
+    const none = run(o, '--painel', '--porta=0');
+    check('US-144: sem .marvin sai 1 e não instala nada', none.status === 1 && !fs.existsSync(path.join(o.proj, '.marvin')), none.stdout);
+    fs.mkdirSync(path.join(o.proj, '.marvin', '08_Memoria'), { recursive: true });
+    const oldLayout = run(o, '--painel', '--porta=0');
+    check('US-144: layout antigo sai 1', oldLayout.status === 1 && /--migrar/.test(oldLayout.stdout), oldLayout.stdout);
+  } finally { cleanup(o); }
+
+  // Nothing from outside the project gets in: a pointer in the note, junctions inside the base, and the base's own
+  // Planejamento/ being a junction.
+  for (const whole of [false, true]) {
+    const x = arena('painel-fora');
+    let s;
+    try {
+      const outside = path.join(x.base, 'fora');
+      const put = (rel, text) => { const p = path.join(outside, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
+      const secret = usText('US-99-SENTINELA', 'ativa', { why: 'SENTINELA' });
+      const pointed = put('ponteiro/US-99-x/Sobre.md', secret);
+      put('us/Sobre.md', secret);
+      put('plan/Novos/Loja/Pag/US-98-y/Sobre.md', secret);
+      put('ctx/s.md', '# SENTINELA\n');
+      if (!whole) {
+        base(x);
+        fs.rmSync(path.join(x.proj, '.marvin', 'Contexto'), { recursive: true });
+        junction(path.join(outside, 'us'), path.join(x.proj, PL, 'x'));
+      } else {
+        junction(path.join(outside, 'plan'), path.join(x.proj, PL));
+      }
+      junction(path.join(outside, 'ctx'), path.join(x.proj, '.marvin', 'Contexto'));
+      file(x, '.marvin/Memoria/onde_paramos.md', note(['- [SENTINELA-x](' + path.relative(path.join(x.proj, '.marvin', 'Memoria'), pointed).replace(/\\/g, '/') + ') — SENTINELA']));
+      s = await serve(x);
+      const st = await state(s.port);
+      const answers = [JSON.stringify(st)];
+      for (const key of ['x', 'Novos/Loja/Pag/US-98-y', 'Novos/Loja/Pag/US-01-um']) answers.push((await req(s.port, '/api/us?chave=' + encodeURIComponent(key))).body);
+      for (const p of ['.marvin/Contexto/s.md', PL + '/x/Sobre.md', PL + '/Novos/Loja/Pag/US-98-y/Sobre.md']) answers.push((await req(s.port, '/api/arquivo?caminho=' + encodeURIComponent(p))).body);
+      check(whole ? 'US-144: Planejamento/ como junction para fora não entra no painel' : 'US-144: ponteiro e junction para fora não entram no painel',
+        !answers.some(t => t.includes('SENTINELA')) && st.contagem.total === (whole ? 0 : 4) && st.alertas.some(x => x.tipo === 'fora-do-projeto') === whole, answers.join('\n').slice(0, 600));
+    } finally {
+      if (s) await stop(s);
+      cleanup(x);
+    }
+  }
+
+  const r = arena('painel-leitura');
+  let server;
+  try {
+    base(r);
+    file(r, 'graphify-out/graph.json', GRAPH());
+    if (hasGit) { gitIn(r, 'init', '-q'); gitIn(r, 'add', '-A'); gitIn(r, 'commit', '-q', '-m', 'um'); }
+    const snapshot = () => files(r.base).sort().map(f => { const p = path.join(r.base, f); return f + ' ' + (fs.lstatSync(p).isSymbolicLink() ? 'link' : crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex')); }).join('\n');
+    const was = snapshot();
+    server = await serve(r);
+    const events = await sse(server.port);
+    for (const p of ['/', '/painel.css', '/painel.js', '/favicon.ico', '/api/saude', '/api/estado', '/api/us?chave=' + encodeURIComponent(KEY('US-01-um')), '/api/arquivo?caminho=' + encodeURIComponent(US('US-01-um'))]) await req(server.port, p);
+    events.close();
+    await stop(server);
+    check('US-144: o painel não escreve nada no projeto nem no HOME', snapshot() === was && was.length > 0);
+  } finally {
+    if (server) await stop(server);
+    cleanup(r);
+  }
 }
 
 // ── LAST. The number of checks claimed in the READMEs matches the real one.

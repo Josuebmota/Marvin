@@ -387,6 +387,19 @@ write ≈ 1,25×). Num plano fixo (Max) o gasto real é a mensalidade — o card
 essa mensalidade está rendendo, não o que você pagou. Cache read costuma ser ~⅔ disso: cada
 turno relê o contexto inteiro.
 
+### O painel vivo — `marvin --painel`
+
+```bash
+marvin --painel                 # imprime http://127.0.0.1:<porta>/ e serve até Ctrl+C
+marvin --painel --porta=8123    # outra porta (0 = uma livre)
+```
+
+Uma tela web, só leitura, do mesmo cálculo que o `--status` imprime: quadro por estado, épicos
+e features, alertas e uma página por US com o grafo em volta do *Código tocado*. Atualiza sozinho
+quando uma nota, um commit ou o grafo muda. Escuta só em 127.0.0.1, recusa outro nome de `Host`
+e outra origem, e não grava nada. A porta é fixa pelo nome da pasta do projeto; ocupada, ele diz
+por quem e sai, sem trocar sozinho. Não há senha: quem está na mesma máquina consegue ler.
+
 ## Flags
 
 <details>
@@ -425,6 +438,8 @@ turno relê o contexto inteiro.
                   frontmatter, mais uma linha no Rumo. Mesma espera = não escreve nada;
                   outra espera = troca só o `espera:`. Nunca cria a US
    --ativa        o caminho de volta: `estado: ativa`, sem espera/desde, linha no Rumo
+--painel          sobe o painel vivo deste projeto em 127.0.0.1, só leitura, até Ctrl+C
+   --porta=<n>    outra porta (0 = uma livre); a padrão é fixa pelo nome da pasta do projeto
 --higiene         portão só leitura para CI ou hook: sai 1, com uma linha por achado
                   (`arquivo:linha: motivo — o que fazer`), quando a nota lista US concluída
                   ou cancelada, aponta arquivo que não existe, mantém o `_(uma frase)_` ou
@@ -814,7 +829,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-927 verificações, zero dependência. Cobre os invariantes que protegem o disco
+974 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

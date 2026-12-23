@@ -65,6 +65,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import { execSync, execFileSync } from 'node:child_process';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -244,6 +245,11 @@ Flags:
                     US, points to a missing file, keeps the \`_(uma frase)_\` placeholder, or
                     an ativa US is outside the note. Always ends with \`marvin higiene: N
                     problema(s)\`. Old layout and no .marvin: warns, exits 0
+  --painel          serves this project's panel on http://127.0.0.1:<port>/, read-only, until
+                    Ctrl+C: board by state, epics, alerts and a page per US with the graph around
+                    it. Updates by itself when a note, a commit or the graph changes. The port is
+                    fixed per project folder name; if it is taken, it says by whom and exits
+     --porta=<n>    another port (0 = any free one)
   --higiene-hook    opt-in: records \`hook de higiene: ligado\` in .marvin/ferramentas.md and installs
                     .git/hooks/pre-push, which runs --higiene and blocks the push ONLY when the gate
                     failed (exit 1 plus the \`marvin higiene: N problema(s)\` line, N > 0); any other
@@ -471,6 +477,7 @@ const toTokens = (chars) => Math.round(chars / 4);
 const NOTE_CEILING = 6 * 1024;      // twice a well-formed reference note (3.3 KB)
 const NOTE_ITEMS_CEILING = 15;      // US-120: US lines in the note before --status names what to pause
 const FIXED_TK_CEILING = 6000;       // the three combined; above this the session starts heavy
+const overCeiling = (tk) => tk > FIXED_TK_CEILING;   // the one rule: printFixedContext, --curto and the `contexto` alert
 // US-78: ceilings for ANY document of the base (read on demand, not at session start). Whole-file size
 // counts, `## Impacto` included: it is what the LLM reads. Either limit trips the notice; no config file.
 const DOC_BYTES_CEILING = 15 * 1024;
@@ -567,8 +574,8 @@ const printFixedContext = () => {
   info(`${String(total).padStart(6)} tk  loads in EVERY session, before the first word`);
   const globalTk = lines.filter(l => /GLOBAL/.test(l.nome)).reduce((a, l) => a + l.tk, 0);
   if (globalTk > 1000) warn(`~${globalTk} tk of that is GLOBAL — paid in every session of EVERY project. Rules you do not use there are the cheapest cut you have.`);
-  if (total > FIXED_TK_CEILING) warn(`~${total} tk of fixed context — above ~${FIXED_TK_CEILING}. What is not needed at the START of a session has a home elsewhere:`);
-  if (total > FIXED_TK_CEILING) {   // US-139: where to start cutting; sorts a COPY, GLOBAL is covered by the warning above
+  if (overCeiling(total)) warn(`~${total} tk of fixed context — above ~${FIXED_TK_CEILING}. What is not needed at the START of a session has a home elsewhere:`);
+  if (overCeiling(total)) {   // US-139: where to start cutting; sorts a COPY, GLOBAL is covered by the warning above
     const cut = (n) => /^(AGENTS|CLAUDE)\.md$/.test(n) ? 'move one subject\'s rule to Contexto/Fluxos or Contexto/Arquitetura (by hand)'
       : n === 'onde_paramos.md' ? 'leave one pointer line per US (by hand)'
       : /^MEMORY\.md/.test(n) ? 'prune the memory index (by hand)'
@@ -587,7 +594,7 @@ const printFixedContext = () => {
       ? '  it answers three questions and no more: where we stopped · what to do now · what is stuck.'
       : '  one line per active US, linking to its Sobre.md. The state of the US lives in the US.');
   }
-  if (total > FIXED_TK_CEILING || (note && note.bytes > NOTE_CEILING)) {
+  if (overCeiling(total) || (note && note.bytes > NOTE_CEILING)) {
     const d = (x) => path.relative(ROOT, path.join(DOCS, x)).replace(/\\/g, '/');
     if (OLD_LAYOUT) {
       info(`    a decision that still explains a choice  → ${d('10_Decisoes')}/<slug>.md`);
@@ -725,6 +732,37 @@ if (CHECK) {
 // --graphify, so no git call and no SUBREPOS. Lets a "Código tocado" path be written with
 // or without the repo prefix and still be ONE file (US-23b). Lazy: only a vault with a
 // Sobre.md that lists "Código tocado" pays the scan.
+// US-144: one state, computed more than once by a long-running process. A text is re-read only when its signature
+// changed (`textReads` counts the real reads); any error drops the entry and is rethrown.
+const textCache = new Map();
+let textReads = 0;
+const textSig = (s) => s.mtimeMs + ':' + s.ctimeMs + ':' + s.size;   // ctime: the docs append restores the mtime
+const readText = (p) => {
+  try {
+    const s = fs.statSync(p), sig = textSig(s);
+    let hit = textCache.get(p);
+    if (!hit || hit.sig !== sig) { textReads++; textCache.set(p, hit = { sig, txt: fs.readFileSync(p, 'utf8') }); }
+    return hit.txt;
+  } catch (e) { textCache.delete(p); throw e; }
+};
+// `existsSync` is the biggest cost on a large vault, so computeStatus memoizes it for the duration of ONE computation.
+// Outside it this is plain fs: --us creates files and reads again, and a remembered `false` would drop the link.
+let existsMemo = null;
+const exists = (p) => {
+  if (!existsMemo) return fs.existsSync(p);
+  let v = existsMemo.get(p);
+  if (v === undefined) existsMemo.set(p, v = fs.existsSync(p));
+  return v;
+};
+let graphMemo = null;
+const graphJson = () => {
+  const p = path.join(ROOT, 'graphify-out', 'graph.json');
+  try {
+    const s = fs.statSync(p), sig = textSig(s);
+    if (!graphMemo || graphMemo.sig !== sig) graphMemo = { sig, g: JSON.parse(fs.readFileSync(p, 'utf8')) };
+    return graphMemo.g;
+  } catch (e) { graphMemo = null; throw e; }
+};
 let repoDirsCache;
 const repoDirs = () => repoDirsCache || (repoDirsCache = (() => {
   const dirs = (rel) => { try { return fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })
@@ -735,15 +773,15 @@ const repoDirs = () => repoDirsCache || (repoDirsCache = (() => {
 })());
 const canonFile = (f) => {
   const repos = repoDirs();
-  if (!repos.length || repos.some(r => f.startsWith(r + '/')) || fs.existsSync(path.join(ROOT, f))) return f;
-  const hits = repos.filter(r => fs.existsSync(path.join(ROOT, r, f)));
+  if (!repos.length || repos.some(r => f.startsWith(r + '/')) || exists(path.join(ROOT, f))) return f;
+  const hits = repos.filter(r => exists(path.join(ROOT, r, f)));
   return hits.length === 1 ? hits[0] + '/' + f : f;   // zero or ambiguous: leave it, docsGraph warns
 };
 
 // ── Reading nodes. Every Sobre.md has frontmatter (tipo, estado, pai), a title and a
 // Rumo section with "- **dd/mm/yyyy** — …" entries. That is all --status and --us need.
 const readNode = (file) => {
-  let txt; try { txt = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  let txt; try { txt = readText(file); } catch { return null; }
   const fm = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   // `espera:` is free text ("issue #12"): no trailing-comment cut, unlike the closed-vocabulary fields (US-79).
   const field = (k) => { const m = fm && fm[1].match(new RegExp('^' + k + ':[ \\t]*(.+)$', 'm')); return m ? (k === 'espera' ? m[1].trim() : m[1].trim().replace(/\s+#.*$/, '')) : null; };
@@ -778,7 +816,8 @@ const readNode = (file) => {
   // A human row (3rd cell "humano", or role "dono") is not an LLM role and has no turn to measure.
   const papeis = [...new Set(rows.filter(c => !/^humano\b/i.test(c[2] || '') && !/^dono$/i.test((c[1] || '').trim())).flatMap(c => (c[1] || '').split('·')[0].split(/[\/,+&]|\s+e\s+/).map(s => s.replace(/`/g, '').trim().toLowerCase()).filter(s => /^[a-z][\w-]*$/.test(s))))];
   // US-89: per-row stage, role, state (first word of the 5th cell) and whether the reason opens with `sobe:` (a step up).
-  const etapas = rows.map(c => ({ etapa: (c[0] || '').replace(/`/g, '').toLowerCase(), papel: (c[1] || '').split('·')[0].replace(/`/g, '').trim().toLowerCase(),
+  const etapas = rows.map(c => ({ etapa: (c[0] || '').replace(/`/g, '').toLowerCase(), nome: (c[0] || '').replace(/`/g, '').trim(), papel: (c[1] || '').split('·')[0].replace(/`/g, '').trim().toLowerCase(),
+    modelo: (c[2] || '').trim(),
     estado: ((c[4] || '').match(/^[a-zçãé]+/i) || [''])[0].toLowerCase(), sobe: /^sobe:/i.test((c[3] || '').trim()) }));
   // US-122: ids this US waits for, read from the body only (frontmatter and "## Impacto" cut). Two shapes: the structured
   // line `**Depende de:** US-1, US-2` (every id on the line) and the free text the USs already use ("Depende da US-108",
@@ -1092,7 +1131,7 @@ const docsGraph = (ids, subRepos = []) => {
       abs: path.join(ROOT, repo, local) });
     const pre = subRepos.find(r => rel.startsWith(r + '/'));
     if (pre) return mk(pre, rel.slice(pre.length + 1));
-    const hits = [...subRepos, '.'].filter(r => fs.existsSync(path.join(ROOT, r, rel)));
+    const hits = [...subRepos, '.'].filter(r => exists(path.join(ROOT, r, rel)));
     if (hits.length > 1) return { ambiguous: hits };
     return hits.length ? mk(hits[0], rel) : plain;
   };
@@ -1116,7 +1155,7 @@ const docsGraph = (ids, subRepos = []) => {
   for (const file of docs) {
     const rel = relOf(file);
     const id = idOf(rel);
-    let txt; try { txt = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    let txt; try { txt = readText(file); } catch { continue; }
     const fm = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     const field = (k) => { const m = fm && fm[1].match(new RegExp('^' + k + ':[ \\t]*(.+)$', 'm')); return m ? m[1].trim().replace(/\s+#.*$/, '') : null; };
     const title = (txt.match(/^#\s+(.+)$/m) || [])[1] || path.basename(file, '.md');
@@ -1137,13 +1176,13 @@ const docsGraph = (ids, subRepos = []) => {
     const id = idOf(rel);
     const edge = (source, target, relation) => newEdges.push({ source, target, relation, confidence: 'EXTRACTED',
       source_file: rel, source_location: 'L1', weight: 1, _origin: 'marvin' });
-    let txt; try { txt = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    let txt; try { txt = readText(file); } catch { continue; }
     const body = strip(txt);
     const fm = body.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     const parent = fm && (fm[1].match(/^pai:[ \t]*(.+)$/m) || [])[1];
     if (parent) {
       const target = path.resolve(path.dirname(file), parent.trim());
-      if (fs.existsSync(target)) edge(id, idOf(relOf(target)), 'child_of');
+      if (exists(target)) edge(id, idOf(relOf(target)), 'child_of');
       else warnings.push(rel + ': pai → ' + parent.trim() + ' does not exist');
     }
     // relative links
@@ -1151,7 +1190,7 @@ const docsGraph = (ids, subRepos = []) => {
       const href = m[1];
       if (/^[a-z]+:/i.test(href)) continue;           // http, mailto…
       const target = path.resolve(path.dirname(file), href);
-      if (!fs.existsSync(target)) continue;             // a broken link is another step's business
+      if (!exists(target)) continue;             // a broken link is another step's business
       const targetRel = relOf(target);
       if (targetRel.startsWith('..')) continue;
       const targetId = idOf(targetRel);
@@ -1186,7 +1225,7 @@ const docsGraph = (ids, subRepos = []) => {
         const fileId = res.fileId;
         const targetId = fn ? fileId + '_' + fn.replace(/[^A-Za-z0-9]+/g, '_').toLowerCase() : fileId;
         if (ids.has(targetId)) edge(id, targetId, 'touches');
-        else if (!fs.existsSync(res.abs)) {
+        else if (!exists(res.abs)) {
           // "does not exist" is the NORMAL state of a refined US whose code is not written
           // yet, so on its own it cannot mean error. A typo does mean error, and the two
           // printed the same sentence: on one vault 3 wrong paths hid among 54 future
@@ -1228,7 +1267,7 @@ const docsGraph = (ids, subRepos = []) => {
 // All deterministic, zero LLM. graphify did the extraction; the script ties the answer to the node.
 const loadGraph = () => {
   const p = path.join(ROOT, 'graphify-out', 'graph.json');
-  let g; try { g = JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
+  let g; try { g = graphJson(); } catch { return null; }
   const nodes = new Map((g.nodes || []).map(n => [n.id, n]));
   const edges = g.links || g.edges || [];
   const callers = new Map();   // target → [who calls/imports/extends it]
@@ -1496,11 +1535,11 @@ const writeStatusHtml = (st, quiet = false) => {
     const badge = (n) => `<span class="badge ${esc(n.estado || '')}">${esc(n.estado || '?')}</span>`;
     const rumo = (n) => n.rumo ? `<span class="dim">${n.rumo.idade}d</span> ${esc(n.rumo.texto.slice(0, 140))}` : '<span class="dim">sem Rumo datado</span>';
     const line = (n) => `<span class="no-arv">${badge(n)} <a href="${esc(path.relative(dir, n.arq).replace(/\\/g, '/'))}" target="_blank"><strong>${esc(n.titulo)}</strong></a> <button class="foca" type="button" data-arq="${esc(relRoot(n.arq))}" title="focar na rede">◎</button><span class="rumo">${rumo(n)}</span></span>`;
-    const branch = (n, depth) => {
-      const kids = children(n.arq);
+    const branch = (n, depth, up = []) => {   // `up`: a cycle in `pai:` that includes the epic would recurse forever
+      const kids = children(n.arq).filter(c => c !== n && !up.includes(c));
       const isOpen = n.estado === 'ativa' || kids.some(c => c.estado === 'ativa');
       if (!kids.length) return `<li class="p${depth}">${line(n)}</li>`;
-      return `<li class="p${depth}"><details${isOpen ? ' open' : ''}><summary>${line(n)}</summary><ul>${kids.map(c => branch(c, depth + 1)).join('')}</ul></details></li>`;
+      return `<li class="p${depth}"><details${isOpen ? ' open' : ''}><summary>${line(n)}</summary><ul>${kids.map(c => branch(c, depth + 1, [...up, n])).join('')}</ul></details></li>`;
     };
     const roots = st.arvore.filter(n => n.tipo === 'epic');
     return roots.length ? `<ul class="arvore">${roots.map(e => branch(e, 0)).join('')}</ul>` : '<p class="dim">sem Planejamento</p>';
@@ -1711,14 +1750,43 @@ const hooksPathRunsRefresh = (v) => {
 // package instead. Shared by the graph hook (8b) and the pre-push gate (8c).
 const SELF_PATH = String(process.argv[1] || '').replace(/\\/g, '/');
 const marvinCmd = /_npx/.test(SELF_PATH) ? 'npx --no-install marvin-kb' : 'node "' + SELF_PATH + '"';
-const computeStatus = () => {
-  const nodes = planningNodes();
+// US-144: the two graph alert texts, shared by the printer and by st.alertas.
+const graphAlertTexts = (ga) => ({
+  velhoTxt: 'o grafo é mais velho que o último commit — refaça com: marvin --graphify --graphify-rebuild',
+  hookTxt: ga.desvio
+    ? `core.hooksPath=${ga.desvio}: o git não roda .git/hooks, então o grafo envelhece a cada commit — cole a linha do marvin --graphify em ${ga.alvo}`
+    : 'sem o hook de post-commit do Marvin — o grafo envelhece a cada commit: marvin --graphify --graphify-git-hook',
+});
+// US-144: the switches drop slices for a caller that needs a fast first answer; with no argument everything is computed.
+// The `exists` memo lives only while this runs.
+const computeStatus = (opts) => {
+  existsMemo = new Map();
+  try { return buildStatus(opts); } finally { existsMemo = null; }
+};
+// `dentro` (the panel only): a predicate for "this path belongs to the project". What it rejects is dropped here, before
+// alerts and roadmap are derived. Without it --status reads exactly what it always read.
+const buildStatus = ({ gastos = true, grafo = true, base = true, dentro = null } = {}) => {
+  const keep = dentro || (() => true);
+  const found = planningNodes(), nodes = found.filter(n => keep(n.arq));
   const byFile = new Map(nodes.map(n => [path.resolve(n.arq), n]));
   const parentOf = (n) => n.pai ? byFile.get(path.resolve(path.dirname(n.arq), n.pai)) || null : null;
-  const chain = (n) => { const c = []; for (let p = parentOf(n); p; p = parentOf(p)) c.unshift(p.titulo); return c; };
-  const st = { ativas: [], avisos: [], contextoPonteiros: [], problemas: 0, epics: [], release: null, contexto: fixedContext(), grafo: null, gastos: computeSpend(nodes), ilhas: ilhasOf(nodes), nodes,
+  // Ancestors, nearest first, once per node. A cycle in `pai:` (one dot missing is enough) stops at the repeated node:
+  // without the guard the loop never ends, and in the panel that hangs the server.
+  const upsOf = new Map();
+  const ups = (n) => {
+    if (!upsOf.has(n)) { const seen = new Set([n]); for (let p = parentOf(n); p && !seen.has(p); p = parentOf(p)) seen.add(p); upsOf.set(n, [...seen].slice(1)); }
+    return upsOf.get(n);
+  };
+  const chain = (n) => ups(n).map(p => p.titulo).reverse();
+  const st = { ativas: [], avisos: [], contextoPonteiros: [], problemas: 0, epics: [], release: null, contexto: fixedContext(), grafo: null, gastos: gastos ? computeSpend(nodes) : null, ilhas: ilhasOf(nodes), nodes, impacto: null, alertas: [],
                nos: { us: nodes.filter(n => n.tipo === 'us').length, concluidas: nodes.filter(n => n.tipo === 'us' && n.estado === 'concluida').length } };
-  let note = ''; try { note = fs.readFileSync(path.join(DEST, 'onde_paramos.md'), 'utf8'); } catch {}
+  // US-144: typed alerts for the panel, pushed right where the warning is decided, so no condition is written twice.
+  // `nos` are the Sobre.md paths of the USs concerned.
+  const alerta = (tipo, nivel, nos, texto) => st.alertas.push({ tipo, nivel, nos, texto });
+  const curto = (titulo) => titulo.split(' — ')[0];
+  if (overCeiling(st.contexto.total)) alerta('contexto', 'aviso', [], `O contexto fixo tem ~${st.contexto.total} tk, acima do teto de ~${FIXED_TK_CEILING}`);
+  if (found.length > nodes.length) alerta('fora-do-projeto', 'aviso', [], `${found.length - nodes.length} nota(s) de Planejamento ficam fora da pasta do projeto (atalho ou junction) e não entram no painel`);
+  let note = ''; try { if (keep(path.join(DEST, 'onde_paramos.md'))) note = fs.readFileSync(path.join(DEST, 'onde_paramos.md'), 'utf8'); } catch {}
   const pointers = [...note.matchAll(/^- \[([^\]]+)\]\(([^)]+)\)(?:\s*[—-]+\s*(.*))?$/gm)];
   // US-120: read only. Count the US the note lists (paused ones too) and flag a paused US linked outside "Pausadas".
   const headings = [...note.matchAll(/^##\s+(.+)$/gm)].map(h => ({ at: h.index, nome: h[1].trim() }));
@@ -1731,35 +1799,52 @@ const computeStatus = () => {
   for (const pm of pointers) {
     const [, label, href, rest] = pm;
     const abs = path.resolve(DEST, href);
+    if (!keep(abs)) continue;
     const n = byFile.get(abs) || readNode(abs);
-    if (!n) { st.avisos.push({ nivel: 'err', texto: label + ' → ' + href + '  (file not found)' }); st.problemas++; portaoNote(pm.index, `ponteiro para arquivo que não existe (${href})`, 'corrija o caminho ou tire a linha da nota'); continue; }
+    if (!n) { st.avisos.push({ nivel: 'err', texto: label + ' → ' + href + '  (file not found)' }); alerta('ponteiro-quebrado', 'erro', [], `A nota aponta para um arquivo que não existe: ${label} → ${href}`); st.problemas++; portaoNote(pm.index, `ponteiro para arquivo que não existe (${href})`, 'corrija o caminho ou tire a linha da nota'); continue; }
     // A pointer to a file that is not a planning node (Contexto/, an ADR) is not a US: no ✗, no problem.
     if (!['us', 'epic', 'feature'].includes(n.tipo)) { st.contextoPonteiros.push(path.basename(abs, '.md')); continue; }
     // US-73: a paused US pointed from the note ("Pausadas" section) is not work in progress.
     if (n.tipo === 'us') {
       usListed++;
       const sec = headings.filter(h => h.at < pm.index).pop();
-      if (n.estado === 'pausada' && !(sec && /^Pausad/i.test(sec.nome))) pausadaFora.push(n.titulo.split(' — ')[0]);
+      if (n.estado === 'pausada' && !(sec && /^Pausad/i.test(sec.nome))) {
+        pausadaFora.push(n.titulo.split(' — ')[0]);
+        alerta('pausada-fora-da-secao', 'aviso', [abs], `${curto(n.titulo)} está pausada e ligada fora da seção Pausadas da nota`);
+      }
     }
     if (n.estado === 'pausada') continue;
     const last = n.rumo.length ? n.rumo[n.rumo.length - 1] : null;
     if (n.tipo === 'us' && n.estado === 'ativa') pausarCand.push({ rel: path.relative(ROOT, abs).replace(/\\/g, '/'), idade: last ? days(last.data) : null });
     const item = { titulo: n.titulo, arq: abs, cadeia: chain(n), estado: n.estado, proximo: (rest || '').trim(),
                    rumo: last ? last.texto : null, rumoData: last ? last.data : null, idade: last ? days(last.data) : null, avisos: [], time: n.time };
-    if (n.estado === 'concluida') { item.avisos.push('concluida but still in the note — it belongs in Releases/<versao>.md, and out of here'); st.problemas++; }
+    if (n.estado === 'concluida') { item.avisos.push('concluida but still in the note — it belongs in Releases/<versao>.md, and out of here'); alerta('concluida-na-nota', 'aviso', [abs], `${curto(n.titulo)} está concluída e ainda na nota: ela vai para Releases/`); st.problemas++; }
     if (n.estado === 'concluida') portaoNote(pm.index, `${n.titulo.split(' — ')[0]} está concluída e ainda na nota`, 'tire da nota; ela vai para Releases/');
     if (n.estado === 'cancelada') portaoNote(pm.index, `${n.titulo.split(' — ')[0]} está cancelada e ainda na nota`, 'tire da nota');
-    if (n.estado === 'concluida' && !n.comEvidencia) { item.avisos.push('concluida without Evidência'); st.problemas++; }
+    if (n.estado === 'concluida' && !n.comEvidencia) { item.avisos.push('concluida without Evidência'); alerta('concluida-sem-evidencia', 'aviso', [abs], `${curto(n.titulo)} está concluída sem Evidência`); st.problemas++; }
     // US-99: warnings only (not counted in st.problemas, so the exit code stays): a cancelada still in the note, and the placeholder `--us` writes.
-    if (n.estado === 'cancelada') item.avisos.push('cancelada but still in the note — out of here: it is not work in progress');
-    if (/_\(uma frase\)_/.test(rest || '')) item.avisos.push('next step is still the placeholder "_(uma frase)_" — write the next step, or take the line out of the note');
-    if (item.idade !== null && item.idade > STALE_DAYS && n.estado === 'ativa') item.avisos.push(item.idade + ' days without a Rumo entry — stalled, or done and not recorded?');
-    if (n.estado === 'ativa' && n.comEvidencia) item.avisos.push('ativa with Evidência filled — looks done: close it or clear the Evidência');
+    if (n.estado === 'cancelada') {
+      item.avisos.push('cancelada but still in the note — out of here: it is not work in progress');
+      alerta('cancelada-na-nota', 'aviso', [abs], `${curto(n.titulo)} está cancelada e ainda na nota`);
+    }
+    if (/_\(uma frase\)_/.test(rest || '')) {
+      item.avisos.push('next step is still the placeholder "_(uma frase)_" — write the next step, or take the line out of the note');
+      alerta('proximo-de-exemplo', 'aviso', [abs], `${curto(n.titulo)}: o próximo passo na nota ainda é o texto de exemplo`);
+    }
+    if (item.idade !== null && item.idade > STALE_DAYS && n.estado === 'ativa') {
+      item.avisos.push(item.idade + ' days without a Rumo entry — stalled, or done and not recorded?');
+      alerta('parada', 'aviso', [abs], `${curto(n.titulo)} está há ${item.idade} dias sem Rumo`);
+    }
+    if (n.estado === 'ativa' && n.comEvidencia) {
+      item.avisos.push('ativa with Evidência filled — looks done: close it or clear the Evidência');
+      alerta('evidencia-em-ativa', 'aviso', [abs], `${curto(n.titulo)} está ativa com Evidência preenchida: feche ou limpe a Evidência`);
+    }
     st.ativas.push(item);
   }
   if (!pointers.length) st.avisos.push({ nivel: 'info', texto: 'the note has no "- [US](path)" lines' });
   if (usListed > NOTE_ITEMS_CEILING) {
     st.avisos.push({ nivel: 'warn', texto: `onde_paramos.md lists ${usListed} US (ceiling ${NOTE_ITEMS_CEILING}) — pause the ones not in progress` });
+    alerta('nota-cheia', 'aviso', [], `A nota lista ${usListed} US (teto ${NOTE_ITEMS_CEILING}): pause as que não estão em andamento`);
     pausarCand.sort((x, y) => (y.idade ?? -1) - (x.idade ?? -1));
     for (const c of pausarCand.slice(0, ANNOTATED_LIST_CEILING)) st.avisos.push({ nivel: 'info', texto: `  marvin --us ${c.rel} --pausar "<motivo>"` });
     if (pausarCand.length > ANNOTATED_LIST_CEILING) st.avisos.push({ nivel: 'info', texto: '  … e mais ' + (pausarCand.length - ANNOTATED_LIST_CEILING) });
@@ -1767,30 +1852,39 @@ const computeStatus = () => {
   if (pausadaFora.length) st.avisos.push({ nivel: 'warn', texto: `${pausadaFora.length} pausada linked outside the Pausadas section of the note: ${pausadaFora.slice(0, ANNOTATED_LIST_CEILING).join(', ')}${pausadaFora.length > ANNOTATED_LIST_CEILING ? ' … e mais ' + (pausadaFora.length - ANNOTATED_LIST_CEILING) : ''}` });
   const sections = [...note.matchAll(/^##\s+(.+)$/gm)].map(m => m[1].trim());
   const odd = sections.filter(s => !/^(Em andamento|Travado|Estado|Próxima|Depende|Primeira frase|Anotaç|Refin|Pausad|Contexto)/i.test(s));
-  if (odd.length) { st.avisos.push({ nivel: 'warn', texto: `the note has ${odd.length} section(s) that look like a report: ${odd.slice(0, 3).map(s => '"' + s + '"').join(', ')}${odd.length > 3 ? '…' : ''} → Rumo of the US` }); st.problemas++; }
+  if (odd.length) { st.avisos.push({ nivel: 'warn', texto: `the note has ${odd.length} section(s) that look like a report: ${odd.slice(0, 3).map(s => '"' + s + '"').join(', ')}${odd.length > 3 ? '…' : ''} → Rumo of the US` }); alerta('nota-com-relato', 'aviso', [], `A nota tem ${odd.length} seção(ões) com cara de relato (${odd.slice(0, 3).map(s => '"' + s + '"').join(', ')}${odd.length > 3 ? '…' : ''}): o relato vai no Rumo da US`); st.problemas++; }
   // Every link counts, not only the first of a line: one line may group USs waiting on the same thing.
   const linkedInNote = new Set([...note.matchAll(/\]\(([^)\s#]+)/g)].map(m => path.resolve(DEST, m[1])));
   const notInNote = nodes.filter(n => n.tipo === 'us' && n.estado === 'ativa' && !linkedInNote.has(path.resolve(n.arq)));
   if (notInNote.length) st.avisos.push({ nivel: 'warn', texto: `${notInNote.length} US marked ativa but not in the note: ${notInNote.map(n => n.titulo.split(' — ')[0]).join(', ')}` });
-  for (const n of notInNote) st.portao.push({ arq: path.relative(ROOT, n.arq).replace(/\\/g, '/'), linha: 1, motivo: `${n.titulo.split(' — ')[0]} está ativa e fora da nota`, conserto: 'rode `marvin --us <caminho>` ou pause (`marvin --us <caminho> --pausar "<motivo>"`)' });
+  for (const n of notInNote) {
+    st.portao.push({ arq: path.relative(ROOT, n.arq).replace(/\\/g, '/'), linha: 1, motivo: `${n.titulo.split(' — ')[0]} está ativa e fora da nota`, conserto: 'rode `marvin --us <caminho>` ou pause (`marvin --us <caminho> --pausar "<motivo>"`)' });
+    alerta('ativa-fora-da-nota', 'aviso', [n.arq], `${curto(n.titulo)} está ativa e fora da nota`);
+  }
   // The placeholder on ANY line of the note (a pointer to a paused US skips the loop above, the line is still residue).
   for (const m of note.matchAll(/^.*_\(uma frase\)_.*$/gm)) portaoNote(m.index, 'o próximo passo ainda é o texto de exemplo _(uma frase)_', 'troque pelo próximo passo, em uma frase, ou tire a linha');
   // US-90: stalled / looks-done also hold for an ativa outside the note. Warnings only: not counted in st.problemas.
   const idadeRumo = (n) => n.rumo.length ? days(n.rumo[n.rumo.length - 1].data) : null;
-  st.foraParadas = notInNote.filter(n => idadeRumo(n) !== null && idadeRumo(n) > STALE_DAYS).map(n => ({ titulo: n.titulo.split(' — ')[0], idade: idadeRumo(n) }));
-  st.foraConcluidas = notInNote.filter(n => n.comEvidencia).map(n => n.titulo.split(' — ')[0]);
+  const paradasFora = notInNote.filter(n => idadeRumo(n) !== null && idadeRumo(n) > STALE_DAYS), prontasFora = notInNote.filter(n => n.comEvidencia);
+  st.foraParadas = paradasFora.map(n => ({ titulo: n.titulo.split(' — ')[0], idade: idadeRumo(n) }));
+  st.foraConcluidas = prontasFora.map(n => n.titulo.split(' — ')[0]);
+  for (const n of paradasFora) alerta('parada', 'aviso', [n.arq], `${curto(n.titulo)} está há ${idadeRumo(n)} dias sem Rumo`);
+  for (const n of prontasFora) alerta('evidencia-em-ativa', 'aviso', [n.arq], `${curto(n.titulo)} está ativa com Evidência preenchida: feche ou limpe a Evidência`);
   // ── The graph in the status: collision and dispersion. Two active USs on the same function
   // is the conflict two parallel sessions discover at the merge — here it shows up before.
   // A US spread across many communities is too wide a scope for one US.
-  const graphSt = loadGraph();
+  const graphSt = grafo && keep(path.join(ROOT, 'graphify-out', 'graph.json')) ? loadGraph() : null;
   if (graphSt) {
     const all = touchedByUS(graphSt);
+    if (dentro) for (const [id, t] of all) if (!byFile.has(path.resolve(ROOT, t.no.source_file))) all.delete(id);
+    st.impacto = { graph: graphSt, all };
+    const arqOf = (t) => path.resolve(ROOT, t.no.source_file);
     const active = [...all.entries()].filter(([, t]) => t.no.estado === 'ativa' && t.ids.size);
     const name = (t) => t.no.label.split(' — ')[0];
     for (let i = 0; i < active.length; i++) for (let j = i + 1; j < active.length; j++) {
       const [, a] = active[i], [, b] = active[j];
       const shared = [...a.ids].filter(x => b.ids.has(x));
-      if (shared.length) { st.avisos.push({ nivel: 'warn', texto: `${name(a)} and ${name(b)} both touch ${shared.map(x => (graphSt.nos.get(x) || {}).label || x).slice(0, 3).join(', ')}${shared.length > 3 ? '…' : ''} — agree before the merge, not at it` }); st.problemas++; }
+      if (shared.length) { st.avisos.push({ nivel: 'warn', texto: `${name(a)} and ${name(b)} both touch ${shared.map(x => (graphSt.nos.get(x) || {}).label || x).slice(0, 3).join(', ')}${shared.length > 3 ? '…' : ''} — agree before the merge, not at it` }); alerta('colisao', 'aviso', [arqOf(a), arqOf(b)], `${name(a)} e ${name(b)} tocam ${shared.map(x => (graphSt.nos.get(x) || {}).label || x).slice(0, 3).join(', ')}${shared.length > 3 ? '…' : ''}: combinem antes do merge`); st.problemas++; }
     }
     for (const [id, t] of active) {
       const imp = usImpact(graphSt, all, id);
@@ -1798,7 +1892,10 @@ const computeStatus = () => {
         const other = all.get([...all.keys()].find(k => all.get(k).no === o.us));
         if (!other || other.no.estado !== 'ativa') continue;
         const direct = [...t.ids].some(x => other.ids.has(x));
-        if (!direct) st.avisos.push({ nivel: 'warn', texto: `${name(other)} touches code that depends on what ${name(t)} touches (${o.comum.length} node(s)) — one can break the other` });
+        if (!direct) {
+          st.avisos.push({ nivel: 'warn', texto: `${name(other)} touches code that depends on what ${name(t)} touches (${o.comum.length} node(s)) — one can break the other` });
+          alerta('dependencia', 'aviso', [arqOf(other), arqOf(t)], `${name(other)} toca código que depende do que ${name(t)} toca (${o.comum.length} nó(s))`);
+        }
       }
       if (imp.comunidades.length >= 4) st.avisos.push({ nivel: 'info', texto: `${name(t)} spans ${imp.comunidades.length} communities of the graph — wide scope for one US; worth slicing?` });
     }
@@ -1811,9 +1908,10 @@ const computeStatus = () => {
     if (!US_STATES.includes(n.estado)) {
       const fix = STATE_FIX[n.estado.toLowerCase()];
       st.avisos.push({ nivel: 'warn', texto: `${id}: estado "${n.estado}" is not valid — ${fix ? 'use "' + fix + '"' : 'valid: ' + US_STATES.join(' | ')}` }); st.problemas++;
+      alerta('estado-invalido', 'aviso', [n.arq], `${id}: o estado "${n.estado}" não é válido (${fix ? 'use "' + fix + '"' : 'válidos: ' + US_STATES.join(' | ')})`);
     }
     if (n.tipo === 'us' && n.estado === 'pausada') {
-      if (!n.espera) { st.avisos.push({ nivel: 'warn', texto: `${id}: pausada without "espera:" — say in the frontmatter what it is waiting for` }); st.problemas++; }
+      if (!n.espera) { st.avisos.push({ nivel: 'warn', texto: `${id}: pausada without "espera:" — say in the frontmatter what it is waiting for` }); alerta('pausada-sem-espera', 'aviso', [n.arq], `${id} está pausada sem "espera:" no frontmatter`); st.problemas++; }
       const d = parseDesde(n.desde);
       st.pausadas.push({ titulo: n.titulo, arq: n.arq, espera: n.espera, idade: d ? days(d) : null });
     }
@@ -1839,14 +1937,14 @@ const computeStatus = () => {
   let decisoes = []; try { decisoes = fs.readdirSync(arqDir).filter(f => f.endsWith('.md') && f !== 'README.md').sort(); } catch {}
   st.decisoes = decisoes.map(f => ({ arq: path.join(arqDir, f), titulo: ((fs.readFileSync(path.join(arqDir, f), 'utf8').match(/^#[ \t]+(.+)$/m) || [])[1] || f.replace(/\.md$/, '')).trim() }));
   for (const e of nodes.filter(n => n.tipo === 'epic')) {
-    const desc = nodes.filter(n => n !== e && (() => { for (let p = parentOf(n); p; p = parentOf(p)) if (p === e) return true; return false; })());
+    const desc = nodes.filter(n => n !== e && ups(n).includes(e));
     const us = desc.filter(n => n.tipo === 'us'), feats = desc.filter(n => n.tipo === 'feature');
     const count = us.length ? us : feats;
     const c = (s) => count.filter(n => n.estado === s).length;
     st.epics.push({ titulo: e.titulo, estado: e.estado, rotulo: us.length ? 'US' : 'features', total: count.length, concluidas: c('concluida'), canceladas: c('cancelada'), ativas: c('ativa'), refinadas: c('refinada'), anotadas: c('anotada'), pausadas: c('pausada') });
   }
   const rel = path.join(DOCS, 'Releases');
-  let releases = []; try { releases = fs.readdirSync(rel).filter(f => f.endsWith('.md') && f !== 'README.md').sort(); } catch {}
+  let releases = []; try { releases = fs.readdirSync(rel).filter(f => f.endsWith('.md') && f !== 'README.md' && keep(path.join(rel, f))).sort(); } catch {}
   if (releases.length) { const u = releases[releases.length - 1]; st.release = { nome: u.replace(/\.md$/, ''), us: (fs.readFileSync(path.join(rel, u), 'utf8').match(/^- \[/gm) || []).length }; }
   // US-42: an agent without `model:` (or `model: inherit`) runs on the session model. Allowed, so
   // it is a notice near the cost, never a problem (no exit code change). Read only.
@@ -1873,20 +1971,22 @@ const computeStatus = () => {
     const dir = path.dirname(n.arq), id = (path.basename(dir).match(/^US-\d+[a-z]?(?![a-z\d])/i) || [''])[0].toUpperCase();
     if (id) porId.set(id, [...(porId.get(id) || []), path.relative(ROOT, dir).replace(/\\/g, '/')]);
   }
+  const semEvid = !base ? [] : usNodes.filter(n => n.estado === 'concluida' && !n.comEvidencia && !inNote.has(path.resolve(n.arq)));
   st.base = { links: [], porPreencher: [],
-    semEvidencia: usNodes.filter(n => n.estado === 'concluida' && !n.comEvidencia && !inNote.has(path.resolve(n.arq))).map(n => path.relative(ROOT, n.arq).replace(/\\/g, '/')).sort(),
-    duplicadas: [...porId].filter(([, d]) => d.length > 1).map(([id, d]) => id + ': ' + d.sort().join(' e ')).sort() };
+    semEvidencia: semEvid.map(n => path.relative(ROOT, n.arq).replace(/\\/g, '/')).sort(),
+    duplicadas: !base ? [] : [...porId].filter(([, d]) => d.length > 1).map(([id, d]) => id + ': ' + d.sort().join(' e ')).sort() };
+  for (const n of semEvid) alerta('concluida-sem-evidencia', 'aviso', [n.arq], `${curto(n.titulo)} está concluída sem Evidência`);
   // A link or a placeholder quoted in code (fence, backticks) or in a comment is an example, not the base speaking.
   const semCodigo = (t) => t.replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?(?:^[ \t]*\1|(?![\s\S]))/gm, '').replace(/(`+)(?:(?!\n[ \t]*\r?\n)[\s\S])*?\1/g, '')
     .replace(/<!--[\s\S]*?-->/g, '');
-  try {
+  if (base) try {
     const dg = docsGraph(new Set());
     const shipped = shippedHrefs(path.join(DOCS, 'Releases'));
     const inbound = new Set(dg.novasArestas.filter(e => e.source !== e.target).map(e => e.target));
     const memRel = path.relative(ROOT, DEST).replace(/\\/g, '/') + '/', relDocs = path.relative(ROOT, DOCS).replace(/\\/g, '/') + '/';
     for (const nd of dg.novosNos) {
       const rel = nd.source_file, base = path.posix.basename(rel);
-      let txt; try { txt = fs.readFileSync(path.join(ROOT, rel), 'utf8'); } catch { continue; }
+      let txt; try { txt = readText(path.join(ROOT, rel)); } catch { continue; }
       const bytes = Buffer.byteLength(txt), lines = txt.split('\n').length;
       const tabela = Math.max(0, ...txt.split('\n').filter(l => l.trimStart().startsWith('|')).map(l => l.length));
       const fm = (txt.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
@@ -1903,7 +2003,7 @@ const computeStatus = () => {
         if (/^[a-z]+:/i.test(href) || /[<>]/.test(href) || !/\.md$/i.test(href)) continue;   // <caminho> is a placeholder
         let alvo = href; try { alvo = decodeURIComponent(href); } catch {}
         // a leading "/" means the repository root, not the disk root
-        if (fs.existsSync(alvo.startsWith('/') ? path.join(ROOT, alvo) : path.resolve(ROOT, path.posix.dirname(rel), alvo))) continue;
+        if (exists(alvo.startsWith('/') ? path.join(ROOT, alvo) : path.resolve(ROOT, path.posix.dirname(rel), alvo))) continue;
         // a broken pointer line of the note is already an error above
         if (rel === memRel + 'onde_paramos.md' && pointers.some(p => p[2] === href)) continue;
         st.base.links.push(rel + ' → ' + href);
@@ -1919,8 +2019,8 @@ const computeStatus = () => {
     st.base.porPreencher.sort();
   } catch {}
   const GRAPH_ST = path.join(ROOT, 'graphify-out', 'graph.json');
-  if (fs.existsSync(GRAPH_ST)) {
-    let n = 0, d = 0, me = 0; try { const g = JSON.parse(fs.readFileSync(GRAPH_ST, 'utf8')); n = (g.nodes || []).length; d = (g.nodes || []).filter(x => x._origin === 'marvin').length; me = (g.edges || g.links || []).filter(x => x._origin === 'marvin').length; } catch {}
+  if (grafo && exists(GRAPH_ST) && keep(GRAPH_ST)) {
+    let n = 0, d = 0, me = 0; try { const g = graphJson(); n = (g.nodes || []).length; d = (g.nodes || []).filter(x => x._origin === 'marvin').length; me = (g.edges || g.links || []).filter(x => x._origin === 'marvin').length; } catch {}
     const mtime = fs.statSync(GRAPH_ST).mtime;
     st.grafo = { nos: n, docs: d, mtime: mtime.toISOString(), idade: days(mtime), orfao: d === 0 && me > 0 };
     // US-74: read only, and silent without a real `.git` directory (a worktree has a `.git` FILE and its hooks live
@@ -1940,7 +2040,8 @@ const computeStatus = () => {
         // US-80: whoever turned the hook off on purpose (`hook do grafo: desligado` in ferramentas.md) is not a problem.
         const semHook = !hookOk && !hookOptedOut();
         st.grafoAlerta = { velho, semHook, desvio: semHook ? desvio : null, alvo: semHook && desvio ? userHook(desvio, 'post-commit').rel : null };
-        if (semHook) st.problemas++;
+        if (velho) alerta('grafo-velho', 'aviso', [], graphAlertTexts(st.grafoAlerta).velhoTxt);
+        if (semHook) { st.problemas++; alerta('grafo-sem-hook', 'aviso', [], graphAlertTexts(st.grafoAlerta).hookTxt); }
       }
     } catch {}
   }
@@ -1982,7 +2083,7 @@ const printStatus = (st, short) => {
   if (!short && st.contextoPonteiros.length) info(`${st.contextoPonteiros.length} ponteiro(s) para contexto (não US) na nota: ${st.contextoPonteiros.join(', ')}`);
   // The hook runs only --curto, so the ceilings (same constants as printFixedContext) must speak here, one line each.
   if (short) {
-    if (st.contexto.total > FIXED_TK_CEILING) warn(`contexto fixo ~${st.contexto.total} tk (teto ~${FIXED_TK_CEILING}) — enxugue: o que não é de toda sessão vai para onde é lido (marvin --status mostra o quê)`);
+    if (overCeiling(st.contexto.total)) warn(`contexto fixo ~${st.contexto.total} tk (teto ~${FIXED_TK_CEILING}) — enxugue: o que não é de toda sessão vai para onde é lido (marvin --status mostra o quê)`);
     const noteLine = st.contexto.linhas.find(l => l.nome === 'onde_paramos.md');
     if (noteLine && noteLine.bytes > NOTE_CEILING) warn(`onde_paramos.md ${Math.round(noteLine.bytes / 1024)} KB — é lista de ponteiros: o estado de cada US mora no Sobre.md dela`);
   }
@@ -2000,10 +2101,7 @@ const printStatus = (st, short) => {
   // US-74: graph older than the last commit, and graphify without Marvin's post-commit hook. --curto sums both in one line.
   const ga = st.grafoAlerta;
   if (ga && (ga.velho || ga.semHook)) {
-    const velhoTxt = 'o grafo é mais velho que o último commit — refaça com: marvin --graphify --graphify-rebuild';
-    const hookTxt = ga.desvio
-      ? `core.hooksPath=${ga.desvio}: o git não roda .git/hooks, então o grafo envelhece a cada commit — cole a linha do marvin --graphify em ${ga.alvo}`
-      : 'sem o hook de post-commit do Marvin — o grafo envelhece a cada commit: marvin --graphify --graphify-git-hook';
+    const { velhoTxt, hookTxt } = graphAlertTexts(ga);
     if (short) warn('grafo: ' + [ga.velho && 'mais velho que o último commit', ga.semHook && (ga.desvio ? 'core.hooksPath desvia o post-commit' : 'sem o hook de post-commit')].filter(Boolean).join(' e ') + ' — marvin --status');
     else { if (ga.velho) warn(velhoTxt); if (ga.semHook) warn(hookTxt); }
   }
@@ -2248,6 +2346,29 @@ const mergedBranches = (wts) => {
   return out.split(/\r?\n/).filter(r => r.startsWith('refs/heads/') && !live.has(r)).map(r => r.slice(11)).filter(n => QUOTABLE.test(n));
 };
 
+// US-144: what is behind in the base, shared by --status and the panel. `maisNova` is the stamp when the base was
+// written by a NEWER marvin than this one (never "stale", US-30); `why` lists the reasons it is stale. Pure read.
+const staleBase = () => {
+  const stamp = stampOf();
+  const maisNova = stamp && stamp.ultima && cmpVer(stamp.ultima, SELF_VERSION) > 0 ? stamp : null;
+  const pl = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const why = [];
+  if (SELF_VERSION !== '?' && stamp && stamp.ultima && cmpVer(stamp.ultima, SELF_VERSION) < 0) why.push('Marvin ' + SELF_VERSION + ' > base ' + stamp.ultima);
+  let rec = ''; try { rec = fs.readFileSync(RECORD, 'utf8'); } catch {}
+  const usa = (f) => new RegExp('^\\|\\s*' + f + '\\s*\\|\\s*sim\\s*\\|', 'mi').test(rec);
+  // Same gate as the installer (US-60): record says `sim`, catalog on the machine; a name the catalog lacks is not "missing".
+  // US-136: on demand (the default) nothing is expected to be copied, so nothing is "missing".
+  if (TOOLS.includes('claude') && usa('ecc') && ECC_ALL && fs.existsSync(path.join(ECC_ROOT, 'agents'))) {
+    const lacks = (kind, ids, ext) => ids.filter(id => !ECC_OUT.has(id) && fs.existsSync(path.join(ECC_ROOT, kind, id + ext)) && !fs.existsSync(path.join(ROOT, '.claude', kind, id + ext))).length;
+    const na = lacks('agents', [...new Set(ECC_PLAN.flatMap(c => c.agents))], '.md'), ns = lacks('skills', [...new Set(ECC_PLAN.flatMap(c => c.skills))], '');
+    if (na) why.push(pl(na, 'agente do ECC faltando', 'agentes do ECC faltando'));
+    if (ns) why.push(pl(ns, 'skill do ECC faltando', 'skills do ECC faltando'));
+  }
+  const nu = pendingUpdates(GRAPHIFY || usa('graphify'), usa('ponytail'), usa('playwright'), COMMANDS, usa('impeccable'), usa('watch')).length;
+  if (nu) why.push(pl(nu, 'seção nova', 'seções novas'));
+  return { maisNova, why };
+};
+
 // ── --status. The dashboard the graph organization made possible: every node has a state
 // in the frontmatter and a dated Rumo, so the project state is a READ. It is the command
 // you run when opening a session, and where the ruler catches things before they become a
@@ -2286,24 +2407,9 @@ if (hasFlag('--status')) {
   // noticed. ONE line, only when something is behind (the hook has a budget); pure read, writes nothing.
   // A base NEWER than this marvin is never "stale" (US-30): it keeps its own line, asking to update the marvin.
   {
-    const stamp = stampOf();
-    if (stamp && stamp.ultima && cmpVer(stamp.ultima, SELF_VERSION) > 0)
-      log('  ! base montada com marvin ' + (stamp.montado || '?') + ', última passada ' + stamp.ultima + ' — este é ' + SELF_VERSION + ' (mais velho): atualize o marvin (npm i -g marvin-kb@latest)');
-    const pl = (n, one, many) => n + ' ' + (n === 1 ? one : many);
-    const why = [];
-    if (SELF_VERSION !== '?' && stamp && stamp.ultima && cmpVer(stamp.ultima, SELF_VERSION) < 0) why.push('Marvin ' + SELF_VERSION + ' > base ' + stamp.ultima);
-    let rec = ''; try { rec = fs.readFileSync(RECORD, 'utf8'); } catch {}
-    const usa = (f) => new RegExp('^\\|\\s*' + f + '\\s*\\|\\s*sim\\s*\\|', 'mi').test(rec);
-    // Same gate as the installer (US-60): record says `sim`, catalog on the machine; a name the catalog lacks is not "missing".
-    // US-136: on demand (the default) nothing is expected to be copied, so nothing is "missing".
-    if (TOOLS.includes('claude') && usa('ecc') && ECC_ALL && fs.existsSync(path.join(ECC_ROOT, 'agents'))) {
-      const lacks = (kind, ids, ext) => ids.filter(id => !ECC_OUT.has(id) && fs.existsSync(path.join(ECC_ROOT, kind, id + ext)) && !fs.existsSync(path.join(ROOT, '.claude', kind, id + ext))).length;
-      const na = lacks('agents', [...new Set(ECC_PLAN.flatMap(c => c.agents))], '.md'), ns = lacks('skills', [...new Set(ECC_PLAN.flatMap(c => c.skills))], '');
-      if (na) why.push(pl(na, 'agente do ECC faltando', 'agentes do ECC faltando'));
-      if (ns) why.push(pl(ns, 'skill do ECC faltando', 'skills do ECC faltando'));
-    }
-    const nu = pendingUpdates(GRAPHIFY || usa('graphify'), usa('ponytail'), usa('playwright'), COMMANDS, usa('impeccable'), usa('watch')).length;
-    if (nu) why.push(pl(nu, 'seção nova', 'seções novas'));
+    const { maisNova, why } = staleBase();
+    if (maisNova)
+      log('  ! base montada com marvin ' + (maisNova.montado || '?') + ', última passada ' + maisNova.ultima + ' — este é ' + SELF_VERSION + ' (mais velho): atualize o marvin (npm i -g marvin-kb@latest)');
     if (why.length) warn('base desatualizada (' + why.join('; ') + ') — o /retomar sincroniza');
   }
   if (HTML) { if (!SHORT) log(''); writeStatusHtml(st, SHORT); }
@@ -2322,6 +2428,428 @@ if (hasFlag('--higiene')) {
   for (const p of portao) log(`${p.arq}:${p.linha}: ${p.motivo} — ${p.conserto}`);
   mark(portao.length);
   process.exit(portao.length ? 1 : 0);
+}
+
+// ── --painel (US-144): a local, read-only web view of computeStatus. Nothing below writes: no fsw, no exec, no fs write.
+//    The data is a projection of the same state --status prints; the server only answers GET/HEAD on 127.0.0.1.
+const sha1 = (s) => createHash('sha1').update(s).digest('hex');
+const inside = (base, p) => { const r = path.relative(base, p); return r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r); };
+const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
+// Lexically inside ROOT and, following links and junctions, inside its real path. Outside lexically: not even a stat.
+const insideProject = (p) => {
+  const abs = path.resolve(p);
+  if (!inside(ROOT, abs)) return false;
+  for (let q = abs; ; q = path.dirname(q)) {
+    const real = realOf(q);
+    if (real) return inside(realOf(ROOT) || ROOT, real);
+    if (path.dirname(q) === q) return false;
+  }
+};
+// Alert texts and graph labels carry paths (core.hooksPath, a pointer href): the project becomes `.`, the home `~`.
+const scrub = (text) => [[ROOT, '.'], [os.homedir(), '~']].reduce((s, [dir, mark]) => [dir, realOf(dir)].filter(Boolean).reduce((t, d) =>
+  t.replace(new RegExp(d.split(/[\\/]+/).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+') + '(?![\\w-])', process.platform === 'win32' ? 'gi' : 'g'), () => mark), s), String(text));
+// A path from a note or from the graph: relative to ROOT, or only the file name when it points outside.
+const relSafe = (f) => {
+  const s = String(f), abs = path.resolve(ROOT, s);
+  const foreign = !path.isAbsolute(s) && /^[A-Za-z]:|^[\\/]{2}/.test(s);
+  return foreign || !inside(ROOT, abs) ? path.posix.basename(s.replace(/\\/g, '/')) : path.relative(ROOT, abs).replace(/\\/g, '/');
+};
+const chaveOf = (arq) => path.relative(path.join(DOCS, 'Planejamento'), path.dirname(arq)).replace(/\\/g, '/');
+const countByState = (nodes) => {
+  const c = Object.fromEntries([...US_STATES, 'invalida'].map(s => [s, 0]));
+  for (const n of nodes) c[US_STATES.includes(n.estado) ? n.estado : 'invalida']++;
+  return { ...c, total: nodes.length };
+};
+const pctOf = (c) => c.total - c.cancelada > 0 ? Math.round(100 * c.concluida / (c.total - c.cancelada)) : 0;
+// Pure projection of computeStatus into the /api/estado contract (without `versao`, which belongs to the server).
+const panelState = (st, { completo, git, base }) => {
+  const tree = new Map(st.arvore.map(n => [path.resolve(n.arq), n]));
+  const upsOf = new Map();   // once per note; a cycle in `pai:` stops at the repeated one
+  const ancestors = (arq) => {
+    const key = path.resolve(arq);
+    if (!upsOf.has(key)) { const seen = new Set([tree.get(key)]); for (let n = tree.get(key); n && n.pai;) { n = tree.get(path.resolve(n.pai)); if (!n || seen.has(n)) break; seen.add(n); } upsOf.set(key, [...seen].slice(1)); }
+    return upsOf.get(key);
+  };
+  const usNodes = st.nodes.filter(n => n.tipo === 'us');
+  const byArq = new Map(usNodes.map(n => [path.resolve(n.arq), n]));
+  const ordered = [...US_STATES.flatMap(s => st.roadmap[s].map(r => byArq.get(path.resolve(r.arq)))), ...usNodes.filter(n => !US_STATES.includes(n.estado))];
+  const ilhaOf = new Map(st.ilhas.ilhas.flatMap(i => i.us.map(u => [path.resolve(u.arq), i.nome])));
+  const nextOf = new Map(st.ativas.map(a => [path.resolve(a.arq), a.proximo]));
+  const count = new Map(), stalled = new Set();
+  for (const a of st.alertas) for (const p of a.nos.map(x => path.resolve(x))) { count.set(p, (count.get(p) || 0) + 1); if (a.tipo === 'parada') stalled.add(p); }
+  const us = ordered.map(n => {
+    const arq = path.resolve(n.arq), up = ancestors(arq), rumo = tree.get(arq)?.rumo;
+    const of = (tipo) => { const p = up.find(x => x.tipo === tipo); return p ? chaveOf(p.arq) : null; };
+    const stage = n.etapas.find(e => e.estado !== 'feito' && e.estado !== 'reprovado');
+    return { chave: chaveOf(n.arq), id: n.id, titulo: n.titulo, estado: n.estado, espera: n.espera, epico: of('epic'), feature: of('feature'), ilha: ilhaOf.get(arq) || null,
+      etapas: n.etapas.map(e => ({ etapa: e.nome, papel: e.papel, modelo: e.modelo, estado: e.estado })),
+      etapaAtual: stage ? { etapa: stage.nome, papel: stage.papel } : null, rumo: rumo || null, proximo: nextOf.get(arq) || null,
+      parada: stalled.has(arq), comEvidencia: n.comEvidencia, perguntas: n.perguntas.length, alertas: count.get(arq) || 0, caminho: relSafe(n.arq) };
+  });
+  const below = (e) => usNodes.filter(n => ancestors(n.arq).includes(e));
+  const group = (e) => { const contagem = countByState(below(e)); return { chave: chaveOf(e.arq), titulo: e.titulo, estado: e.estado, caminho: relSafe(e.arq), contagem, pct: pctOf(contagem) }; };
+  const epicos = st.arvore.filter(n => n.tipo === 'epic').map(e => ({ ...group(e), features: st.arvore.filter(f => f.tipo === 'feature' && ancestors(f.arq).includes(e)).map(group) }));
+  const keys = new Map(usNodes.map(n => [path.resolve(n.arq), chaveOf(n.arq)]));
+  const alertas = st.alertas.map(a => ({ tipo: a.tipo, nivel: a.nivel, us: a.nos.map(x => keys.get(path.resolve(x))).filter(Boolean), texto: scrub(a.texto), dica: null }));
+  if (base && base.why.length) alertas.push({ tipo: 'base-desatualizada', nivel: 'aviso', us: [], texto: scrub('Base desatualizada (' + base.why.join('; ') + '): o /retomar sincroniza'), dica: null });
+  const g = st.grafo;
+  const grafo = !completo ? null : g && st.impacto
+    ? { situacao: 'ok', nos: g.nos, docs: g.docs, extraidoEm: g.mtime, idade: g.idade, velho: st.grafoAlerta ? st.grafoAlerta.velho : null }
+    : { situacao: g ? 'ilegivel' : 'sem-grafo', nos: null, docs: null, extraidoEm: null, idade: null, velho: null };
+  return { completo, projeto: path.basename(ROOT), marvin: SELF_VERSION, git, release: st.release, contagem: countByState(usNodes), us, epicos,
+    ilhas: st.ilhas.ilhas.map(i => ({ nome: i.nome, arquivo: relSafe(i.arquivo), ativa: i.ativa, us: i.us.map(u => keys.get(path.resolve(u.arq))).filter(Boolean) })),
+    nucleo: st.ilhas.nucleo.map(relSafe), alertas, grafo,
+    contexto: { total: st.contexto.total, teto: FIXED_TK_CEILING, linhas: st.contexto.linhas.map(l => ({ nome: l.nome, tk: l.tk })) } };
+};
+
+// ── Markdown to HTML, for the US page. Every piece of text is escaped before it enters the output, so the only tags are
+//    the ones written here. Links are an allow list on the raw target: http(s), or a .md of the served index.
+const escHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// The emphasis patterns are quadratic: a block above the ceiling is only escaped, so one odd note cannot hold the server.
+const mdEmphasis = (s) => s.length > 20000 ? escHtml(s) : escHtml(s)
+  .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>')
+  .replace(/(?<![\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])/g, '<em>$1</em>')
+  .replace(/(?<!\w)_(?=[^\s_])([\s\S]*?[^\s_])_(?!\w)/g, '<em>$1</em>')
+  .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>');
+// `links` = { md: Set|Map of ROOT-relative paths the server serves, us: Map path → chave }. null = not a link.
+const mdLink = (target, origin, links) => {
+  if (/[\x00-\x20\x7f"<>\\]/.test(target)) return null;
+  if (/^https?:\/\//i.test(target)) return 'href="' + escHtml(target) + '" target="_blank" rel="noopener noreferrer"';
+  let t = target.split('#')[0]; try { t = decodeURIComponent(t); } catch { return null; }
+  if (!/\.md$/i.test(t) || /^\/|:/.test(t)) return null;
+  const rel = path.posix.join(path.posix.dirname(origin), t);
+  if (links.us.has(rel)) return 'href="#/us/' + escHtml(encodeURIComponent(links.us.get(rel))) + '"';
+  return links.md.has(rel) ? 'href="/api/arquivo?caminho=' + escHtml(encodeURIComponent(rel)) + '" target="_blank" rel="noopener noreferrer"' : null;
+};
+const mdInline = (raw, origin, links) => {
+  const kept = [], hold = (html) => '\0' + (kept.push(html) - 1) + '\0';   // NUL never comes from the input (stripped)
+  let s = raw.replace(/(`+)((?:(?!\1)[\s\S])+?)\1/g, (_, t, code) => hold('<code>' + escHtml(code) + '</code>'));
+  s = s.replace(/!?\[((?:[^[\]]|\[[^[\]]*\])*)\]\(((?:[^()]|\([^()]*\))*)\)/g, (_, label, target) => {
+    const attrs = mdLink(target, origin, links);
+    return attrs ? hold('<a ' + attrs + '>' + mdEmphasis(label) + '</a>') : label;
+  });
+  s = mdEmphasis(s);
+  while (/\0\d+\0/.test(s)) s = s.replace(/\0(\d+)\0/g, (_, n) => kept[+n]);
+  return s;
+};
+const mdToHtml = (text, origin, links) => {
+  const lines = String(text).replace(/\0/g, '').replace(/<!--[\s\S]*?(?:-->|(?![\s\S]))/g, '').split(/\r?\n/);
+  const inline = (s) => mdInline(s, origin, links);
+  const FENCE = /^[ \t]*(`{3,}|~{3,})/, ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/, BLOCK = /^[ \t]*(`{3,}|~{3,}|#{1,6}[ \t]|\||([-*+]|\d{1,9}[.)])[ \t])/;
+  let out = '', i = 0;
+  while (i < lines.length) {
+    const line = lines[i], fence = line.match(FENCE), head = line.match(/^(#{1,6})[ \t]+(.*)$/);
+    if (!line.trim()) { i++; continue; }
+    if (fence) {
+      const code = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) code.push(lines[i]);
+      i++; out += '<pre><code>' + escHtml(code.join('\n')) + '</code></pre>';
+    } else if (head) {
+      const tag = head[1].length > 3 ? 'h4' : 'h3';
+      out += `<${tag}>${inline(head[2])}</${tag}>`; i++;
+    } else if (/^[ \t]*\|/.test(line)) {
+      const rows = [];
+      while (i < lines.length && /^[ \t]*\|/.test(lines[i])) rows.push(lines[i++].trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|')));
+      const headed = rows.length > 1 && rows[1].every(c => /^:?-+:?$/.test(c));
+      const tr = (cells, tag) => '<tr>' + cells.map(c => `<${tag}>${inline(c)}</${tag}>`).join('') + '</tr>';
+      out += '<table>' + (headed ? '<thead>' + tr(rows[0], 'th') + '</thead>' : '') + '<tbody>' + rows.slice(headed ? 2 : 0).map(r => tr(r, 'td')).join('') + '</tbody></table>';
+    } else if (ITEM.test(line)) {
+      const items = [];
+      for (; i < lines.length; i++) {
+        const m = lines[i].match(ITEM);
+        if (m) items.push({ deep: m[1].length >= 2, tag: /\d/.test(m[2]) ? 'ol' : 'ul', text: m[3] });
+        else if (/^[ \t]+\S/.test(lines[i]) && !FENCE.test(lines[i])) items[items.length - 1].text += '\n' + lines[i].trim();
+        else if (lines[i].trim() || !ITEM.test(lines[i + 1] || '')) break;
+      }
+      const li = (text) => { const box = text.match(/^\[([ xX])\][ \t]+([\s\S]*)$/); return box ? '<input type="checkbox" disabled' + (box[1] === ' ' ? '' : ' checked') + '> ' + inline(box[2]) : inline(text); };
+      let top = null, sub = null;
+      for (const it of items) {
+        if (it.deep && top) { if (!sub) out += `<${sub = it.tag}>`; out += '<li>' + li(it.text) + '</li>'; continue; }
+        if (sub) { out += `</${sub}>`; sub = null; }
+        if (top) out += '</li>';
+        if (top !== it.tag) { if (top) out += `</${top}>`; out += `<${top = it.tag}>`; }
+        out += '<li>' + li(it.text);
+      }
+      out += (sub ? `</${sub}>` : '') + `</li></${top}>`;
+    } else {
+      const para = [line];
+      for (i++; i < lines.length && lines[i].trim() && !BLOCK.test(lines[i]); i++) para.push(lines[i]);
+      out += '<p>' + inline(para.join('\n')) + '</p>';
+    }
+  }
+  return out;
+};
+// The parts of a US file: the bold labels before the first `##` (keys `*Label`) and the `##` sections. A `##` inside a
+// code fence is not a section.
+const usSections = (txt) => {
+  const out = new Map();
+  let key = '', fence = null;
+  for (const line of txt.replace(/^---\r?\n[\s\S]*?\r?\n---/, '').replace(/<!--[\s\S]*?(?:-->|(?![\s\S]))/g, '').split(/\r?\n/)) {
+    const mark = line.match(/^[ \t]*(`{3,}|~{3,})/);
+    let m;
+    if (mark) fence = !fence ? mark[1] : line.trim().startsWith(fence) ? null : fence;
+    else if (!fence && (m = line.match(/^##[ \t]+(.+?)[ \t]*$/))) { out.set(key = m[1], []); continue; }
+    else if (!fence && (!key || key[0] === '*') && (m = line.match(/^\*\*([^*\n]+):\*\*[ \t]*(.*)$/))) { out.set(key = '*' + m[1], [m[2]]); continue; }
+    if (key) out.get(key).push(line);
+  }
+  return out;
+};
+// The graph around the *Código tocado*: what usImpact says, as the *Impacto* section of --us does.
+const panelImpact = (st, card, grafo, cards) => {
+  const none = (situacao) => ({ situacao, idade: grafo ? grafo.idade : null, velho: grafo ? grafo.velho : null, tocados: [], dependentes: [], outrasUs: [] });
+  if (!grafo) return none('calculando');
+  if (grafo.situacao !== 'ok') return none(grafo.situacao);
+  const { graph, all } = st.impacto;
+  const id = [...all.keys()].find(k => all.get(k).no.source_file === card.caminho);
+  const imp = id && usImpact(graph, all, id);
+  if (!imp || !imp.tocados.length) return none('sem-mapa');
+  const node = (nid) => { const n = graph.nos.get(nid) || {}; return { rotulo: scrub(n.label || nid), arquivo: n.source_file ? scrub(relSafe(n.source_file)) : null, linha: n.source_location || null }; };
+  const outrasUs = imp.outras.map(o => { const c = cards.get(o.us.source_file); return c && { chave: c.chave, id: c.id, titulo: c.titulo, estado: c.estado, comum: o.comum.length }; }).filter(Boolean).sort((a, b) => b.comum - a.comum);
+  return { ...none('ok'), tocados: imp.tocados.map(node), dependentes: imp.dependentes.map(([nid, nivel]) => ({ ...node(nid), nivel })), outrasUs };
+};
+// Pure projection for /api/us. `data` is the panelState output; `texto` is the US file, already read by the server.
+const panelUs = (st, chave, { data, texto, links }) => {
+  const card = data.us.find(u => u.chave === chave);
+  const node = st.nodes.find(n => n.tipo === 'us' && chaveOf(n.arq) === chave);
+  const sec = usSections(texto);
+  const body = (k) => (sec.get(k) || []).join('\n');
+  const html = (k) => body(k).replace(/_\([^)]*\)_/g, '').trim() ? mdToHtml(body(k), card.caminho, links) : null;
+  const byId = new Map();
+  for (const n of st.nodes) if (n.tipo === 'us' && n.id && !byId.has(n.id)) byId.set(n.id, n);
+  return { us: card, porqueHtml: html('*Por quê'), prontoHtml: html('*Pronto quando'), timeHtml: html('Time'), rumoHtml: html('Rumo'),
+    evidenciaHtml: node.comEvidencia ? mdToHtml(body('Evidência'), card.caminho, links) : null, perguntas: node.perguntas,
+    dependeDe: node.depende.map(id => { const d = byId.get(id); return { id, chave: d ? chaveOf(d.arq) : null, estado: d ? d.estado : null }; }),
+    // Outside the project: no stat at all (insideProject is lexical first), so `existe` never answers about a file not ours.
+    codigo: node.tocados.map(f => ({ caminho: relSafe(f), existe: insideProject(path.resolve(ROOT, f)) && fs.existsSync(path.resolve(ROOT, f)) })),
+    vizinhanca: panelImpact(st, card, data.grafo, new Map(data.us.map(u => [u.caminho, u]))) };
+};
+
+// ── Files the panel watches and serves. Same exclusions as docsGraph (dot names cover `.status/`, so the hook's
+//    --status --html does not trigger a recompute).
+const panelFiles = () => {
+  const out = [];
+  (function walk(d, depth = 0) {
+    if (depth > 8) return;
+    let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || e.name === '99_Backup' || e.name === 'historico') continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (e.name.endsWith('.md')) out.push(p);
+    }
+  })(DOCS);
+  return out;
+};
+// /api/arquivo serves only what is EXACTLY a key here: the .md of Planejamento/, Contexto/ and Releases/.
+const panelIndex = () => new Map(panelFiles().filter(p => /^(Planejamento|Contexto|Releases)[\\/]/.test(path.relative(DOCS, p)))
+  .map(p => [path.relative(ROOT, p).replace(/\\/g, '/'), p]));
+// A symlink .md must still land inside the same folder of the base, inside the project.
+const panelAllowed = (abs) => {
+  const real = realOf(abs), folder = realOf(path.join(DOCS, path.relative(DOCS, abs).split(path.sep)[0]));
+  return !!real && !!folder && /\.md$/i.test(real) && inside(folder, real) && insideProject(abs);
+};
+// Change detection by polling (no fs.watch: not recursive on Linux node 18). `git` is apart so `git log` only runs when it moved.
+const panelSignature = (gitDirs) => {
+  const stamp = (p) => { try { return p + ' ' + textSig(fs.statSync(p)); } catch { return p; } };
+  let agents = []; try { agents = fs.readdirSync(path.join(ROOT, '.claude', 'agents')).map(f => path.join(ROOT, '.claude', 'agents', f)); } catch {}
+  let git = '';
+  if (gitDirs) {
+    const [own, common] = gitDirs;
+    let head = ''; try { head = fs.readFileSync(path.join(own, 'HEAD'), 'utf8').trim(); } catch {}
+    const ref = (head.match(/^ref:[ \t]*(refs\/\S+)/) || [])[1];
+    git = [head, ...[path.join(own, 'HEAD'), path.join(own, 'logs', 'HEAD'), ref && path.join(common, ref), path.join(common, 'packed-refs'),
+      path.join(common, 'reftable', 'tables.list'), path.join(common, 'hooks', 'post-commit')].filter(Boolean).map(stamp)].join('\n');
+  }
+  const files = [...panelFiles(), path.join(ROOT, 'AGENTS.md'), path.join(ROOT, 'CLAUDE.md'), ...agents, path.join(ROOT, 'graphify-out', 'graph.json')];
+  // The local day is part of it, so the ages turn at midnight.
+  return { git, files, all: [days(new Date(2000, 0, 1)), git, ...files.map(stamp)].join('\n') };
+};
+
+const PANEL_HEADERS = {
+  'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin',
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+const PANEL_CLIENTS = 32;
+const startPanel = async (port) => {
+  const http = (await import('node:http')).default;
+  const rootId = sha1(process.platform === 'win32' ? ROOT.toLowerCase() : ROOT).slice(0, 12);
+  const dirs = (gitRead(ROOT, 'rev-parse', '--absolute-git-dir', '--git-common-dir') || '').split(/\r?\n/).filter(Boolean);
+  const gitDirs = dirs.length === 2 ? [dirs[0], path.resolve(ROOT, dirs[1])] : null;
+  const readGit = () => {
+    const out = gitRead(ROOT, 'log', '-1', '--format=%h%n%cI');
+    if (!out) return null;
+    const [commit, data] = out.trim().split(/\r?\n/);
+    return { ramo: (gitRead(ROOT, 'branch', '--show-current') || '').trim() || null, commit, data };
+  };
+  let version = 0, gate = '', body = '', etag = '', last = null, seen = '', gitSeen = null, git = null, reread = 0;
+  const clients = new Set();
+  let timers = null, settling = false, partial = true, lastError = '', failedAt = null;
+  const event = (name) => `event: ${name}\ndata: {"versao":${version}}\n\n`;
+  const recompute = (sig, completo = true) => {
+    seen = sig.all;
+    if (completo) partial = false;
+    try {
+      const before = textReads;
+      repoDirsCache = undefined;
+      if (sig.git !== gitSeen) { git = gitDirs ? readGit() : null; gitSeen = sig.git; }
+      const st = computeStatus({ gastos: false, grafo: completo, base: completo, dentro: insideProject });
+      const data = panelState(st, { completo, git, base: completo ? staleBase() : null });
+      // The gate covers the notes' text too: a new *Por quê* changes an open US page without changing the state.
+      const next = sha1(JSON.stringify(data) + st.nodes.map(n => { try { return readText(n.arq); } catch { return ''; } }).join('\0'));
+      reread = textReads - before;
+      last = { st, data }; lastError = ''; failedAt = null;
+      if (completo) { const live = new Set(sig.files); for (const p of textCache.keys()) if (!live.has(p)) textCache.delete(p); }   // renamed or deleted notes
+      if (next !== gate) {
+        gate = next; version++;
+        body = JSON.stringify({ versao: version, ...data }); etag = '"' + sha1(body) + '"';
+        for (const c of clients) c.write(event('mudou'));
+      }
+    } catch (e) {
+      failedAt = performance.now();   // tried again later even if no file changes (see `due`); the same message is printed once
+      const why = scrub(e.message);
+      if (why !== lastError) console.error('painel: o cálculo falhou, ' + (last ? 'mantendo o último estado' : 'ainda sem estado para mostrar') + ' — ' + why);
+      lastError = why;
+    }
+  };
+  // Something changed, or the last try failed: 10 s apart, so a lasting failure does not keep the server busy.
+  const due = (sig) => sig.all !== seen || failedAt !== null && performance.now() - failedAt > 10000;
+  const refresh = () => { const sig = panelSignature(gitDirs); if (!last || due(sig)) recompute(sig, !partial); };
+  // Debounce: wait until the signature repeats 250 ms later (4 tries at most) so a half-written save is not read.
+  const settle = (prev, tries) => setTimeout(() => {
+    const sig = panelSignature(gitDirs);
+    if (sig.all !== prev.all && tries < 3) return settle(sig, tries + 1);
+    settling = false;
+    if (due(sig)) recompute(sig);
+  }, 250);
+  const watch = () => {
+    if (timers) return;
+    timers = [
+      setInterval(() => { if (settling) return; const sig = panelSignature(gitDirs); if (due(sig)) { settling = true; settle(sig, 0); } }, 1500),
+      setInterval(() => { for (const c of clients) c.write(': vivo\n\n'); }, 15000),
+    ];
+  };
+  const unwatch = () => { if (timers) for (const t of timers) clearInterval(t); timers = null; };
+
+  const send = (res, status, type, data, extra = {}) => { res.writeHead(status, { ...PANEL_HEADERS, ...(type ? { 'Content-Type': type } : {}), ...extra }); res.end(data); };
+  const JSON_TYPE = 'application/json; charset=utf-8', NO_STORE = { 'Cache-Control': 'no-store' };
+  const handle = (req, res) => {
+    const q = req.url.indexOf('?'), route = q < 0 ? req.url : req.url.slice(0, q);
+    const api = route.startsWith('/api/'), cache = api ? NO_STORE : {};
+    const fail = (status, erro, mensagem, extra = {}) => send(res, status, JSON_TYPE, JSON.stringify({ erro, mensagem }), { ...cache, ...extra });
+    const json = (data, extra = {}) => send(res, 200, JSON_TYPE, data, { ...cache, ...extra });
+    const { port: here } = server.address();
+    const hosts = ['127.0.0.1:' + here, 'localhost:' + here];
+    if (!hosts.includes(req.headers.host)) return fail(403, 'host-invalido', 'este painel só responde em 127.0.0.1 e localhost');
+    if (req.method !== 'GET' && req.method !== 'HEAD') return fail(405, 'metodo', 'o painel é só leitura', { Allow: 'GET, HEAD' });
+    if (!req.url.startsWith('/') || req.url.startsWith('//')) return fail(400, 'url-invalida', 'endereço inválido');
+    // Another site's page can reach 127.0.0.1: it must not read, nor hold the event slots.
+    const { origin } = req.headers, fetchSite = req.headers['sec-fetch-site'];
+    if (api && (origin !== undefined && !hosts.some(h => origin === 'http://' + h) || fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none'))
+      return fail(403, 'origem-invalida', 'pedido de outra origem recusado');
+    const query = new URLSearchParams(q < 0 ? '' : req.url.slice(q + 1));
+    const one = (name) => query.getAll(name).length === 1 ? query.get(name) : null;
+    const notFound = () => fail(404, 'nao-encontrado', 'não encontrado');
+    const noState = () => fail(500, 'interno', 'não foi possível calcular o estado do projeto; o motivo está no terminal do painel');
+    if (route === '/') return send(res, 200, 'text/html; charset=utf-8', panelHtml());
+    if (route === '/painel.css') return send(res, 200, 'text/css; charset=utf-8', panelCss());
+    if (route === '/painel.js') return send(res, 200, 'text/javascript; charset=utf-8', '(' + panelClient.toString() + ')();');
+    if (route === '/favicon.ico') return send(res, 204, null);
+    if (route === '/api/saude') return json(JSON.stringify({ marvin: SELF_VERSION, projeto: path.basename(ROOT), raiz: rootId }));
+    if (route === '/api/estado') {
+      refresh();
+      if (!last) return noState();
+      // The first screen goes out before the graph and the base are computed; a moment later, so an open US page is served too.
+      if (partial) res.on('finish', () => setTimeout(() => { if (partial) recompute(panelSignature(gitDirs)); }, 100));
+      const extra = { ETag: etag, 'X-Marvin-Lidos': String(reread) };
+      if (req.headers['if-none-match'] === etag) return send(res, 304, null, undefined, { ...cache, ...extra });
+      return json(body, extra);
+    }
+    if (route === '/api/us') {
+      const chave = one('chave');
+      if (chave === null) return fail(400, 'url-invalida', 'informe uma chave');
+      refresh();
+      if (!last) return noState();
+      if (!new Map(last.data.us.map(u => [u.chave, u])).has(chave)) return notFound();
+      const node = last.st.nodes.find(n => n.tipo === 'us' && chaveOf(n.arq) === chave);
+      if (!panelAllowed(path.resolve(node.arq))) return notFound();
+      const links = { md: panelIndex(), us: new Map(last.data.us.map(u => [u.caminho, u.chave])) };
+      return json(JSON.stringify({ versao: version, ...panelUs(last.st, chave, { data: last.data, texto: readText(node.arq), links }) }));
+    }
+    if (route === '/api/arquivo') {
+      const wanted = one('caminho');
+      if (wanted === null) return fail(400, 'url-invalida', 'informe um caminho');
+      const abs = panelIndex().get(wanted);
+      if (!abs || !panelAllowed(abs)) return notFound();
+      return send(res, 200, 'text/plain; charset=utf-8', fs.readFileSync(abs), cache);
+    }
+    if (route === '/api/eventos') {
+      if (clients.size >= PANEL_CLIENTS) return fail(503, 'muitos-clientes', 'há abas demais abertas no painel');
+      res.writeHead(200, { ...PANEL_HEADERS, ...NO_STORE, 'Content-Type': 'text/event-stream; charset=utf-8' });
+      if (req.method === 'HEAD') return res.end();
+      res.write('retry: 2000\n\n' + event('ola'));
+      clients.add(res); watch();
+      res.on('error', () => {});
+      res.on('close', () => { clients.delete(res); if (!clients.size) unwatch(); });
+      return;
+    }
+    return notFound();
+  };
+
+  // Warm the text cache in parallel before listening: the first screen of a large base must not wait on 600 serial reads.
+  const files = panelFiles();
+  for (let i = 0; i < files.length; i += 64) await Promise.all(files.slice(i, i + 64).map(async (p) => {
+    try { const s = await fs.promises.stat(p); textCache.set(p, { sig: textSig(s), txt: await fs.promises.readFile(p, 'utf8') }); textReads++; } catch {}
+  }));
+  const server = http.createServer((req, res) => {
+    try { handle(req, res); }
+    catch (e) {
+      console.error('painel: erro ao responder — ' + scrub(e.message));
+      if (res.headersSent) res.destroy();
+      else send(res, 500, JSON_TYPE, JSON.stringify({ erro: 'interno', mensagem: 'erro interno' }), NO_STORE);
+    }
+  });
+  // Who holds the port? The answer is untrusted: bounded, timed, never redirected, control characters removed.
+  const whoIsThere = () => new Promise((done) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/api/saude', agent: false }, (res) => {
+      let data = ''; res.setEncoding('utf8');
+      res.on('data', (d) => { data += d; if (data.length > 4096) { req.destroy(); done(null); } });
+      res.on('end', () => { try { done(JSON.parse(data)); } catch { done(null); } });
+      res.on('error', () => done(null));
+    });
+    req.on('error', () => done(null));
+    setTimeout(() => { req.destroy(); done(null); }, 2000).unref();
+  });
+  server.once('error', async (e) => {
+    if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') { err('o painel não subiu: ' + e.message); process.exit(1); }
+    const who = await whoIsThere();
+    if (who && who.raiz === rootId) { ok(`o painel deste projeto já está rodando em http://127.0.0.1:${port}/`); process.exit(0); }
+    const name = who && typeof who.projeto === 'string' ? who.projeto.replace(/[\x00-\x1f\x7f-\x9f]/g, '').slice(0, 80) : '';
+    err(`a porta ${port} está ocupada ${name ? 'pelo painel do projeto ' + name : 'por outro programa'} — escolha outra: marvin --painel --porta=<n>`);
+    process.exit(1);
+  });
+  server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
+    recompute(panelSignature(gitDirs), false);   // first screen: no graph, no base; the rest comes after the first /api/estado
+    log(`marvin painel: http://127.0.0.1:${server.address().port}/`);
+  });
+  const stop = () => { unwatch(); for (const c of clients) c.end(); server.close(); server.closeAllConnections?.(); process.exit(0); };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
+};
+
+if (hasFlag('--painel')) {
+  const arg = process.argv.find(a => a === '--porta' || a.startsWith('--porta='));
+  const value = arg ? arg.slice(8) : null;
+  if (arg && !(/^\d{1,5}$/.test(value) && +value <= 65535)) { err('--porta=<n>: um número de 0 a 65535 (0 = uma porta livre)'); process.exit(2); }
+  if (OLD_LAYOUT) { warn('layout antigo — o --painel lê Planejamento/<Epic>/<Feature>/<US>/Sobre.md. Rode `marvin --migrar` antes.'); process.exit(1); }
+  if (!fs.existsSync(DOCS)) { warn('sem .marvin neste repositório — rode `marvin` antes de abrir o painel.'); process.exit(1); }
+  // A fixed address per project (below the usual ephemeral ranges); it never moves by itself.
+  const port = arg ? +value : 21000 + parseInt(sha1(path.basename(ROOT).toLowerCase()).slice(0, 8), 16) % 11000;
+  if (DRY) {
+    info(`--dry-run: o painel escutaria em http://127.0.0.1:${port}/ (só leitura)`);
+    info('observaria: os .md de ' + (path.relative(ROOT, DOCS) || '.') + ', AGENTS.md, CLAUDE.md, .claude/agents, graphify-out/graph.json e o git');
+    process.exit(0);
+  }
+  await startPanel(port);
+  await new Promise(() => {});   // the server owns the process: nothing below (the install) may run
 }
 
 // ── --prontas (US-122): read-only. Of the refinada USs: the ones with no open dependency, the ones waiting for
@@ -6376,3 +6904,1121 @@ log("  • .claude/skills/*/SKILL.md — only procedures already run twice (see 
 log(OLD_LAYOUT ? '  • ' + relMem + '/onde_paramos.md — the current state'
                   : '  • ' + relDocs + '/Contexto/Sobre.md — what the project IS; then one Sobre.md per US as work starts');
 log('  Companion prompt: https://github.com/Josuebmota/Marvin/blob/main/PROMPT.md\n');
+
+// ── --painel assets (US-144): the screen. Function declarations, so the --painel block far above sees them.
+//    No backtick nor ${ in HTML/CSS; panelClient is served as its own source and must not use anything from outside itself.
+function panelHtml() {
+  return String.raw`<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel · Marvin</title>
+<link rel="stylesheet" href="/painel.css">
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<div id="conexao" class="faixa warn fixa" hidden></div>
+<header class="topo">
+  <div class="linha1">
+    <p class="projeto" id="projeto">Marvin</p>
+    <nav class="abas" aria-label="Visões">
+      <a href="#/quadro" data-aba="quadro">Quadro</a>
+      <a href="#/epicos" data-aba="epicos">Por épico</a>
+      <a href="#/alertas" data-aba="alertas">Alertas <span class="contador" id="n-alertas">…</span></a>
+    </nav>
+    <p class="ramo" id="ramo"></p>
+    <p class="ligacao" id="ligacao">conectando…</p>
+    <button type="button" id="tema" class="botao">Tema: auto</button>
+  </div>
+  <p class="linha2" id="meta"></p>
+</header>
+<div id="aviso" class="faixa" hidden></div>
+<main id="conteudo" tabindex="-1" aria-busy="true">
+  <h1>Painel</h1>
+  <p>Carregando o projeto…</p>
+  <div class="esqueleto"></div>
+  <div class="esqueleto"></div>
+  <div class="esqueleto"></div>
+</main>
+<div id="anuncio" class="so-leitor" aria-live="polite"></div>
+<noscript><p class="faixa warn">O painel precisa de JavaScript.</p></noscript>
+<script src="/painel.js"></script>
+</body>
+</html>`;
+}
+function panelCss() {
+  return String.raw`:root{color-scheme:light;--bg:#f4f5f7;--surface:#fff;--surface2:#eaecf0;--text:#171a1f;--muted:#4a515c;--subtle:#5a616d;--border:#d3d7de;--control:#7a828f;--accent:#1f54c9;--on-accent:#fff;--ok:#146c36;--okbg:#e2f3e7;--warn:#855300;--warnbg:#fdf0d5;--err:#b4232a;--errbg:#fce8e8;--info:#1f54c9;--infobg:#e6edfb;
+--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;
+--f-xs:.75rem;--f-sm:.875rem;--f-md:1rem;--f-lg:1.0625rem;--f-xl:1.5rem;--margem:24px}
+@media (prefers-color-scheme:dark){:root:not([data-tema=claro]){color-scheme:dark;--bg:#14161a;--surface:#1d2026;--surface2:#272b33;--text:#eceef2;--muted:#bcc2cc;--subtle:#a2a9b5;--border:#363b45;--control:#737b89;--accent:#8db0ff;--on-accent:#0d1526;--ok:#6fd391;--okbg:#16301f;--warn:#f0bd5a;--warnbg:#352a10;--err:#ff9b95;--errbg:#3b1d1f;--info:#8db0ff;--infobg:#1b2744}}
+:root[data-tema=escuro]{color-scheme:dark;--bg:#14161a;--surface:#1d2026;--surface2:#272b33;--text:#eceef2;--muted:#bcc2cc;--subtle:#a2a9b5;--border:#363b45;--control:#737b89;--accent:#8db0ff;--on-accent:#0d1526;--ok:#6fd391;--okbg:#16301f;--warn:#f0bd5a;--warnbg:#352a10;--err:#ff9b95;--errbg:#3b1d1f;--info:#8db0ff;--infobg:#1b2744}
+*,*::before,*::after{box-sizing:border-box}
+html{overflow-wrap:anywhere;overflow-anchor:none}
+body{margin:0;background:var(--bg);color:var(--text);font:400 var(--f-md)/1.6 var(--sans)}
+[hidden]{display:none !important}
+a{color:var(--accent);text-underline-offset:2px}
+h1,h2,h3,h4,p{margin:0}
+h1{font-size:var(--f-xl);line-height:1.25;font-weight:650}
+h2{font-size:var(--f-lg);line-height:1.3;font-weight:600}
+h3{font-size:var(--f-sm);line-height:1.4;font-weight:600}
+ul,ol{margin:0;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1:focus,h2:focus,main:focus{outline:none}
+h1:focus-visible,h2:focus-visible{outline:2px solid var(--accent)}
+.so-leitor{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pular{position:absolute;left:8px;top:-60px;background:var(--surface);padding:8px 12px;border:1px solid var(--control);border-radius:4px;z-index:30}
+.pular:focus{top:8px}
+.botao{font:500 var(--f-sm)/1.4 var(--sans);color:var(--text);background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:5px 12px;cursor:pointer}
+.botao:hover{border-color:var(--accent)}
+.mono{font-family:var(--mono);font-size:.93em}
+.fraco{color:var(--subtle)}
+
+/* header */
+.topo{background:var(--surface);border-bottom:1px solid var(--border);padding:8px var(--margem) 6px}
+.linha1{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px}
+.projeto{font-size:var(--f-lg);font-weight:700;line-height:1.3}
+.abas{display:flex;gap:4px}
+.abas a{display:flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:4px 14px;border-radius:6px;color:var(--muted);text-decoration:none;font-size:var(--f-sm);font-weight:600}
+.abas a:hover{background:var(--surface2)}
+.abas a[aria-current=page]{background:var(--accent);color:var(--on-accent)}
+.contador{font-size:var(--f-xs);min-width:22px;padding:0 6px;border-radius:10px;background:var(--surface2);color:var(--text);text-align:center}
+.ramo{margin-left:auto;font:500 var(--f-xs)/1.4 var(--mono);color:var(--muted)}
+.ligacao{font-size:var(--f-xs);color:var(--muted)}
+.linha2{display:flex;flex-wrap:wrap;gap:0 16px;font-size:var(--f-xs);color:var(--subtle);margin-top:2px}
+.linha2 .alto{color:var(--warn);font-weight:600}
+
+.faixa{padding:8px var(--margem);font-size:var(--f-sm);background:var(--infobg);border-bottom:1px solid var(--info);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.faixa.warn{background:var(--warnbg);border-color:var(--warn)}
+.faixa.err{background:var(--errbg);border-color:var(--err)}
+.fixa{position:sticky;top:0;z-index:20}
+main{padding:16px var(--margem) 48px}
+.esqueleto{height:96px;margin-top:12px;border-radius:8px;background:var(--surface2)}
+.caixa{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;max-width:640px}
+.caixa.err{border-color:var(--err);background:var(--errbg)}
+.vazio{color:var(--subtle);font-size:var(--f-sm);padding:12px 4px;text-align:center}
+.invalidos{border:2px solid var(--err);background:var(--errbg);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:var(--f-sm)}
+.invalidos ul{list-style:none;display:flex;flex-wrap:wrap;gap:4px 20px}
+
+/* board */
+.quadro{display:grid;gap:12px;align-items:start;grid-template-columns:minmax(0,1.5fr) minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.9fr)}
+.quadro>*{min-width:0}
+.col{background:var(--surface2);border-radius:8px;padding:8px;border-top:3px solid var(--border)}
+.col-ativa{border-top-color:var(--accent)}
+.col-refinada{border-top-color:var(--control)}
+.col>h2,.col>summary{padding:4px 4px 8px}
+.col>summary{cursor:pointer}
+.col>summary h2{display:inline}
+.n{color:var(--subtle);font-weight:500}
+.sub{font-size:var(--f-xs);color:var(--subtle);padding:0 4px 8px;margin-top:-6px}
+.cards{list-style:none;display:flex;flex-direction:column;gap:8px}
+.fila{counter-reset:fila}
+.fila>li{counter-increment:fila}
+.fila .id::before{content:counter(fila);display:inline-block;min-width:22px;margin-right:8px;padding:0 4px;text-align:center;border-radius:11px;background:var(--text);color:var(--surface);font-weight:700}
+
+.card{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:var(--f-sm);line-height:1.45;transition:border-color .15s}
+.card:hover{border-color:var(--accent)}
+.card:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.card.parada{border-left:4px solid var(--warn)}
+.card .cab{display:flex;justify-content:space-between;gap:8px;font-size:var(--f-xs);color:var(--subtle)}
+.id{font-family:var(--mono);font-weight:600;color:var(--muted)}
+.card h3{margin:4px 0 2px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.card h3 a{color:var(--text);text-decoration:none}
+.card h3 a::after{content:"";position:absolute;inset:0;border-radius:8px}
+.card h3 a:focus-visible{outline:none}
+.col-ativa .card h3{font-size:var(--f-md)}
+.trilha{font-size:var(--f-xs);color:var(--subtle)}
+.segs{display:flex;gap:2px;align-items:center;height:12px;margin:8px 0 2px}
+.segs span{flex:1;min-width:2px;height:8px;border-radius:2px;border:1px solid var(--control)}
+.segs span.feito{background:var(--ok);border-color:var(--ok)}
+.segs span.atual{background:var(--accent);border-color:var(--accent);height:12px}
+.segs span.reprovado{border-color:var(--err);background:repeating-linear-gradient(45deg,var(--err),var(--err) 2px,transparent 2px,transparent 4px)}
+.etapa{font-size:var(--f-xs);color:var(--muted)}
+.prox{margin-top:8px;padding:8px 10px;border-radius:6px;background:var(--infobg)}
+.prox b{display:block;font-size:var(--f-xs);color:var(--accent)}
+.prox p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.prox.sem{background:var(--surface2);color:var(--muted);font-size:var(--f-xs)}
+.chips{list-style:none;display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.chip{display:inline-block;font-size:var(--f-xs);line-height:1.4;font-weight:500;padding:2px 8px;border-radius:4px;background:var(--surface2);color:var(--text)}
+.chip.warn{background:var(--warnbg);color:var(--warn)}
+.chip.erro{background:var(--errbg);color:var(--err)}
+.chip.aviso{background:var(--warnbg);color:var(--warn)}
+.chip.info{background:var(--infobg);color:var(--info)}
+.chip.ok{background:var(--okbg);color:var(--ok)}
+.mais{width:100%;margin-top:8px}
+
+.encerradas{background:transparent;padding:0;border:0}
+.encerradas>h2{padding:7px 4px 8px}
+.pilha{margin-bottom:12px}
+.pilha>summary{cursor:pointer;background:var(--surface);border:1px solid var(--control);border-radius:8px;padding:10px 12px;font-weight:600;font-size:var(--f-sm);box-shadow:3px 3px 0 var(--surface2),4px 4px 0 var(--control),7px 7px 0 var(--surface2),8px 8px 0 var(--control);margin:0 8px 10px 0}
+.pilha[open]>summary{box-shadow:none;margin:0 0 6px}
+.linhas{list-style:none}
+.linhas li{border-bottom:1px solid var(--border);background:var(--surface)}
+.linhas a{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:6px 8px;text-decoration:none;color:var(--text);font-size:var(--f-sm);line-height:1.45}
+.linhas a:hover{background:var(--infobg)}
+.linhas .nome{flex:1 1 12ch;min-width:0}
+.linhas .meta{font-size:var(--f-xs);color:var(--subtle)}
+
+/* epics */
+.epicos{display:grid;grid-template-columns:300px minmax(0,1fr);gap:24px;align-items:start}
+.lista-epicos ul{list-style:none;display:flex;flex-direction:column;gap:6px}
+.lista-epicos a{display:block;background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--border);border-radius:8px;padding:8px 12px;text-decoration:none;color:var(--text);font-size:var(--f-sm);line-height:1.45}
+.lista-epicos a:hover{border-color:var(--accent)}
+.lista-epicos a[aria-current=true]{border-left-color:var(--accent);background:var(--infobg)}
+.lista-epicos strong{display:block}
+.lista-epicos .meta{display:flex;justify-content:space-between;gap:8px;font-size:var(--f-xs);color:var(--muted)}
+.barra{display:block;height:6px;border-radius:3px;background:var(--surface2);border:1px solid var(--control);overflow:hidden;margin:4px 0}
+.barra i{display:block;height:100%;background:var(--ok)}
+.barra.grande{height:12px;border-radius:6px;margin:10px 0 6px}
+.dist{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 16px}
+.feature{background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
+.feature>summary{cursor:pointer;padding:10px 12px}
+.feature>summary h2{display:inline;font-size:var(--f-md)}
+.feature>summary .meta{font-size:var(--f-xs);color:var(--subtle);margin-left:8px}
+.feature .corpo{padding:0 12px 10px}
+.sub-enc>summary{cursor:pointer;font-size:var(--f-sm);color:var(--muted);padding:6px 8px}
+.voltar{display:inline-block;font-size:var(--f-sm);padding:6px 0;margin-bottom:4px}
+
+/* alerts */
+.alertas{max-width:900px}
+.alertas h2{margin:16px 0 8px}
+.alertas summary{cursor:pointer}
+.alertas summary h2{display:inline-block}
+.alertas ul.grupo{list-style:none;display:flex;flex-direction:column;gap:8px}
+.alerta{border:1px solid var(--border);border-left:4px solid var(--info);background:var(--infobg);border-radius:8px;padding:10px 14px;font-size:var(--f-sm)}
+.alerta.erro{border-left-color:var(--err);background:var(--errbg)}
+.alerta.aviso{border-left-color:var(--warn);background:var(--warnbg)}
+.alerta h3{font-size:var(--f-md)}
+.alerta .dica{font-family:var(--mono);font-size:var(--f-xs);margin-top:4px;color:var(--muted)}
+.alerta .quem{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-family:var(--mono);font-weight:600}
+.nota{padding:10px 14px;border:1px dashed var(--control);border-radius:8px;font-size:var(--f-sm);margin-top:12px}
+
+/* US page */
+.us-cab{margin-bottom:16px}
+.us-cab h1{margin:4px 0}
+.us-cab .meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--f-sm);color:var(--muted);align-items:center}
+.us-cab .segs{max-width:640px;height:18px;margin:12px 0 4px}
+.us-cab .segs span{height:12px}
+.us-cab .segs span.atual{height:18px}
+.estado{font-size:var(--f-sm)}
+.us{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.us>div,.us>aside{min-width:0;display:flex;flex-direction:column;gap:12px}
+.secao{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;min-width:0}
+.secao>h2{margin-bottom:8px}
+.secao h3{margin:12px 0 4px}
+.secao aside{font-size:var(--f-sm)}
+aside .secao{font-size:var(--f-sm)}
+.lista{list-style:none}
+.lista li{padding:5px 0;border-bottom:1px solid var(--border)}
+.lista li:last-child{border-bottom:0}
+.md{max-width:72ch;overflow-wrap:anywhere}
+.md>*{margin:0 0 10px}
+.md>*:last-child{margin-bottom:0}
+.md ul,.md ol{padding-left:22px}
+.md li{margin-bottom:4px}
+.md code{font-family:var(--mono);font-size:.875em;background:var(--surface2);border-radius:4px;padding:1px 4px}
+.md pre{margin:0;padding:10px 12px;background:var(--surface2);border-radius:6px;font-size:var(--f-sm);line-height:1.5}
+.md pre code{padding:0;background:none;overflow-wrap:normal}
+.md table{border-collapse:collapse;font-size:var(--f-sm);line-height:1.45;min-width:100%}
+.md th,.md td{border:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top;overflow-wrap:normal;min-width:7ch}
+.md th{background:var(--surface2)}
+.md td code{white-space:nowrap}
+.rolagem{overflow-x:auto;max-width:100%}
+
+.mudou{outline:2px solid var(--accent);outline-offset:1px}
+
+@media (max-width:1279px){.quadro{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:999px){.us{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:899px){
+  .epicos{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:719px){
+  .alerta .quem a{display:inline-flex;align-items:center;min-height:44px}
+  :root{--margem:12px}
+  .quadro{grid-template-columns:minmax(0,1fr)}
+  .projeto{flex:1 1 auto;min-width:0}
+  #tema{order:1;min-height:44px}
+  .abas{order:2;width:100%}
+  .abas a{flex:1;min-height:44px;padding:4px}
+  .ramo{order:3;margin-left:0}
+  .ligacao{order:4}
+  .col>summary,.pilha>summary,.feature>summary,.sub-enc>summary,.alertas summary{min-height:44px;padding-top:11px;padding-bottom:11px}
+  .linhas a,.botao,.lista-epicos a,.voltar{min-height:44px}
+  .voltar{padding-top:10px}
+  .encerradas>h2{padding-top:0}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none !important;animation:none !important;scroll-behavior:auto !important}}`;
+}
+function panelClient() {
+  'use strict';
+
+  const STATES = ['anotada', 'refinada', 'ativa', 'pausada', 'concluida', 'cancelada'];
+  const NAMES = { anotada: 'anotada', refinada: 'refinada', ativa: 'ativa', pausada: 'pausada', concluida: 'concluída', cancelada: 'cancelada' };
+  const PLURAL = { anotada: 'anotadas', refinada: 'na fila', ativa: 'ativas', pausada: 'pausadas', concluida: 'concluídas', cancelada: 'canceladas', invalida: 'inválidas' };
+  const ALERT_TITLES = {
+    'parada': 'US parada sem Rumo', 'evidencia-em-ativa': 'Ativa com Evidência preenchida', 'colisao': 'US tocando o mesmo código',
+    'contexto': 'Contexto fixo acima do teto', 'base-desatualizada': 'Base desatualizada', 'dependencia': 'Uma US pode quebrar a outra',
+    'grafo-velho': 'Grafo desatualizado', 'grafo-sem-hook': 'Grafo sem hook de commit', 'ponteiro-quebrado': 'Ponteiro quebrado na nota',
+    'nota-cheia': 'Nota com US demais', 'pausada-fora-da-secao': 'Pausada fora da seção', 'nota-com-relato': 'Nota com relato',
+    'ativa-fora-da-nota': 'Ativa fora da nota', 'concluida-na-nota': 'Concluída ainda na nota', 'concluida-sem-evidencia': 'Concluída sem Evidência',
+    'cancelada-na-nota': 'Cancelada ainda na nota', 'proximo-de-exemplo': 'Próximo passo não escrito', 'estado-invalido': 'Estado inválido',
+    'pausada-sem-espera': 'Pausada sem motivo de espera', 'fora-do-projeto': 'Notas fora da pasta do projeto'
+  };
+  const LEVELS = [['erro', '✕', 'Erros'], ['aviso', '▲', 'Avisos'], ['info', '●', 'Informações']];
+  const PAGE = 30;
+  const NO_EPIC = '-';
+
+  const $ = id => document.getElementById(id);
+  const main = $('conteudo');
+  const narrow = window.matchMedia('(max-width: 719px)');
+  const oneColumn = window.matchMedia('(max-width: 899px)');
+
+  let data = null, etag = null, dataAt = null, reqSeq = 0, applied = 0;
+  let usData = null, usKey = null, usSeq = 0, usMissing = false, usError = null;
+  let source = null, retryTimer = null, offline = false, loadError = null;
+  let route = parseRoute(), hash = location.hash;
+  let pointer = null;
+
+  // Screen state (open items, page sizes, scroll) survives F5; it belongs to the browser only.
+  const ui = { open: {}, more: {}, scroll: {} };
+  try { Object.assign(ui, JSON.parse(sessionStorage.getItem('painel') || '{}')); } catch (e) { /* private mode */ }
+  function persist() { try { sessionStorage.setItem('painel', JSON.stringify(ui)); } catch (e) { /* private mode */ } }
+
+  // ---------- DOM helpers ----------
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'text') el.textContent = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+    return el;
+  }
+  function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+  // Keyed reconciler: a node is rebuilt only when its signature changes; containers update in place.
+  function sync(parent, items, live) {
+    const old = new Map();
+    for (const c of Array.from(parent.children)) old.set(c.dataset.k === undefined ? c : c.dataset.k, c);
+    let ref = parent.firstElementChild;
+    for (const it of items) {
+      if (!it) continue;
+      let node = old.get(it.k);
+      old.delete(it.k);
+      const sig = it.sig === undefined ? '' : JSON.stringify(it.sig);
+      if (!node || node.__sig !== sig) {
+        const fresh = it.make();
+        fresh.dataset.k = it.k;
+        fresh.__sig = sig;
+        if (live && it.flash) flash(fresh);
+        if (node) { if (node === ref) ref = fresh; node.replaceWith(fresh); }
+        node = fresh;
+      }
+      if (node === ref) ref = ref.nextElementSibling;
+      else parent.insertBefore(node, ref);
+      if (it.update) it.update(node);
+    }
+    for (const n of old.values()) n.remove();
+  }
+  function flash(el) { el.classList.add('mudou'); setTimeout(() => el.classList.remove('mudou'), 2000); }
+
+  function details(key, defaultOpen, attrs, ...kids) {
+    const el = h('details', attrs, ...kids);
+    el.open = key in ui.open ? ui.open[key] : defaultOpen;
+    let was = el.open;
+    el.addEventListener('toggle', () => {
+      if (el.open === was) return;
+      was = el.open;
+      ui.open[key] = el.open;
+      persist();
+      render(false);
+    });
+    return el;
+  }
+
+  // ---------- text rules ----------
+  function usName(title) {
+    let s = clean(title).replace(/^US-\d+[a-z]?(\s*[—–:-]\s*|\s+)/, '');
+    if (s.indexOf(' ') < 0) s = s.replace(/-/g, ' ');
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  const usLabel = u => u.id || usName(u.titulo);
+  const stateName = s => NAMES[s] || ('estado inválido: ' + (s || 'vazio'));
+  const age = rumo => !rumo || rumo.idade === null || rumo.idade === undefined ? 'sem Rumo' : rumo.idade === 0 ? 'hoje' : 'há\u00a0' + rumo.idade + '\u00a0d';
+  const clean = s => String(s || '').replace(/\*\*|`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  const usHref = key => '#/us/' + encodeURIComponent(key);
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+
+  function epicTitle(key) { const e = data.epicos.find(x => x.chave === key); return e ? e.titulo : key; }
+  function trail(u) {
+    const parts = [];
+    if (!u.epico) parts.push('Sem épico');
+    else {
+      const e = data.epicos.find(x => x.chave === u.epico);
+      const f = e && e.features.find(x => x.chave === u.feature);
+      parts.push((e ? e.titulo : u.epico) + (f ? ' › ' + f.titulo : ''));
+    }
+    if (u.ilha) parts.push('ilha ' + u.ilha);
+    return parts.join(' · ');
+  }
+  function steps(u) {
+    const list = u.etapas || [];
+    const cur = u.etapaAtual;
+    let at = -1;
+    if (cur) at = list.findIndex(e => e.etapa === cur.etapa && e.papel === cur.papel && e.estado !== 'feito' && e.estado !== 'reprovado');
+    const classes = list.map((e, i) => i === at ? 'atual' : e.estado === 'feito' ? 'feito' : e.estado === 'reprovado' ? 'reprovado' : 'pendente');
+    const done = list.filter(e => e.estado === 'feito').length;
+    let text, label;
+    if (!list.length) { text = 'sem Time'; label = 'sem Time'; }
+    else if (at < 0) { text = done + '/' + list.length + ' · etapas encerradas'; label = done + ' de ' + list.length + ' etapas feitas; etapas encerradas'; }
+    else {
+      text = (at + 1) + '/' + list.length + ' · ' + cur.papel + ' · ' + cur.etapa;
+      label = done + ' de ' + list.length + ' etapas feitas; atual: ' + cur.etapa + ', ' + cur.papel;
+    }
+    return { classes, text, label };
+  }
+  function segments(s) {
+    return s.classes.length ? h('div', { class: 'segs', role: 'img', 'aria-label': s.label }, s.classes.map(c => h('span', { class: c }))) : null;
+  }
+
+  // ---------- cards and rows ----------
+  function cardModel(u) {
+    const chips = [];
+    if (u.parada) chips.push(['warn', '⏲ parada' + (u.rumo ? ' há ' + u.rumo.idade + ' d' : ', sem Rumo')]);
+    if (u.alertas > 0) {
+      const mine = data.alertas.filter(a => a.us.includes(u.chave));
+      const level = LEVELS.map(l => l[0]).find(l => mine.some(a => a.nivel === l)) || 'aviso';
+      chips.push([level, LEVELS.find(l => l[0] === level)[1] + ' ' + plural(u.alertas, 'alerta', 'alertas')]);
+    }
+    if (u.estado === 'ativa' && u.comEvidencia) chips.push(['ok', 'Evidência preenchida']);
+    if (u.perguntas > 0) chips.push(['info', '❓ ' + plural(u.perguntas, 'pergunta', 'perguntas')]);
+    if (u.estado === 'pausada' && u.espera) chips.push(['', 'espera: ' + clean(u.espera)]);
+    return {
+      key: u.chave, id: u.id, name: usName(u.titulo), age: age(u.rumo), trail: trail(u), steps: steps(u), late: !!u.parada, chips,
+      next: u.estado === 'ativa' ? (u.proximo ? clean(u.proximo) : '') : null
+    };
+  }
+  function cardItem(u) {
+    const m = cardModel(u);
+    return {
+      k: 'us:' + m.key, sig: m, flash: true,
+      make: () => h('li', { class: 'card' + (m.late ? ' parada' : ''), 'data-a': true },
+        h('article', null,
+          h('div', { class: 'cab' }, h('span', { class: 'id', text: m.id || '' }), h('span', { text: m.age })),
+          h('h3', null, h('a', { href: usHref(m.key), 'data-f': 'link', text: m.name })),
+          h('p', { class: 'trilha', text: m.trail }),
+          segments(m.steps),
+          h('p', { class: 'etapa', text: m.steps.text }),
+          m.next === null ? null : m.next
+            ? h('div', { class: 'prox' }, h('b', { text: 'Próximo passo' }), h('p', { text: m.next }))
+            : h('div', { class: 'prox sem', text: 'Próximo passo: não está na nota' }),
+          m.chips.length ? h('ul', { class: 'chips' }, m.chips.map(c => h('li', { class: 'chip ' + c[0], text: c[1] }))) : null))
+    };
+  }
+  function rowItem(u, full) {
+    const s = full ? steps(u) : null;
+    const m = { key: u.chave, id: u.id, name: usName(u.titulo), meta: full ? [stateName(u.estado), u.etapaAtual ? u.etapaAtual.etapa : s.text, age(u.rumo)].join(' · ') : '', late: full && !!u.parada };
+    return {
+      k: 'us:' + m.key, sig: m, flash: true,
+      make: () => h('li', { 'data-a': true }, h('a', { href: usHref(m.key), 'data-f': 'link' },
+        h('span', { class: 'id', text: m.id || '' }), h('span', { class: 'nome', text: m.name }),
+        m.meta ? h('span', { class: 'meta', text: m.meta }) : null,
+        m.late ? h('span', { class: 'chip warn', text: '⏲ parada' }) : null))
+    };
+  }
+  function paged(listKey, items) {
+    const limit = ui.more[listKey] || PAGE;
+    return { shown: items.slice(0, limit), rest: items.length - Math.min(limit, items.length), limit };
+  }
+  function moreItem(listKey, p) {
+    if (p.rest <= 0) return null;
+    return {
+      k: 'mais:' + listKey, sig: [p.rest, p.limit],
+      make: () => h('button', {
+        type: 'button', class: 'botao mais', 'data-f': 'more', text: 'Mostrar mais ' + Math.min(PAGE, p.rest) + ' (' + p.rest + ' restantes)',
+        onclick: () => {
+          const before = p.limit;
+          ui.more[listKey] = before + PAGE;
+          persist();
+          render(false);
+          const box = main.querySelector('[data-list="' + CSS.escape(listKey) + '"]');
+          const link = box && box.children[before] && box.children[before].querySelector('a');
+          if (link) link.focus({ preventScroll: true });
+        }
+      })
+    };
+  }
+  // A list plus its empty message and "show more" button, inside a stable container.
+  function listItems(listKey, tag, cls, items, emptyText, live) {
+    const p = paged(listKey, items);
+    return [
+      { k: 'ul:' + listKey, make: () => h(tag, { class: cls, 'data-list': listKey, 'data-c': listKey }), update: el => sync(el, p.shown.map(x => x.item()), live) },
+      !items.length && emptyText ? { k: 'vazio:' + listKey, make: () => h('p', { class: 'vazio', text: emptyText }) } : null,
+      moreItem(listKey, p)
+    ];
+  }
+
+  // ---------- board ----------
+  function column(state, title, cardsOf, live, opts) {
+    const n = data.contagem[state] || 0;
+    const key = 'col:' + state;
+    const isNarrow = narrow.matches;
+    return {
+      k: key,
+      sig: isNarrow,
+      make: () => {
+        const head = h('h2', { tabindex: '-1' }, title, ' ', h('span', { class: 'n' }));
+        const body = h('div', { class: 'corpo' });
+        return isNarrow
+          ? details(key, state === 'ativa' || state === 'refinada', { class: 'col col-' + state }, h('summary', { 'data-f': 'sum' }, head), body)
+          : h('section', { class: 'col col-' + state }, head, body);
+      },
+      update: el => {
+        setText(el.querySelector('h2 .n'), '· ' + n);
+        sync(el.querySelector('.corpo'), [
+          opts.sub && cardsOf.length ? { k: 'sub', make: () => h('p', { class: 'sub', text: opts.sub }) } : null,
+          ...listItems(key, opts.ordered ? 'ol' : 'ul', 'cards' + (opts.ordered ? ' fila' : ''), cardsOf.map(u => ({ item: () => cardItem(u) })), opts.empty, live)
+        ], false);
+      }
+    };
+  }
+  function stack(state, label, list, live) {
+    const key = 'pilha:' + state;
+    return {
+      k: key,
+      make: () => details(key, false, { class: 'pilha' }, h('summary', { 'data-f': 'sum' }), h('div', { class: 'corpo' })),
+      update: el => {
+        setText(el.querySelector('summary'), label + ' (' + (data.contagem[state] || 0) + ')');
+        sync(el.querySelector('.corpo'), el.open ? listItems(key, 'ul', 'linhas', list.map(u => ({ item: () => rowItem(u, false) })), 'Nada aqui', live) : [], false);
+      }
+    };
+  }
+  function viewBoard(live) {
+    const by = {};
+    for (const s of STATES) by[s] = [];
+    const invalid = [];
+    for (const u of data.us) (by[u.estado] || invalid).push(u);
+    const total = data.contagem.total;
+    sync(main, [
+      { k: 'h1', make: () => h('h1', { class: 'so-leitor', tabindex: '-1', text: 'Quadro' }) },
+      !total ? { k: 'sem-us', make: () => h('div', { class: 'caixa' }, h('p', null, 'Nenhuma US ainda. Crie a primeira com ', h('code', { class: 'mono', text: 'marvin --us <caminho>' }), '.')) } : null,
+      invalid.length ? {
+        k: 'invalidos', sig: invalid.map(u => [u.chave, u.id, u.titulo, u.estado]),
+        make: () => h('div', { class: 'invalidos' }, h('strong', { text: '✕ ' + plural(invalid.length, 'US com estado inválido', 'US com estado inválido') }),
+          h('ul', null, invalid.map(u => h('li', { 'data-k': 'us:' + u.chave },
+            h('a', { href: usHref(u.chave), 'data-f': 'link', text: usLabel(u) }), ' · estado escrito: ', h('code', { class: 'mono', text: u.estado || '(vazio)' })))))
+      } : null,
+      total ? {
+        k: 'quadro',
+        make: () => h('div', { class: 'quadro' }),
+        update: el => sync(el, [
+          column('ativa', 'Em andamento', by.ativa, live, { empty: 'Nada em andamento' }),
+          column('refinada', 'Fila', by.refinada, live, { empty: 'Fila vazia', sub: 'a seguir', ordered: true }),
+          column('pausada', 'Pausadas', by.pausada, live, { empty: 'Nenhuma pausada' }),
+          column('anotada', 'Anotadas', by.anotada, live, { empty: 'Nenhuma anotada' }),
+          {
+            k: 'encerradas',
+            make: () => h('section', { class: 'col encerradas' }, h('h2', { tabindex: '-1', text: 'Encerradas' }), h('div', { class: 'corpo' })),
+            update: e => sync(e.querySelector('.corpo'), [
+              stack('concluida', 'Concluídas', by.concluida, live),
+              stack('cancelada', 'Canceladas', by.cancelada, live)
+            ], false)
+          }
+        ], false)
+      } : null
+    ], false);
+  }
+
+  // ---------- epics ----------
+  function countOf(list) {
+    const c = { total: list.length, invalida: 0 };
+    for (const s of STATES) c[s] = 0;
+    for (const u of list) if (STATES.includes(u.estado)) c[u.estado]++; else c.invalida++;
+    return c;
+  }
+  function epicList() {
+    // Work in progress first, then what still has open US, then the finished ones; the server order breaks ties.
+    const rank = c => c.ativa ? 0 : c.refinada || c.pausada || c.anotada ? 1 : 2;
+    const list = data.epicos.map(e => ({ key: e.chave, title: e.titulo, contagem: e.contagem, pct: e.pct, features: e.features }))
+      .sort((a, b) => rank(a.contagem) - rank(b.contagem));
+    const orphans = data.us.filter(u => !u.epico);
+    if (orphans.length) {
+      const c = countOf(orphans);
+      const div = c.total - c.cancelada;
+      list.push({ key: NO_EPIC, title: 'Sem épico', contagem: c, pct: div ? Math.round(100 * c.concluida / div) : 0, features: [] });
+    }
+    return list;
+  }
+  // Only cancelled USs (or none) is not a delay: no "0 de 0 · 0%".
+  const progress = (c, pct) => c.total > c.cancelada ? done(c) + ' · ' + pct + '%' : c.total ? 'só canceladas' : 'sem US';
+  function bar(pct, label, big) {
+    const fill = h('i');
+    fill.style.width = pct + '%';
+    return h('span', { class: 'barra' + (big ? ' grande' : ''), role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Progresso de ' + label }, fill);
+  }
+  const done = c => c.concluida + ' de ' + (c.total - c.cancelada);
+  const distribution = c => STATES.concat('invalida').filter(s => c[s]).map(s => c[s] + ' ' + (c[s] === 1 && s !== 'refinada' ? (s === 'invalida' ? 'inválida' : NAMES[s]) : PLURAL[s]));
+
+  function usList(listKey, list, live) {
+    const open = list.filter(u => u.estado !== 'concluida' && u.estado !== 'cancelada');
+    const closed = list.filter(u => u.estado === 'concluida' || u.estado === 'cancelada');
+    const rank = u => { const i = ['ativa', 'refinada', 'pausada', 'anotada'].indexOf(u.estado); return i < 0 ? -1 : i; };
+    open.sort((a, b) => rank(a) - rank(b));
+    const sub = 'enc:' + listKey;
+    return [
+      ...(open.length ? listItems(listKey, 'ul', 'linhas', open.map(u => ({ item: () => rowItem(u, true) })), '', live) : []),
+      closed.length ? {
+        k: sub,
+        make: () => details(sub, false, { class: 'sub-enc' }, h('summary', { 'data-f': 'sum' }), h('div', { class: 'corpo' })),
+        update: el => {
+          setText(el.querySelector('summary'), 'Encerradas (' + closed.length + ')');
+          sync(el.querySelector('.corpo'), el.open ? listItems(sub, 'ul', 'linhas', closed.map(u => ({ item: () => rowItem(u, true) })), '', live) : [], false);
+        }
+      } : null
+    ];
+  }
+  function viewEpics(live) {
+    const list = epicList();
+    const wanted = route.key;
+    const single = oneColumn.matches;
+    let cur = list.find(e => e.key === wanted);
+    if (!cur && !single) cur = list.find(e => e.contagem.ativa > 0) || list[0];
+    const showList = !single || !wanted;
+    const showDetail = cur && (!single || wanted);
+
+    sync(main, [
+      !list.length ? { k: 'sem', make: () => h('div', { class: 'caixa' }, h('h1', { tabindex: '-1', text: 'Por épico' }), h('p', { text: 'Nenhuma US ainda.' })) } : null,
+      list.length ? {
+        k: 'epicos',
+        make: () => h('div', { class: 'epicos' }),
+        update: box => sync(box, [
+          showList ? {
+            k: 'lista',
+            make: () => h('nav', { class: 'lista-epicos', 'aria-label': 'Épicos' }, single ? h('h1', { tabindex: '-1', text: 'Épicos' }) : null, h('ul', { 'data-c': 'epicos' })),
+            update: nav => sync(nav.querySelector('ul'), list.map(e => {
+              const m = { key: e.key, title: e.title, c: e.contagem, pct: e.pct, on: !!(showDetail && cur.key === e.key) };
+              return {
+                k: 'ep:' + e.key, sig: m, flash: true,
+                make: () => h('li', { 'data-a': true }, h('a', { href: '#/epicos/' + encodeURIComponent(m.key), 'data-f': 'link', 'aria-current': m.on ? 'true' : null },
+                  h('strong', { text: m.title }), bar(m.pct, m.title),
+                  h('span', { class: 'meta' }, h('span', { text: progress(m.c, m.pct) }), m.c.ativa ? h('span', { class: 'chip info', text: plural(m.c.ativa, 'ativa', 'ativas') }) : null)))
+              };
+            }), live)
+          } : null,
+          showDetail ? {
+            k: 'det:' + cur.key,
+            make: () => h('div', { class: 'detalhe' }),
+            update: el => {
+              const mine = data.us.filter(u => cur.key === NO_EPIC ? !u.epico : u.epico === cur.key);
+              const direct = mine.filter(u => !cur.features.some(f => f.chave === u.feature));
+              const c = cur.contagem;
+              sync(el, [
+                single ? { k: 'volta', make: () => h('a', { class: 'voltar', href: '#/epicos', 'data-f': 'link', text: '← Épicos' }) } : null,
+                {
+                  k: 'resumo', sig: [cur.title, c, cur.pct],
+                  make: () => h('div', null, h('h1', { tabindex: '-1', text: cur.title }), bar(cur.pct, cur.title, true),
+                    h('p', { text: c.total > c.cancelada ? cur.pct + '% · ' + done(c) + ' concluídas (canceladas fora da conta)' : progress(c, cur.pct) }),
+                    h('div', { class: 'dist' }, distribution(c).map(t => h('span', { class: 'chip', text: t }))))
+                },
+                ...cur.features.map(f => {
+                  const us = mine.filter(u => u.feature === f.chave);
+                  const key = 'ft:' + f.chave;
+                  return {
+                    k: key,
+                    make: () => details(key, us.some(u => u.estado === 'ativa' || u.estado === 'refinada'), { class: 'feature' },
+                      h('summary', { 'data-f': 'sum' }, h('h2', { text: f.titulo }), h('span', { class: 'meta' })), h('div', { class: 'corpo' })),
+                    update: d => {
+                      const active = countOf(us).ativa;
+                      setText(d.querySelector('summary .meta'), progress(f.contagem, f.pct) + (active ? ' · ' + plural(active, 'ativa', 'ativas') : ''));
+                      sync(d.querySelector('.corpo'), d.open ? usList(key, us, live) : [], false);
+                    }
+                  };
+                }),
+                direct.length ? {
+                  k: 'direto',
+                  make: () => h('section', { class: 'feature' }, h('div', { class: 'corpo' }, h('h2', { text: cur.key === NO_EPIC ? 'US sem épico' : 'Direto no épico' }), h('div'))),
+                  update: s => sync(s.querySelector('.corpo>div'), usList('direto:' + cur.key, direct, live), false)
+                } : null
+              ], false);
+            }
+          } : null
+        ], false)
+      } : null
+    ], false);
+  }
+
+  // ---------- alerts ----------
+  function alertItem(a) {
+    const who = a.us.map(k => { const u = data.us.find(x => x.chave === k); return { key: k, label: u ? usLabel(u) : k }; });
+    const m = { a, who };
+    return {
+      k: 'al:' + a.tipo + '|' + a.us.join(',') + '|' + a.texto, sig: m, flash: true,
+      make: () => h('li', { class: 'alerta ' + a.nivel, 'data-a': true },
+        h('h3', { text: ALERT_TITLES[a.tipo] || a.tipo }),
+        h('p', { text: a.texto }),
+        a.dica ? h('p', { class: 'dica', text: a.dica }) : null,
+        who.length ? h('p', { class: 'quem' }, who.map((w, i) => h('a', { href: usHref(w.key), 'data-f': 'us' + i, text: w.label }))) : null)
+    };
+  }
+  function viewAlerts(live) {
+    const complete = data.completo;
+    const noGraph = complete && (!data.grafo || data.grafo.situacao !== 'ok');
+    sync(main, [{
+      k: 'alertas',
+      make: () => h('div', { class: 'alertas' }),
+      update: box => sync(box, [
+        { k: 'h1', make: () => h('h1', { tabindex: '-1', text: 'Alertas' }) },
+        !complete ? { k: 'calc', make: () => h('p', { class: 'nota', text: 'Calculando alertas e grafo… a lista abaixo ainda está incompleta.' }) } : null,
+        noGraph ? { k: 'sem-grafo', make: () => h('p', { class: 'nota', text: 'Colisão entre US não foi calculada: sem grafo.' }) } : null,
+        complete && !data.alertas.length ? { k: 'nenhum', make: () => h('p', { class: 'nota', text: '✓ Nenhum alerta' }) } : null,
+        ...LEVELS.map(([level, icon, title]) => {
+          const list = data.alertas.filter(a => a.nivel === level);
+          if (!list.length) return null;
+          const key = 'nivel:' + level;
+          return {
+            k: key,
+            make: () => {
+              const head = h('h2', { tabindex: '-1' }, h('span', { 'aria-hidden': 'true', text: icon + ' ' }), title, ' ', h('span', { class: 'n' }));
+              const ul = h('ul', { class: 'grupo', 'data-c': key });
+              return level === 'info' ? details(key, false, null, h('summary', { 'data-f': 'sum' }, head), ul) : h('section', null, head, ul);
+            },
+            update: el => { setText(el.querySelector('h2 .n'), '· ' + list.length); sync(el.querySelector('ul'), list.map(alertItem), live); }
+          };
+        })
+      ], false)
+    }], false);
+  }
+
+  // ---------- US page ----------
+  function section(key, title, sigValue, body) {
+    return {
+      k: key, sig: sigValue, flash: true,
+      make: () => h('section', { class: 'secao', 'data-a': true }, h('h2', { tabindex: '-1', text: title }), body())
+    };
+  }
+  // Server-rendered Markdown: only *Html fields ever reach innerHTML.
+  function markdown(html, name) {
+    const box = h('div', { class: 'md' });
+    box.innerHTML = html;
+    let i = 0;
+    for (const el of Array.from(box.querySelectorAll('table, pre'))) {
+      const wrap = h('div', { class: 'rolagem', tabindex: '0', role: 'region', 'aria-label': (el.tagName === 'PRE' ? 'Código em ' : 'Tabela em ') + name, 'data-f': 'rol' + (i++) });
+      el.replaceWith(wrap);
+      wrap.append(el);
+    }
+    for (const a of box.querySelectorAll('a')) if ((a.getAttribute('href') || '').startsWith('/api/arquivo')) a.target = '_blank';
+    let f = 0;
+    for (const a of box.querySelectorAll('a')) a.setAttribute('data-f', 'md' + (f++));
+    return box;
+  }
+  function mdSection(key, title, html, emptyText) {
+    return section(key, title, html, () => html ? markdown(html, title) : h('p', { class: 'fraco', text: emptyText || 'Não preenchido' }));
+  }
+  function rumoSection(html, chave) {
+    const moreKey = 'rumo:' + chave;
+    const all = !!ui.more[moreKey];
+    return section('rumo', 'Rumo', [html, all], () => {
+      if (!html) return h('p', { class: 'fraco', text: 'Não preenchido' });
+      const box = markdown(html, 'Rumo');
+      const list = box.querySelector('ul, ol');
+      const items = list ? Array.from(list.children) : [];
+      if (items.length <= 5) return box;
+      if (!all) items.slice(0, -5).forEach(li => li.remove());
+      return h('div', null,
+        h('button', { type: 'button', class: 'botao', 'data-f': 'more', 'aria-expanded': String(all), text: all ? 'Mostrar só os 5 últimos' : 'Ver anteriores (' + (items.length - 5) + ')', onclick: () => { ui.more[moreKey] = all ? 0 : 1; persist(); render(false); } }),
+        box);
+    });
+  }
+  // Short list with "ver mais".
+  function capped(listKey, list, size, row) {
+    const all = !!ui.more[listKey];
+    const ul = h('ul', { class: 'lista' }, (all ? list : list.slice(0, size)).map(row));
+    if (list.length <= size) return ul;
+    return h('div', null, ul, h('button', {
+      type: 'button', class: 'botao mais', 'data-f': listKey, 'aria-expanded': String(all), text: all ? 'ver menos' : 'ver mais ' + (list.length - size),
+      onclick: () => { ui.more[listKey] = all ? 0 : 1; persist(); render(false); }
+    }));
+  }
+  const symbol = s => h('li', null, h('span', { class: 'mono', text: s.rotulo }), ' ', h('span', { class: 'fraco mono', text: s.arquivo + (s.linha ? ':' + String(s.linha).replace(/^L/, '') : '') }));
+
+  function neighbourhood(v, chave) {
+    const moreState = Object.keys(ui.more).filter(k => k.startsWith('viz:' + chave)).map(k => k + ui.more[k]);
+    return section('vizinhanca', 'Vizinhança no grafo', [v, moreState], () => {
+      const p = text => h('p', { class: 'fraco', text });
+      if (v.situacao === 'calculando') return p('Calculando a vizinhança…');
+      if (v.situacao === 'sem-grafo') return h('p', null, h('strong', { text: 'Sem grafo.' }), ' Rode ', h('code', { class: 'mono', text: 'marvin --graphify' }), ' para ver quem depende deste código.');
+      if (v.situacao === 'ilegivel') return h('p', null, 'O grafo existe, mas não pôde ser lido (', h('code', { class: 'mono', text: 'graphify-out/graph.json' }), ').');
+      if (v.situacao === 'sem-mapa') return h('p', null, 'Sem mapa: o ', h('em', { text: 'Código tocado' }), ' está vazio ou fora do grafo.');
+      const levels = Array.from(new Set(v.dependentes.map(d => d.nivel))).sort((a, b) => a - b);
+      const others = v.outrasUs.slice().sort((a, b) => b.comum - a.comum);
+      return h('div', null,
+        h('p', { class: 'fraco', text: graphAge(v.idade) }),
+        v.velho ? h('p', { class: 'chip warn', text: '▲ O grafo é mais velho que o último commit' }) : null,
+        h('h3', { text: 'Ela toca (' + v.tocados.length + ')' }),
+        capped('viz:' + chave + ':toca', v.tocados, 10, symbol),
+        h('h3', { text: 'Quem depende disso (' + v.dependentes.length + ')' }),
+        !v.dependentes.length ? p('Nada depende: folha do grafo') : levels.map(n => h('div', null,
+          h('p', { class: 'fraco', text: n === 1 ? 'direto' : 'a ' + n + ' passos' }),
+          capped('viz:' + chave + ':n' + n, v.dependentes.filter(d => d.nivel === n), 10, symbol))),
+        h('h3', { text: 'Outras US no mesmo código (' + others.length + ')' }),
+        !others.length ? p('Nenhuma') : capped('viz:' + chave + ':outras', others, 8, o => h('li', null,
+          h('a', { href: usHref(o.chave), 'data-f': 'o:' + o.chave, text: (o.id ? o.id + ' · ' : '') + usName(o.titulo) }),
+          h('div', { class: 'fraco', text: stateName(o.estado) + ' · ' + plural(o.comum, 'nó em comum', 'nós em comum') }))));
+    });
+  }
+  function graphAge(idade) { return idade === null || idade === undefined ? 'grafo sem data' : idade === 0 ? 'grafo de hoje' : 'grafo com ' + plural(idade, 'dia', 'dias'); }
+
+  const backTarget = () => ui.lastList || '#/quadro';
+
+  function viewUs(live) {
+    const back = { k: 'volta', sig: backTarget(), make: () => h('a', { class: 'voltar', href: backTarget(), 'data-f': 'link', text: '← ' + (backTarget().startsWith('#/epicos') ? 'Por épico' : backTarget().startsWith('#/alertas') ? 'Alertas' : 'Quadro') }) };
+    if (usMissing || usError || !usData || usKey !== route.key) {
+      const msg = usMissing ? 'Essa US não existe mais (foi movida ou renomeada).' : usError ? usError : 'Carregando a US…';
+      sync(main, [back, {
+        k: 'msg', sig: msg,
+        make: () => h('div', { class: 'caixa' }, h('h1', { tabindex: '-1', text: usMissing ? 'US não encontrada' : 'US' }), h('p', { text: msg }),
+          usMissing ? h('p', null, h('a', { href: '#/quadro', text: 'Ir para o Quadro' })) : null,
+          usError ? h('button', { type: 'button', class: 'botao', text: 'Tentar de novo', onclick: () => loadUs() }) : null)
+      }], false);
+      return;
+    }
+    const d = usData, u = d.us, key = u.chave;
+    const s = steps(u);
+    const head = { id: u.id, name: usName(u.titulo), state: u.estado, trail: trail(u), age: u.rumo ? 'último Rumo ' + age(u.rumo) : 'sem Rumo', path: u.caminho, s, late: u.parada, wait: u.espera, next: u.estado === 'ativa' ? clean(u.proximo) : '' };
+    sync(main, [
+      back,
+      {
+        k: 'cab', sig: head, flash: true,
+        make: () => h('div', { class: 'us-cab', 'data-a': true },
+          h('h1', { tabindex: '-1' }, head.id ? h('span', { class: 'id', text: head.id + ' · ' }) : null, head.name),
+          h('p', { class: 'meta' },
+            h('span', { class: 'chip estado ' + (STATES.includes(head.state) ? (head.state === 'ativa' ? 'info' : head.state === 'concluida' ? 'ok' : '') : 'erro'), text: stateName(head.state) }),
+            head.late ? h('span', { class: 'chip warn', text: '⏲ parada' }) : null,
+            h('span', { text: head.trail }), h('span', { text: head.age }),
+            head.wait ? h('span', { text: 'espera: ' + clean(head.wait) }) : null,
+            h('a', { href: '/api/arquivo?caminho=' + encodeURIComponent(head.path), target: '_blank', rel: 'noopener', 'data-f': 'arquivo' }, 'Abrir arquivo ', h('span', { 'aria-hidden': 'true', text: '↗' }), h('span', { class: 'so-leitor', text: '(abre em nova aba)' }))),
+          segments(head.s),
+          h('p', { class: 'etapa', text: head.s.text }),
+          head.next ? h('div', { class: 'prox' }, h('b', { text: 'Próximo passo' }), h('p', { text: head.next })) : null)
+      },
+      {
+        k: 'grade',
+        make: () => h('div', { class: 'us' }, h('div', { 'data-c': 'principal' }), h('aside', { 'data-c': 'lado', 'aria-label': 'Ligações' })),
+        update: grid => {
+          sync(grid.firstElementChild, [
+            d.perguntas && d.perguntas.length ? section('perguntas', 'Perguntas em aberto (' + d.perguntas.length + ')', d.perguntas, () => h('ul', { class: 'lista' }, d.perguntas.map(q => h('li', { text: '❓ ' + q })))) : null,
+            mdSection('porque', 'Por quê', d.porqueHtml),
+            mdSection('pronto', 'Pronto quando', d.prontoHtml),
+            mdSection('time', 'Time', d.timeHtml),
+            rumoSection(d.rumoHtml, key),
+            mdSection('evidencia', 'Evidência', d.evidenciaHtml, 'Vazia: não concluiu')
+          ], live);
+          sync(grid.lastElementChild, [
+            section('depende', 'Depende de', d.dependeDe, () => d.dependeDe && d.dependeDe.length
+              ? h('ul', { class: 'lista' }, d.dependeDe.map((x, i) => h('li', null, x.chave ? h('a', { href: usHref(x.chave), 'data-f': 'd' + i, text: x.id || x.chave }) : h('span', { text: x.id }), ' · ', stateName(x.estado))))
+              : h('p', { class: 'fraco', text: 'Nada declarado' })),
+            section('codigo', 'Código tocado', d.codigo, () => d.codigo && d.codigo.length
+              ? h('ul', { class: 'lista' }, d.codigo.map(c => h('li', null, h('span', { class: 'mono', text: c.caminho }), c.existe ? null : h('span', { class: 'chip warn', text: 'não existe no disco' }))))
+              : h('p', { class: 'fraco', text: 'Não preenchido' })),
+            neighbourhood(d.vizinhanca, key)
+          ], live);
+        }
+      }
+    ], false);
+  }
+
+  // ---------- header and banners ----------
+  function header() {
+    for (const a of document.querySelectorAll('.abas a')) {
+      if (a.dataset.aba === route.view) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+    const view = { quadro: 'Quadro', epicos: 'Por épico', alertas: 'Alertas' }[route.view]
+      || (usData && usKey === route.key ? usLabel(usData.us) : 'US');
+    const project = data ? data.projeto : 'Marvin';
+    document.title = view + ' · ' + project + ' · Marvin';
+    setText($('ligacao'), offline ? '✕ sem conexão' : data ? '● ao vivo' : 'conectando…');
+    if (!data) return;
+    setText($('projeto'), project);
+    setText($('n-alertas'), data.completo ? String(data.alertas.filter(a => a.nivel !== 'info').length) : '…');
+    setText($('ramo'), data.git ? data.git.ramo + '@' + data.git.commit : 'sem git');
+
+    const parts = [];
+    if (data.release) parts.push(['release ' + data.release.nome + ' · ' + data.release.us + ' US']);
+    const g = data.grafo;
+    parts.push([!g ? 'grafo: calculando' : g.situacao === 'sem-grafo' ? 'sem grafo' : g.situacao === 'ilegivel' ? 'grafo ilegível' : graphAge(g.idade) + (g.velho ? ' (atrás do último commit)' : ''), g && g.velho]);
+    const c = data.contexto;
+    if (c) parts.push(['contexto ' + c.total + ' / ' + c.teto + ' tk' + (c.total > c.teto ? ' (acima do teto)' : ''), c.total > c.teto]);
+    sync($('meta'), parts.map((p, i) => ({ k: 'm' + i, sig: p, make: () => h('span', { class: p[1] ? 'alto' : null, text: p[0] }) })), false);
+  }
+  function banners() {
+    const lost = $('conexao');
+    lost.hidden = !(offline && data);
+    if (!lost.hidden) setText(lost, 'Sem conexão com o painel. Mostrando o estado das ' + dataAt + '. Tentando de novo…');
+    const box = $('aviso');
+    const text = data && loadError ? 'Não foi possível atualizar: ' + loadError : data && !data.completo ? 'Calculando alertas e grafo…' : '';
+    box.hidden = !text;
+    box.className = 'faixa' + (loadError ? ' warn' : '');
+    if (text) setText(box, text);
+  }
+
+  // ---------- render: patch in place keeping focus, scroll and horizontal scroll ----------
+  function anchorList() {
+    if (window.scrollY <= 0) return [];
+    const list = [];
+    const add = el => {
+      const a = el && el.closest && el.closest('[data-a]');
+      if (!a || !main.contains(a)) return;
+      const r = a.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= window.innerHeight) return;
+      const owner = a.closest('[data-k]');
+      const box = a.parentElement.closest('[data-c]');
+      if (owner) list.push({ k: owner.dataset.k, c: box ? box.dataset.c : '', top: r.top });
+    };
+    // What the user is on wins over document order.
+    if (document.activeElement !== main) add(document.activeElement);
+    if (pointer) add(document.elementFromPoint(pointer[0], pointer[1]));
+    for (const el of main.querySelectorAll('[data-a]')) {
+      if (list.length >= 12) break;
+      if (el.getBoundingClientRect().top >= 0) add(el);
+    }
+    return list;
+  }
+  const byKey = k => main.querySelector('[data-k="' + CSS.escape(k) + '"]');
+  function restoreAnchor(list) {
+    for (const a of list) {
+      const el = byKey(a.k);
+      if (!el) continue;
+      const target = el.matches('[data-a]') ? el : el.querySelector('[data-a]') || el;
+      const box = target.parentElement.closest('[data-c]');
+      if ((box ? box.dataset.c : '') !== a.c) continue;
+      const diff = target.getBoundingClientRect().top - a.top;
+      if (Math.abs(diff) >= 1) window.scrollBy(0, diff);
+      return;
+    }
+  }
+  function focusMark() {
+    const el = document.activeElement;
+    if (!el || el === main || !main.contains(el)) return null;
+    const owner = el.closest('[data-k]');
+    const box = el.closest('section, details, .col, .secao');
+    return { el, k: owner && owner.dataset.k, f: el.getAttribute('data-f'), box: box && box.closest('[data-k]') && box.closest('[data-k]').dataset.k };
+  }
+  function restoreFocus(mark) {
+    if (!mark || document.activeElement === mark.el) return;
+    let target = null;
+    if (mark.el.isConnected) target = mark.el;
+    else if (mark.k) {
+      const owner = byKey(mark.k);
+      if (owner) target = mark.f ? (owner.getAttribute('data-f') === mark.f ? owner : owner.querySelector('[data-f="' + CSS.escape(mark.f) + '"]')) : owner;
+    }
+    if (!target) {
+      const box = mark.box && byKey(mark.box);
+      target = (box && box.querySelector('h2, summary')) || main.querySelector('h1') || main;
+      if (target.tagName === 'H1' || target.tagName === 'H2') target.tabIndex = -1;
+    }
+    target.focus({ preventScroll: true });
+  }
+  function scrollLefts() {
+    return Array.from(main.querySelectorAll('.rolagem')).filter(e => e.scrollLeft).map(e => [e.closest('[data-k]').dataset.k, e.getAttribute('data-f'), e.scrollLeft]);
+  }
+  function restoreLefts(list) {
+    for (const [k, f, left] of list) {
+      const owner = byKey(k);
+      const el = owner && owner.querySelector('[data-f="' + f + '"]');
+      if (el) el.scrollLeft = left;
+    }
+  }
+
+  function render(live) {
+    header();
+    banners();
+    if (!data) {
+      if (loadError) {
+        main.removeAttribute('aria-busy');
+        sync(main, [{ k: 'erro', sig: loadError, make: () => h('div', { class: 'caixa err' }, h('h1', { tabindex: '-1', text: 'Não foi possível carregar o painel' }), h('p', { text: loadError }), h('button', { type: 'button', class: 'botao', text: 'Tentar de novo', onclick: () => { connect(); refresh(); } })) }], false);
+      }
+      return;
+    }
+    main.removeAttribute('aria-busy');
+    const anchors = live ? anchorList() : [];
+    const focus = focusMark();
+    const lefts = scrollLefts();
+    ({ quadro: viewBoard, epicos: viewEpics, alertas: viewAlerts, us: viewUs })[route.view](live);
+    restoreLefts(lefts);
+    restoreFocus(focus);
+    if (live) restoreAnchor(anchors);
+  }
+
+  // ---------- announcements ----------
+  let said = 0, pending = null, sayTimer = null;
+  function announce(text) {
+    pending = text;
+    if (sayTimer) return;
+    sayTimer = setTimeout(() => {
+      sayTimer = null;
+      said = Date.now();
+      setText($('anuncio'), pending);
+    }, Math.max(100, said + 5000 - Date.now()));
+  }
+  function describe(before, after) {
+    const old = new Map(before.us.map(u => [u.chave, u]));
+    const moved = [];
+    let changed = 0;
+    for (const u of after.us) {
+      const o = old.get(u.chave);
+      if (!o || JSON.stringify(o) !== JSON.stringify(u)) changed++;
+      if (o && o.estado !== u.estado) moved.push(u);
+      old.delete(u.chave);
+    }
+    changed += old.size;
+    if (moved.length === 1 && changed === 1) return 'Painel atualizado: ' + usLabel(moved[0]) + ' passou para ' + stateName(moved[0].estado);
+    return changed ? plural(changed, 'item mudou', 'itens mudaram') : 'Painel atualizado';
+  }
+
+  // ---------- data ----------
+  async function refresh() {
+    const seq = ++reqSeq;
+    try {
+      const r = await fetch('/api/estado', { cache: 'no-store', headers: etag && data ? { 'If-None-Match': etag } : {} });
+      // Drop only what is older than what is already on screen: under a burst of events nothing would ever land otherwise.
+      if (seq < applied) return;
+      if (r.status === 304) { applied = seq; dataAt = clock(); offline = false; if (loadError) { loadError = null; } header(); banners(); return; }
+      const body = await r.json();
+      if (seq < applied) return;
+      applied = seq;
+      if (!r.ok) throw new Error(body.mensagem || body.erro || 'erro ' + r.status);
+      const before = data;
+      etag = r.headers.get('ETag');
+      data = body;
+      dataAt = clock();
+      offline = false;
+      loadError = null;
+      render(!!before && before.completo);
+      if (before && before.completo) announce(describe(before, data));
+      else if (!before) arrive(false);
+    } catch (e) {
+      if (seq !== reqSeq) return;
+      if (e instanceof TypeError) { setOffline(true); if (!data) loadError = 'o servidor do painel não respondeu.'; }
+      else loadError = e.message;
+      render(false);
+    }
+  }
+  async function loadUs() {
+    if (route.view !== 'us') return;
+    const key = route.key;
+    const seq = ++usSeq;
+    try {
+      const r = await fetch('/api/us?chave=' + encodeURIComponent(key), { cache: 'no-store' });
+      if (seq !== usSeq) return;
+      const body = await r.json();
+      if (seq !== usSeq) return;
+      const first = usKey !== key || !usData;
+      usError = null;
+      if (r.status === 404) { usMissing = true; usData = null; usKey = key; }
+      else if (!r.ok) throw new Error(body.mensagem || body.erro || 'erro ' + r.status);
+      else { usMissing = false; usData = body; usKey = key; }
+      render(!first);
+      if (first && data) arrive(false);
+    } catch (e) {
+      if (seq !== usSeq) return;
+      if (!(e instanceof TypeError) && !usData) usError = e.message;
+      render(false);
+    }
+  }
+  const clock = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+  function setOffline(value) {
+    if (offline === value) return;
+    offline = value;
+    if (data) announce(value ? 'Sem conexão com o painel' : 'Conexão recuperada');
+    header();
+    banners();
+  }
+  function connect() {
+    disconnect();
+    if (document.hidden) return;
+    source = new EventSource('/api/eventos');
+    const update = () => { setOffline(false); refresh(); loadUs(); };
+    source.addEventListener('ola', update);
+    source.addEventListener('mudou', update);
+    source.onerror = () => {
+      setOffline(true);
+      if (source && source.readyState === 2) {
+        disconnect();
+        retryTimer = setTimeout(connect, 3000);
+      }
+    };
+  }
+  function disconnect() {
+    clearTimeout(retryTimer);
+    if (source) source.close();
+    source = null;
+  }
+
+  // ---------- routes ----------
+  function parseRoute() {
+    const m = /^#\/(quadro|epicos|alertas|us)(?:\/(.*))?$/.exec(location.hash);
+    if (!m || (m[1] === 'us' && !m[2])) return { view: 'quadro', key: null };
+    let key = null;
+    if (m[2]) { try { key = decodeURIComponent(m[2]); } catch (e) { key = m[2]; } }
+    return { view: m[1], key };
+  }
+  // Scroll and focus after a navigation (never after a live update).
+  let arriveScroll = ui.scroll[location.hash] || 0;
+  function arrive(focusTitle) {
+    if (!data) return;
+    if (focusTitle) {
+      const title = main.querySelector('h1');
+      if (title) title.focus({ preventScroll: true });
+    }
+    window.scrollTo(0, arriveScroll);
+  }
+  window.addEventListener('hashchange', () => {
+    ui.scroll[hash] = window.scrollY;
+    const previous = route;
+    if (previous.view !== 'us') ui.lastList = hash || '#/quadro';
+    hash = location.hash;
+    route = parseRoute();
+    arriveScroll = previous.view === 'us' && route.view !== 'us' ? ui.scroll[hash] || 0 : 0;
+    if (route.view === 'us') { usData = null; usMissing = false; usError = null; }
+    persist();
+    main.replaceChildren();
+    render(false);
+    arrive(true);
+    if (route.view === 'us') loadUs();
+  });
+  let scrollTimer = null;
+  window.addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => { if (data && location.hash === hash) { ui.scroll[hash] = window.scrollY; persist(); } }, 150);
+  }, { passive: true });
+  window.addEventListener('pointermove', e => { pointer = e.pointerType === 'mouse' ? [e.clientX, e.clientY] : null; }, { passive: true });
+  history.scrollRestoration = 'manual';
+  for (const q of [narrow, oneColumn]) q.addEventListener('change', () => { main.replaceChildren(); render(false); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) disconnect(); else connect(); });
+  document.querySelector('.pular').addEventListener('click', e => { e.preventDefault(); main.focus(); });
+
+  // ---------- theme ----------
+  const THEMES = ['auto', 'claro', 'escuro'];
+  let theme = 'auto';
+  try { const saved = localStorage.getItem('tema'); if (THEMES.includes(saved)) theme = saved; } catch (e) { /* private mode */ }
+  function applyTheme() {
+    if (theme === 'auto') document.documentElement.removeAttribute('data-tema');
+    else document.documentElement.setAttribute('data-tema', theme);
+    $('tema').textContent = 'Tema: ' + theme;
+  }
+  $('tema').addEventListener('click', () => {
+    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+    try { localStorage.setItem('tema', theme); } catch (e) { /* private mode */ }
+    applyTheme();
+  });
+
+  applyTheme();
+  header();
+  refresh();
+  loadUs();
+  connect();
+}
