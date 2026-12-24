@@ -65,6 +65,11 @@ Pedido de 23/12/2026: a direção agradou; faltam roadmap, IAs, custo e o céreb
 - Dependência entre épicos é derivada: um épico precisa de outro quando uma US dele depende de uma US do outro. Hoje são 42 dependências entre US e 12 ligações entre épicos.
 - **Custo e IAs não vão para arquivo versionado:** este repositório é público. O protótipo dessas telas usa número de exemplo; o painel real lê o dado local.
 - O custo deixou a US-144 de fora do painel por ser mais da metade do tempo de cálculo: aqui ele carrega depois, só ao abrir a tela.
+- **Cérebro, referências (24/12/2026), para o Josué escolher antes de qualquer desenho.** Vistas em imagem; só a ideia, desenho próprio.
+  1. *Constelação:* [Stellar Graph 3D](https://community.obsidian.md/plugins/stellar-graph). Cada épico é um núcleo colorido que brilha, com as US, notas e funções em volta. Combina com o escuro espacial já aprovado. Recomendada, em 2D e com a vizinhança ao clicar.
+  2. *Bolhas:* [Visualizing a Codebase, do GitHub Next](https://githubnext.com/projects/repo-visualization/). Círculos dentro de círculos, tamanho e cor com significado. Mostra bem o que é grande; mostra mal as ligações.
+  3. *Vizinhança:* o [grafo local do Obsidian](https://obsidian.md/help/plugins/graph). Um item e só o que se liga a ele. Responde "o que isto toca"; não dá visão do todo.
+  O grafo de hoje tem 2.324 nós, 6.071 ligações e 242 grupos: mostrar tudo de uma vez não se lê, então as três precisam juntar por épico.
 
 ## Plano: cargo e paralelismo no Escritório (aprovado pelo Josué em 23/12/2026)
 O Josué pediu o plano antes de mexer; aprovado e aplicado no protótipo no mesmo dia.
@@ -179,8 +184,8 @@ Antes da fatia 1, a correção da US-77 (branches no Linux e no macOS), já pron
 | D1. dados das telas que faltam | dev-back | Sonnet · alto | mexe no cálculo de custo do `--status` | feito |
 | D2. Quadro, Alertas, US, épicos e "você" | dev-front | Sonnet · alto | mesmo motivo da B | feito |
 | D3. Contexto, Equipe e IAs | dev-front | Sonnet · alto | idem | feito |
-| D4. Roadmap | dev-front | Sonnet · alto | idem | pendente |
-| D5. Custos | dev-front | Sonnet · alto | idem | pendente |
+| D4. Roadmap | dev-front | Sonnet · alto | idem | feito |
+| D5. Custos | dev-front | Sonnet · alto | idem | feito |
 | Cérebro: referência e protótipo | design | Sonnet · médio | é a única sem desenho | pendente |
 | conferir ao vivo, 453 US, 1366 e 375 | qa | Sonnet · médio | matriz de navegador | pendente |
 | ler o diff | tl | Opus · médio | quem decide não executa | pendente |
@@ -210,6 +215,12 @@ Nenhuma proposta ainda.
 - **23/12/2026** — o Josué viu o painel real com só o Início novo: "por que não está igual ao protótipo? o protótipo está muito melhor". Causa: a sessão levou só Início e Escritório e deixou de fora telas que ele já tinha aceitado (Roadmap, Equipe e IAs, Custos), e o Quadro ficou com o desenho antigo. **Direção: o painel real fica igual ao protótipo em todas as telas**, com dado real. O Cérebro continua sem desenho.
 - **23/12/2026** — especificadas as telas que faltam, em cinco entregas. **O total de custo do `--status` vai subir:** hoje ele deixa de fora os agentes chamados por workflow; painel e `--status` passam a usar a mesma conta. A chave "E se o pai fosse o Codex?" não simula: só destaca a coluna, e só com a tabela de degraus escrita no `IA.md`.
 - **23/12/2026** — pausa para reiniciar a máquina. No painel real, com a suíte verde (1.117): Início, Escritório, Quadro, Alertas, US, épicos, "você", Equipe, IAs e Contexto. Roadmap escrito e corrigido uma vez, **falta a segunda revisão e a suíte**. Custos não começou. Cérebro: referências em busca, para o dono escolher entre três direções. Especificações, fontes do protótipo e `shard.mjs` (suíte em partes) estão na pasta vizinha do repositório, `Marvin-us151-trabalho`.
+- **24/12/2026** — o que estava no disco foi para o commit `ed1ea11`, sem push. Foi um commit só, a pedido do Josué; a correção da US-77 e a nova conta de custo, que a especificação queria separadas, entraram nele.
+- **24/12/2026** — **Roadmap e Custos no painel real, sem commit ainda.** O `tl` aceitou os dois; as 5 correções do Roadmap e as de Custos foram feitas depois da leitura dele, e o último acréscimo em Custos foi lido pela sessão principal, não pelo `tl`. Quem escreveu foi o agente `dev-back`, porque não há arquivo de `dev-front`. Suíte em partes, numa cópia: 1151 passaram, 0 falharam, 3 pulados (total 1156).
+- **Muda a especificação (seção 6):** "Desde o começo da medição" só aparece quando é verdade; nos outros casos o título diz "Nada gasto no período anterior" ou "Sem período anterior completo para comparar". Custos não se atualiza sozinha com a tela aberta, e o pé diz a hora da medição.
+- **Limites conhecidos:** com 4 semanas, o texto "espera a US-n" de barra perto da borda sai cortado; o total de 90 dias só bate com o `--status` se não houver gasto mais antigo; só conferido no Edge, no Windows.
+- **Falta:** o Josué ver as telas; escolher a direção do Cérebro entre as três anotadas em *Telas*; a matriz do `qa`.
+- Grafo (24/12/2026, posterior ao `ed1ea11`, não cobre o que está sem commit): `roadmapData` e `releaseDates` → `startPanel`; `forecast`, `roadHead`, `epicSpans`, `spendView` e `viewCosts` sem nó; usados Grep e leitura.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

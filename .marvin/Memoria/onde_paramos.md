@@ -5,7 +5,7 @@ description: "ÚNICA porta de entrada do Marvin. Só ponteiros para as US em and
 tags: [moc, entrada]
 metadata:
   type: project
-  atualizado: 2026-12-23
+  atualizado: 2026-12-24
 ---
 
 # ▶ ONDE PARAMOS
@@ -19,11 +19,11 @@ metadata:
 > - Criar `onde_paramos_<data>.md` **ou uma seção de relato aqui dentro** é o mesmo erro:
 >   o histórico já está no `git log`, e o porquê já está no Rumo da US.
 
-**Atualizado:** 23/12/2026
+**Atualizado:** 24/12/2026
 
 ## Em andamento
 
-- [US-151-painel-organizacao-e-estilo](../Planejamento/Novos/painel/vivo/US-151-painel-organizacao-e-estilo/Sobre.md) — faltam no painel real: Roadmap e Custos; Cérebro sem desenho
+- [US-151-painel-organizacao-e-estilo](../Planejamento/Novos/painel/vivo/US-151-painel-organizacao-e-estilo/Sobre.md) — Roadmap e Custos prontos, sem commit; falta o Josué ver as telas e escolher o Cérebro
 - [US-158-atividade-real](../Planejamento/Novos/painel/vivo/US-158-atividade-real/Sobre.md) — o painel mostra quem trabalhou de verdade; em implementação, falta o Josué ver a tela
 
 - ⚪ [equipe-barata](../Contexto/Arquitetura/equipe-barata.md) — a v3.6.0 tem tag e ainda não está no npm (lá está a 3.5.0, conferido em 22/12/2026). Segue sem conferir: item 5 da US-88 (a partir de 18/11, se há commit de código sem teste)

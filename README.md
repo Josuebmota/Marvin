@@ -426,6 +426,11 @@ features, opens from Início.
 **Contexto fixo** (the ring on the rail, or the footer on a phone) lists what enters every session and
 how much of the ceiling it takes.
 
+**Custos** shows what the records cost over the last 7, 30 or 90 days: spend per day, the four parts
+of the bill, where it could be cut, and the split by model, role and US. It is the same estimate at
+API list prices as above, measured when you open the screen (the first time takes a few seconds) and
+never written to disk.
+
 At the top of the board, the **Atividade** line says how many are working; open, it shows who worked today and who is working now: the main
 session, sub-agents and workflow agents, each with role, current action, US when known, start, end
 and duration. It reads this project's Claude Code records (`~/.claude/projects/<this project>`),
@@ -434,8 +439,8 @@ command, file name, session id or cost; an agent name that is not in this projec
 `outro`. "trabalhando" needs a record less than 2 minutes old; with no proof that an agent ended, it
 says for how long it has been silent. Sessions opened in a worktree or subfolder, and other tools,
 do not appear. Apart from it, `/api/custos` serves the estimated cost of these records (per day,
-model, role and US), measured only when asked; there is no cost screen yet (Equipe takes from it how often
-each skill ran and how many calls came from the main session).
+model, role and US), measured only when asked, to Custos; Equipe takes from it how often each skill
+ran and how many calls came from the main session.
 
 ## Flags
 
@@ -877,7 +882,7 @@ rather than final text.
 node teste.mjs
 ```
 
-1135 checks, no dependencies. It covers the invariants that protect other
+1156 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

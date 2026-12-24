@@ -6701,6 +6701,196 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   }
 }
 
+// ── US-151, part F. Custos: the sums of one period and the states of the screen, on invented round records.
+{
+  const a = arena('custos-tela');
+  let s = null;
+  try {
+    base(a);
+    s = await serve(a);
+    const [html, js] = [(await req(s.port, '/')).body, (await req(s.port, '/painel.js')).body];
+    const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
+    const screen = js.slice(js.indexOf('// ---------- costs (US-151)'), js.indexOf('// ---------- roadmap (US-151)'));
+    const { spendView, spendPerDone, dayOf } = vm.runInNewContext(pure + ';({ spendView, spendPerDone, dayOf })');
+    const plain = (v) => JSON.stringify(v);
+    const HOJE = '2030-03-31';
+    const ago = (n) => new Date(Date.UTC(2030, 2, 31 - n)).toISOString().slice(0, 10);
+    const spent = (n, v = 4, more = {}) => ({ dia: ago(n), modelo: 'claude-opus-5', papel: 'sessão principal', us: null, turnos: 1, entrada: v / 4, resposta: v / 4, gravar: v / 4, reler: v / 4, fixo: v / 8, ...more });
+    const sum = (list) => list.reduce((t, x) => t + x.v, 0);
+
+    const lines = [spent(0, 8, { us: 'US-901' }), spent(1, 4, { modelo: 'claude-sonnet-5', papel: 'tl', us: 'US-902' }), spent(6, 2, { modelo: 'outro', papel: 'ajudante sem papel' }),
+      spent(7, 16, { modelo: 'claude-haiku-5', papel: 'qa', us: 'US-903' }), spent(29, 32, { modelo: 'claude-fable-5', papel: 'po' }), spent(89, 64, { papel: 'scout', us: 'US-904' }), spent(90, 1000)];
+    const views = [7, 30, 90].map(n => spendView(lines, n, HOJE, ago(90)));
+    check('US-151: no custo, partes, modelos, papéis e US somam o total nos três períodos, um dia por coluna',
+      plain(views.map(v => v.total)) === '[14,62,126]' && views.every((v, i) => v.dias.length === [7, 30, 90][i] && sum(v.dias) === v.total
+        && [sum(v.partes), sum(v.modelos), sum(v.papeis), sum(v.us) + v.semUs].every(x => x === v.total))
+      && views[0].modelos.map(m => m.nome).join() === 'Opus,Sonnet,Outros' && views[0].semPreco === 2
+      && plain(views[0].cortes) === plain([{ tipo: 'principal', v: 8 }, { tipo: 'sem-papel', v: 2 }, { tipo: 'contexto', v: 1.75 }]),
+      plain([views.map(v => [v.total, sum(v.partes), sum(v.modelos), sum(v.papeis), sum(v.us) + v.semUs]), views[0].cortes, views[0].semPreco]));
+
+    const two = [spent(0, 4), spent(7, 8)];
+    const difs = [spendView(two, 7, HOJE, ago(13)).dif, spendView(two, 7, HOJE, ago(12)).dif, spendView([spent(0, 4)], 7, HOJE, ago(60)).dif];
+    check('US-151: a comparação some quando o registro não cobre o período anterior inteiro ou ele não gastou nada', plain(difs) === plain([-50, null, null]), plain(difs));
+
+    const edge = [spendView([], 7, HOJE, null), spendView([spent(40)], 30, HOJE, ago(40)), spendView([spent(0, 4)], 90, HOJE, HOJE)];
+    const numbers = (v) => v && typeof v === 'object' ? Object.values(v).flatMap(numbers) : typeof v === 'number' ? [v] : [];
+    check('US-151: período vazio e um só dia de registro não geram NaN nem Infinity, e a média divide só pelos dias medidos',
+      edge.flatMap(numbers).every(Number.isFinite) && plain(edge.map(v => [v.total, v.media, v.caro && v.caro.v])) === plain([[0, 0, null], [0, 0, null], [4, 4, 4]]),
+      plain(edge.map(v => [v.total, v.media, v.caro])));
+
+    const card = (n, chave = 'c' + n, estado = 'concluida') => ({ chave, id: 'US-' + n, titulo: chave, estado });
+    const many = [1, 2, 3, 4, 5, 6].map(n => spent(0, 8 * n, { us: 'US-' + n })).concat(spent(0, 1));
+    const rows = vm.runInNewContext(pure + screen + ';spendUsRows', { usName: (t) => 'nome ' + t })(spendView(many, 7, HOJE, HOJE), [card(6), card(4), card(4, 'c4b'), card(3)]);
+    check('US-151: "sem US" aparece mesmo menor que as cinco maiores; título só de cartão único, e número sem cartão é "fora do plano"',
+      plain(rows.map(r => [r.id, r.name, r.v])) === plain([['US-6', 'nome c6', 48], ['US-5', 'fora do plano', 40], ['US-4', '', 32], ['US-3', 'nome c3', 24], ['US-2', 'fora do plano', 16], ['sem US', 'Conversa fora de uma US', 1]]),
+      plain(rows));
+
+    const cards = [card(1), card(2), card(4), card(4, 'c4b'), card(5), card(6, 'c6', 'ativa')];
+    const road = { us: { c1: { fim: ago(0) }, c2: { fim: ago(2) }, c4: { fim: ago(0) }, c5: { fim: ago(30) }, c6: { fim: ago(0) } } };
+    const mean = spendPerDone([spent(0, 8, { us: 'US-1' }), spent(60, 4, { us: 'US-1' }), spent(0, 40, { us: 'US-4' }), spent(0, 80, { us: 'US-6' })], cards, road, 7, HOJE);
+    check('US-151: a média por US concluída soma tudo que se mediu dela e conta só as do período; sem medida ou com clone raso não há frase',
+      dayOf(HOJE) > 0 && plain(mean) === plain({ media: 12, k: 1, n: 3 }) && spendPerDone([], cards, road, 7, HOJE) === null
+      && spendPerDone([spent(0, 8, { us: 'US-1' })], cards, { ...road, semTroca: true }, 7, HOJE) === null, plain(mean));
+
+    // The screen itself, on a fake DOM: what each state of the records writes.
+    let keys = [];
+    const shown = (answer, error = false) => {
+      const el = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat().filter(Boolean), style: {} });
+      const paint = (items) => items.filter(Boolean).map(it => { const node = it.make(); if (it.update) it.update(node); return node; });
+      let tree = [];
+      vm.runInNewContext(pure + screen + ';viewCosts', { h: el, wide: (name, items) => { keys = items.filter(Boolean).map(it => it.k); tree = paint(items); }, sync: (node, items) => { node.kids = paint(items); },
+        extra: { custos: { data: answer, error }, roadmap: { data: null } }, ui: { spend: 7 }, data: { us: [], epicos: [], contexto: { total: 100 } }, loadExtra: () => {}, persist: () => {}, render: () => {},
+        arc: () => el('circle'), ringlet: () => el('svg'), badge: () => el('span'), icon: () => el('svg'), fill: () => el('span'), decimal: String, usName: String })();
+      const all = (node) => typeof node === 'string' ? [node] : [node.attrs.text || '', node.tag === 'circle' ? '(rosca)' : '', ...node.kids.flatMap(all)];
+      return tree.flatMap(all).filter(Boolean).join(' | ');
+    };
+    const answer = (situacao, more = {}) => ({ situacao, progresso: null, precosDe: '2026-09', primeiroDia: HOJE, hoje: HOJE, linhas: [], falhas: 0, ...more });
+    const states = [shown(answer('calculando', { progresso: { lidos: 2, total: 5 } })), shown(answer('sem-registro')), shown(answer('ok')), shown(answer('ilegivel')), shown(null, true),
+      shown(answer('ok', { linhas: [spent(0, 4)], falhas: 2 }))];
+    check('US-151: calculando mostra a porcentagem sem valor nem rosca; sem registro, período vazio e erro dizem o motivo; com registro, os valores e a nota',
+      states[0].includes('Calculando: lendo os registros, 40%') && states[0].includes('Por papel') && !/\$|rosca/.test(states[0])
+      && states[1].includes('Nenhum registro do Claude Code deste projeto nesta máquina.') && states[2].includes('Nada medido neste período.') && states[2].includes('90 dias')
+      && [states[3], states[4]].every(t => t.includes('Não foi possível ler') && t.includes('Tentar de novo')) && !/\$|rosca/.test(states.slice(1, 5).join())
+      && ['custaram $4,00.', 'rosca', 'setembro de 2026', 'desde 31/03', '2 registros não puderam ser lidos.'].every(t => states[5].includes(t)), states.join('\n'));
+
+    const thin = shown(answer('ok', { linhas: [spent(0, 1000), spent(0, 1, { modelo: 'claude-haiku-5', papel: 'qa' })] }));
+    const shareText = vm.runInNewContext(pure + ';shareText');
+    check('US-151: fatia que existe e não chega a 1% sai "< 1%", no modelo e no papel, nunca "0%"',
+      thin.includes(' < 1%') && thin.includes('< 1% do total') && !/(^| )0%/.test(thin)
+      && [shareText(0, 10), shareText(1, 100), shareText(.9, 100), shareText(50, 100)].join() === '0%,1%,< 1%,50%', thin);
+
+    // 2030-03-31 and seven days: the window starts 6 days back, the period before 13.
+    const since = (n, more = []) => shown(answer('ok', { primeiroDia: ago(n), linhas: [spent(0, 4), ...more] }));
+    const trends = [since(6), since(13), since(7, [spent(7, 4)]), since(12), since(13, [spent(7, 8)])];
+    const said = ['Desde o começo da medição.', 'Nada gasto no período anterior.', 'Sem período anterior completo para comparar.', 'Sem período anterior completo para comparar.', 'Menos 50% que antes.'];
+    check('US-151: "desde o começo" só quando o registro começa na janela; anterior coberto sem gasto e anterior pela metade dizem cada um o seu',
+      trends.every((t, i) => t.includes(said[i])) && !trends.slice(1).join().includes('Desde o começo'), trends.join('\n'));
+
+    const phrase = (...models) => shown(answer('ok', { linhas: models.map(modelo => spent(0, 4, { modelo })) })).includes('contado como Opus');
+    check('US-151: "contado como Opus" só aparece se a linha "Outros" inteira foi cobrada como Opus, o que o Mythos não é',
+      phrase('outro', 'glm-4') === true && phrase('outro', 'claude-mythos-5') === false && phrase('mythos') === false);
+
+    const dear = spendView([spent(0, 4, { modelo: 'claude-mythos-5' }), spent(0, 2, { modelo: 'glm-4' })], 7, HOJE, HOJE);
+    check('US-151: Mythos conta como conversa principal em modelo caro, e fica fora do que não tem preço na tabela',
+      dear.cortes.find(c => c.tipo === 'principal').v === 4 && dear.semPreco === 2, plain([dear.cortes, dear.semPreco]));
+
+    const capped = spendView([spent(0, 8, { reler: 2, fixo: 5 }), spent(0, 8, { reler: 2, fixo: 1 })], 7, HOJE, HOJE).cortes.find(c => c.tipo === 'contexto').v;
+    check('US-151: o contexto fixo de cada linha nunca passa do que ela releu', capped === 3, String(capped));
+
+    const old = shown(answer('ok'), true), twice = keys;
+    check('US-151: falha ao atualizar um período vazio não repete cartão: o aviso tem chave própria',
+      old.includes('Não foi possível atualizar') && old.includes('Nada medido neste período.') && new Set(twice).size === twice.length, plain(twice));
+
+    const logs = path.dirname(memoryPath(a.lar, a.proj));
+    fs.mkdirSync(logs, { recursive: true });
+    const ids = ['us.anthropic.claude-sonnet-4-CANARIO-v1:0', 'claude-opus-4-CANARIO[1m]', 'anthropic.claude-mythos:CANARIO', 'glm:CANARIO', 'glm-4'];
+    fs.writeFileSync(path.join(logs, 's.jsonl'), ids.map((model, i) => JSON.stringify({ type: 'assistant', cwd: a.proj, timestamp: new Date().toISOString(), sessionId: 's',
+      message: { id: 'm' + i, model, usage: { input_tokens: 1e6 }, content: [] } }) + NLQ).join(''));
+    let raw = '';
+    const measured = await until(async () => { raw = (await req(s.port, '/api/custos')).body; const c = JSON.parse(raw || '{}'); return c.situacao === 'ok' && c; }, 60000);
+    const charged = plain(((measured && measured.linhas) || []).map(l => [l.modelo, l.entrada]).sort());
+    check('US-151: id de modelo que não pode sair vira só a família pela qual foi cobrado, ou "outro"; nada do id original sai na rota',
+      charged === plain([['glm-4', 5], ['mythos', 10], ['opus', 5], ['outro', 5], ['sonnet', 2]]) && !raw.includes('CANARIO'), charged);
+
+    const piece = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
+    const node = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat().filter(Boolean) });
+    const gridItems = vm.runInNewContext(pure + piece('function gridItems(', 'function usFoot(') + ';gridItems', { h: node, place: (el) => el });
+    const marks = (today, ...dates) => {
+      const w = { t0: dayOf('2030-01-07'), n: 28, pxd: 20, px: 24 };
+      const gm = gridItems(w, { versoes: dates.map((data, i) => ({ nome: i + 1 + '.0.0', data })) }, dayOf(today), false, []).find(it => it.k === 'gm').make();
+      return gm.kids[1].kids.map(m => m.attrs.class + (m.kids.some(k => k.tag === 'b') ? ' com nome' : ''));
+    };
+    const near = [marks('2030-01-23', '2030-01-10', '2030-01-21'), marks('2030-01-23', '2030-01-23'), marks('2030-03-01', '2030-01-10', '2030-01-21')];
+    check('US-151: "Hoje" é vizinho do nome da versão: o de anteontem vai para a esquerda, o de hoje fica só no título',
+      plain(near) === plain([['marco com nome', 'marco esq com nome'], ['marco'], ['marco com nome', 'marco com nome']]), plain(near));
+
+    const changed = ['custos', 'ias', 'equipe', 'roadmap', 'inicio'].map(view => {
+      const loads = [], on = {};
+      vm.runInNewContext(js.match(/const NEEDS = [^\n]*/)[0] + '\n' + piece('function connect() {', 'function disconnect()') + ';connect()', { document: { hidden: false }, route: { view },
+        EventSource: class { addEventListener(name, fn) { on[name] = fn; } }, loadExtra: (name) => loads.push(name), disconnect: () => {}, setOffline: () => {}, refresh: () => {},
+        loadUs: () => {}, loadActivity: () => {}, loadDrawer: () => {}, loadNeeds: () => {} });
+      on.mudou();
+      return loads;
+    });
+    check('US-151: no "mudou" cada tela recarrega só o que é dela, e o custo não, que tem o evento próprio',
+      plain(changed) === plain([['roadmap'], ['ias'], [], ['roadmap'], []]), plain(changed));
+    check('US-151: a tela de custos não leva nome nem valor de exemplo do protótipo', !/\b(EXD|EXM|EXP|EXU|EXT)\b|valores de exemplo|US-901/.test(js));
+    const rail = [...html.matchAll(/data-aba="([a-z]+)"/g)].map(m => m[1]);
+    check('US-151: o trilho tem as oito telas na ordem, e não há Cérebro no HTML nem no JavaScript',
+      rail.join() === 'inicio,roadmap,quadro,equipe,ias,custos,escritorio,alertas' && !/c[eé]rebro/i.test(html + js), rail.join());
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
+  }
+}
+
+// ── US-151, part G. Roadmap: what holds what, a corrected release date and a mistyped year.
+{
+  const a = arena('roadmap-acertos');
+  let s = null, events = null;
+  try {
+    base(a);
+    const release = (date) => file(a, '.marvin/Releases/1.0.0.md', '# 1.0.0 — ' + date + '\n');
+    release('2029-01-10');
+    const typo = (name, lines) => file(a, US(name), usText(name, 'ativa').replace('- **01/01/2020** — aberta.', lines));
+    typo('US-20-ano', '- **20/12/0226** — ano errado.');
+    typo('US-21-dois', '- **20/12/0226** — ano errado.\n- **05/03/2029** — certo.');
+    s = await serve(a);
+    const js = (await req(s.port, '/painel.js')).body;
+    const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
+    const head = js.slice(js.indexOf('function roadHead('), js.indexOf('function roadBar('));
+    const ru = (n, estado = 'refinada', more = {}) => ({ chave: 'c' + n, id: 'US-' + n, estado, epico: null, depende: [], perguntas: 0, espera: null, ...more });
+    const who = [ru(1), ru(2, 'refinada', { espera: 'US-1: falta o gateway' }), ru(3, 'pausada', { espera: 'US-1' }), ru(4), ru(5, 'refinada', { depende: ['c4'] }), ru(6, 'concluida', { depende: ['c4'] })];
+    const sig = vm.runInNewContext(pure + head + ';roadHead', { data: { contagem: { total: 6, cancelada: 0, concluida: 1 }, us: who }, pageHead: (...args) => args[6], usLabel: (u) => u.id, NO_EPIC: '-' })();
+    check('US-151: "Segura mais gente" conta como o pé, com o depende e a US que a nota diz esperar', JSON.stringify(sig && sig[2]) === JSON.stringify(['c1', 'US-1', 2, '-']), JSON.stringify(sig));
+
+    const { epicSpans } = vm.runInNewContext(pure + ';({ epicSpans })');
+    const eps = epicSpans([{ chave: 'E' }, { chave: 'F' }], [ru(1, 'refinada', { epico: 'E' }), ru(2, 'refinada', { epico: 'F', espera: 'US-1: falta o gateway' })], { hoje: '2030-01-09', us: {} });
+    check('US-151: o épico precisa do épico da US que uma nota diz esperar, não só do depende', JSON.stringify(eps.map(e => e.deps)) === '[[],["E"]]', JSON.stringify(eps.map(e => e.deps)));
+
+    const road = async () => JSON.parse((await req(s.port, '/api/roadmap')).body);
+    const dates = (await road()).us;
+    check('US-151: data de Rumo com ano anterior a 2000 não entra nas datas do roadmap',
+      JSON.stringify([dates[KEY('US-20-ano')].inicio, dates[KEY('US-20-ano')].ultima, dates[KEY('US-21-dois')].inicio, dates[KEY('US-21-dois')].ultima]) === JSON.stringify([null, null, '2029-03-05', '2029-03-05']),
+      JSON.stringify([dates[KEY('US-20-ano')], dates[KEY('US-21-dois')]]));
+
+    events = await sse(s.port);
+    const first = (await state(s.port)).versao, told = changes(events);
+    release('2029-02-20');
+    const pushed = await until(() => changes(events) > told);
+    const second = (await state(s.port)).versao, seen = (await road()).versoes;
+    release('2029-02-20');
+    fs.utimesSync(path.join(a.proj, '.marvin/Releases/1.0.0.md'), new Date(), new Date());
+    const third = (await state(s.port)).versao;
+    check('US-151: data de versão corrigida avisa a tela aberta e sobe a versão 1 vez; regravar igual não sobe',
+      !!pushed && second === first + 1 && third === second && seen[0].data === '2029-02-20', JSON.stringify([first, second, third, seen]));
+  } finally {
+    if (events) events.close();
+    if (s) await stop(s);
+    cleanup(a);
+  }
+}
+
 // ── LAST. The number of checks claimed in the READMEs matches the real one.
 //
 // It has drifted THREE times in this repository: 26 when there were 28, 48 when there

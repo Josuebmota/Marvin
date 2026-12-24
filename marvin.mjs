@@ -3172,7 +3172,7 @@ const roadmapData = (nodes, history) => {
   }
   const durations = [];
   const us = Object.fromEntries(cards.map(n => {
-    const key = chaveOf(n.arq), days = n.rumo.map(r => r.data).filter(d => Number.isFinite(d.getTime())).map(localDay).sort();
+    const key = chaveOf(n.arq), days = n.rumo.map(r => r.data).filter(d => d.getFullYear() >= 2000).map(localDay).sort();   // an earlier year is a typo (NaN fails too)
     let inicio = days[0] || null, fim = null, registro = false;
     if (n.estado === 'concluida') {
       // the folder name finds it, so a moved note keeps its date; two folders of one name go by the whole path
@@ -3308,7 +3308,8 @@ const spendLines = ({ situacao, turns, uses, calls, falhas }, roles, skills) => 
     const at = new Date(t.at);
     if (!Number.isFinite(at.getTime())) { bad++; continue; }
     const dia = localDay(at), papel = !t.meta && !t.side ? 'sessão principal' : roleLabel(t.meta && typeof t.meta.agentType === 'string' ? t.meta.agentType : null, roles);
-    const modelo = /^[a-z0-9][a-z0-9.-]{0,59}$/i.test(t.model) ? t.model : 'outro', price = priceOf(t.model);
+    // an id that may not leave gives only the family word PRICES charged it by, in the same order
+    const modelo = /^[a-z0-9][a-z0-9.-]{0,59}$/i.test(t.model) ? t.model : ['fable', 'mythos', 'opus', 'sonnet', 'haiku'].find(f => String(t.model).includes(f)) || 'outro', price = priceOf(t.model);
     const key = [dia, modelo, papel, t.us].join('\0');
     if (!lines.has(key)) lines.set(key, { dia, modelo, papel, us: t.us, turnos: 0, entrada: 0, resposta: 0, gravar: 0, reler: 0, preco: 0 });
     const line = lines.get(key);
@@ -3351,8 +3352,8 @@ const startPanel = async (port) => {
       const st = computeStatus({ gastos: false, grafo: completo, base: completo, dentro: insideProject });
       const data = panelState(st, { completo, git, base: completo ? staleBase() : null, equipe: panelTeam(tracked) });
       // The gate covers the notes' text too: a new *Por quê* changes an open US page without changing the state.
-      // And what /api/ias answers: its screen reloads on the same event.
-      const next = sha1(JSON.stringify(data) + JSON.stringify(panelAI()) + st.nodes.map(n => { try { return readText(n.arq); } catch { return ''; } }).join('\0'));
+      // And what /api/ias answers and the release dates of /api/roadmap: those screens reload on the same event.
+      const next = sha1(JSON.stringify(data) + JSON.stringify(panelAI()) + JSON.stringify(releaseDates()) + st.nodes.map(n => { try { return readText(n.arq); } catch { return ''; } }).join('\0'));
       reread = textReads - before;
       last = { st, data }; lastError = ''; failedAt = null;
       if (completo) { const live = new Set(sig.files); for (const p of textCache.keys()) if (!live.has(p)) textCache.delete(p); }   // renamed or deleted notes
@@ -7688,6 +7689,7 @@ function panelHtml() {
     <a class="nav" href="#/quadro" data-aba="quadro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z"/></svg><span class="dica">Quadro</span></a>
     <a class="nav" href="#/equipe" data-aba="equipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3 3 0 1 0 0-.01M17 10.5a2.5 2.5 0 1 0 0-.01M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M16.5 14c2.7 0 4.5 2 4.5 5"/></svg><span class="dica">Equipe</span></a>
     <a class="nav" href="#/ias" data-aba="ias"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8zM10 4v4M14 4v4M10 16v4M14 16v4M4 10h4M4 14h4M16 10h4M16 14h4"/></svg><span class="dica">IAs</span></a>
+    <a class="nav" href="#/custos" data-aba="custos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M16 7.5C15 6 9 5.5 8.5 8.5S16 12 15.8 15.5 9 18.5 7.5 16"/></svg><span class="dica">Custos</span></a>
     <a class="nav" href="#/escritorio" data-aba="escritorio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v16M3 21h18M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></svg><span class="dica">Escritório</span></a>
     <a class="nav" href="#/alertas" data-aba="alertas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg><span class="dica">Alertas</span><span class="bolha" id="n-alertas">…</span></a>
   </nav>
@@ -8433,6 +8435,24 @@ html:has(.v-roadmap){scrollbar-gutter:stable}
 @media (max-width:980px){.alas{grid-template-columns:minmax(0,1fr)}.ala{padding:20px 0 0}.ala::before{display:none}.ala::after{height:20px}.ala:first-child .rg{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:719px){.tcards{gap:10px}.tcard{padding:13px;min-height:132px}.tcard>.ico{left:13px;top:13px}.tcard.cheio,.tcard:nth-child(4){grid-column:span 2}.cl{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}.cl .esfq{justify-self:end;grid-column:2;grid-row:1}.cl .trk{grid-column:1;grid-row:2}.cl .num{grid-column:2;grid-row:2}.clh{display:none}.abre2{padding-left:6px}.abre2 dl{grid-template-columns:minmax(0,1fr);gap:8px}.col2,.col2.lado3{grid-template-columns:minmax(0,1fr)}.ctxt{flex-wrap:wrap}.elo{grid-template-columns:minmax(0,1fr);justify-items:center}.ell{border:0;border-left:2px solid var(--linha2);height:20px}.elp{width:100%}.ela{width:100%}.ela li{grid-template-columns:minmax(0,1fr);gap:6px}.ela li::before,.ela li::after{display:none}.elc{margin:0;justify-self:start}.elc:empty{display:none}.elx{flex-wrap:wrap}.elx>div{flex:1 1 180px}}
 @media (max-width:560px){.ala .rg,.ala:first-child .rg,.skis{grid-template-columns:minmax(0,1fr)}}
+
+/* US-151: costs */
+.mp{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr) minmax(0,.86fr);gap:18px;align-items:start}.mpc{display:flex;flex-direction:column;gap:18px;min-width:0}
+.mph{padding:12px 6px 6px}.mph .olho2{font-size:12.5px;font-weight:650;color:var(--muted)}.mph h1{font-size:clamp(32px,3.3vw,46px);line-height:1.06;margin:6px 0 16px}.mph h1 em{display:block;color:var(--azul-t)}.mph .filtros{background:var(--card);box-shadow:var(--sombra);margin:0}
+.mpk{border-radius:22px;padding:20px 22px;color:#fff;box-shadow:var(--sombra);min-width:0}.mpk.rosa{background:linear-gradient(120deg,#35142f,#7d1f55 62%,#a32c68)}.mpk.roxa{background:linear-gradient(120deg,#2b2273,#5130b4)}.mpk.azul{background:linear-gradient(180deg,#161a56,#2443cc)}.mpk.verd{background:linear-gradient(140deg,#142f38,#155a5b)}
+[data-tema=escuro] .mpk.rosa,[data-tema=escuro] .mpk.roxa,[data-tema=escuro] .mpk.azul,[data-tema=escuro] .mpk.verd{background:#12121b;box-shadow:inset 0 0 0 1px var(--line),inset 0 -70px 90px -70px var(--luz)}[data-tema=escuro] .mpk.rosa{--luz:rgba(255,154,98,.5)}[data-tema=escuro] .mpk.roxa{--luz:rgba(139,92,246,.6)}[data-tema=escuro] .mpk.azul{--luz:rgba(84,110,255,.6)}[data-tema=escuro] .mpk.verd{--luz:rgba(61,214,160,.4)}
+.mpt{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:12px;font-size:13px}.mpt h2{font-size:22px;line-height:1.2}
+.graf{position:relative}.graf svg{display:block;width:100%;height:auto}.gbx{stroke:rgba(255,255,255,.3);fill:none;stroke-linecap:round}.gbx.mx{stroke:rgba(255,255,255,.8)}.gbx:hover{stroke:#fff}.gln{fill:none;stroke:#fff;stroke-width:2.600;stroke-linejoin:round}.gln.prv{stroke-dasharray:2 6;stroke-linecap:round}.gar{fill:rgba(255,255,255,.1)}.gpt{fill:#fff;stroke:rgba(255,255,255,.35);stroke-width:9}
+.gdica{position:absolute;transform:translateX(-50%);background:#fff;color:#35142f;border-radius:99px;font-size:12px;padding:3px 11px;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.25)}.eixo{position:relative;display:flex;justify-content:space-between;font-size:12.5px;padding:0 5%;margin-top:-6px}.eixo .ho{position:absolute;transform:translateX(-50%);font-weight:650}.nk{font-size:12px;margin-top:10px;color:rgba(255,255,255,.86)}
+.cort{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:12px}.cort>div{display:grid;grid-row:span 4;grid-template-rows:subgrid;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:13px}.cort strong{font-weight:650;line-height:1.3;font-size:13.5px}.cort b{font:400 25px/1.2 var(--serifa);margin:6px 0 2px}.cort small{font-size:12px;line-height:1.35;color:rgba(255,255,255,.88)}.mini3 svg{width:34px;height:34px;display:block;margin-bottom:8px}
+.azl{display:flex;justify-content:space-between;align-items:center;gap:12px}.gde{font:400 56px/1 var(--serifa)}.azl p{font-size:13px;margin-top:6px}.anz{position:relative;width:122px;height:122px;flex:none}.anz>span{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;line-height:1.2}.anz b{font:400 27px/1 var(--serifa)}
+.fi4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:18px}.fi4>div{background:rgba(12,16,70,.38);border:1px solid rgba(255,255,255,.2);border-radius:13px;padding:8px 9px;font-size:11.5px;line-height:1.25;display:flex;flex-direction:column;justify-content:space-between}.fi4 b{font-size:15px;font-weight:650;margin-top:4px}
+.don em{font-family:var(--serifa);font-size:14.5px}
+.lus li{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 4px;border-top:1px solid var(--line)}.lus strong{font-weight:600;line-height:1.3}.lus b{font-weight:650}.lus .pri{background:var(--rail-on);border:0;border-radius:15px;padding:14px 12px;margin:0 -8px 4px}.lus .pri+li{border-top:0}.lus .sem{border-top-style:dashed}.lus .sem strong{color:var(--muted);font-weight:500}
+.lpp li{display:flex;gap:11px;align-items:center;background:rgba(255,255,255,.1);border-radius:14px;padding:9px 12px;margin-bottom:8px}.lpp li:last-child{margin:0}.lpp .ava{width:32px;height:32px;font-size:11.5px;box-shadow:none;flex:none}.lpp div{flex:1;min-width:0;line-height:1.3}.lpp strong{font-weight:650;display:block}.lpp small{font-size:12px;color:rgba(255,255,255,.86)}.lpp b{font-weight:650}
+.nota-c{font-size:12.5px;color:var(--muted);max-width:100ch}
+@media (max-width:1180px){.mp{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mpc:last-child{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:719px){.mp,.mpc:last-child{grid-template-columns:minmax(0,1fr)}.mpk{padding:17px 15px}.cort{grid-template-columns:minmax(0,1fr)}.cort>div+div{margin-top:12px}.fi4{grid-template-columns:repeat(2,minmax(0,1fr))}.gde{font-size:46px}.mpt{flex-wrap:wrap;gap:2px 12px}}
 @media (max-width:1240px){.inicio{grid-template-columns:minmax(0,1fr)}.lado{position:static;height:auto}}
 @media (min-width:1241px) and (max-width:1500px){
   .app{grid-template-columns:64px minmax(0,1fr);gap:16px}
@@ -9313,12 +9333,12 @@ function panelClient() {
 
   // Screen state (open items, page sizes, scroll) survives F5; it belongs to the browser only.
   const ui = { open: {}, more: {}, scroll: {}, office: { jan: 60, us: '', quem: '', aba: 'ativ' }, team: { modo: 'falta', ab: null },
-    road: { vista: 'us', sem: 4, desl: 0, feitas: true, fios: true, sel: null, selE: null, fec: [] } };
+    road: { vista: 'us', sem: 4, desl: 0, feitas: true, fios: true, sel: null, selE: null, fec: [] }, spend: 30 };
   try { Object.assign(ui, JSON.parse(sessionStorage.getItem('painel') || '{}')); } catch (e) { /* private mode */ }
   function persist() { try { sessionStorage.setItem('painel', JSON.stringify(ui)); } catch (e) { /* private mode */ } }
 
   // ---------- DOM helpers ----------
-  const SVG_TAGS = /^(svg|path|circle|g|ellipse|rect|defs|stop|linearGradient|radialGradient)$/;
+  const SVG_TAGS = /^(svg|path|circle|g|ellipse|rect|defs|stop|linearGradient|radialGradient|title)$/;
   function h(tag, attrs, ...kids) {
     const el = SVG_TAGS.test(tag) ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -9903,7 +9923,7 @@ function panelClient() {
   function graphAge(idade) { return idade === null || idade === undefined ? 'grafo sem data' : idade === 0 ? 'grafo de hoje' : 'grafo com ' + plural(idade, 'dia', 'dias'); }
 
   const backTarget = () => ui.lastList || '#/inicio';
-  const backName = () => ([['#/quadro', 'Quadro'], ['#/roadmap', 'Roadmap'], ['#/epicos', 'Épicos'], ['#/alertas', 'Alertas'], ['#/voce', 'Esperando você'], ['#/escritorio', 'Escritório'], ['#/equipe', 'Equipe'], ['#/ias', 'IAs'], ['#/contexto', 'Contexto']].find(([prefix]) => backTarget().startsWith(prefix)) || [0, 'Início'])[1];
+  const backName = () => ([['#/quadro', 'Quadro'], ['#/roadmap', 'Roadmap'], ['#/epicos', 'Épicos'], ['#/alertas', 'Alertas'], ['#/voce', 'Esperando você'], ['#/escritorio', 'Escritório'], ['#/equipe', 'Equipe'], ['#/ias', 'IAs'], ['#/custos', 'Custos'], ['#/contexto', 'Contexto']].find(([prefix]) => backTarget().startsWith(prefix)) || [0, 'Início'])[1];
   // "Espera" and "Próximo passo": one short card each.
   const callOut = (k, color, ic, label, text) => ({
     k, sig: text, flash: true,
@@ -10388,7 +10408,7 @@ function panelClient() {
       return {
         chave: e.chave, de, ate, aberto: open,
         porNota: !open && ends.some(x => x.note && x.day === ate),
-        deps: [...new Set(mine.flatMap(u => (u.depende || []).map(k => byKey.get(k)?.epico)).filter(k => k && k !== e.chave))]
+        deps: [...new Set(mine.flatMap(u => needsOf(u, us).map(k => byKey.get(k)?.epico)).filter(k => k && k !== e.chave))]
       };
     });
   }
@@ -10407,6 +10427,69 @@ function panelClient() {
     const dashed = p.vale ? 'Barra tracejada: previsão de ' + p.dias + (p.dias === 1 ? ' dia' : ' dias') + ' por US, porque ' + p.dentro + '% das ' + p.base + ' concluídas terminaram nesse prazo, contando que você destrave hoje.'
       : 'Barra tracejada: só a ordem. Ainda há poucas US concluídas para estimar prazo.';
     return full + ' ' + dashed;
+  }
+  // ----- costs (US-151): the lines of /api/custos added up for one period -----
+  const lineValue = l => l.entrada + l.resposta + l.gravar + l.reler;
+  const usNumber = id => Number((/\d+/.exec(id || '') || [0])[0]);
+  // under one cent is not nothing; from 100 up, no cents
+  const dollars = v => v > 0 && v < .01 ? '< $0,01' : '$' + (v >= 100 ? Math.round(v).toLocaleString('pt-BR') : v.toFixed(2).replace('.', ','));
+  // a slice that exists is never "0%"
+  const shareText = (v, total) => v > 0 && v < total / 100 ? '< 1%' : Math.round(100 * v / total) + '%';
+  function spendView(linhas, n, hoje, primeiroDia) {
+    const end = dayOf(hoje), start = end - n + 1, first = primeiroDia ? dayOf(primeiroDia) : null;
+    const dias = Array.from({ length: n }, (_, i) => ({ dia: start + i, v: 0 }));
+    const partes = [['Ler do cache', 'reler'], ['Gravar no cache', 'gravar'], ['Escrever resposta', 'resposta'], ['Entrada nova', 'entrada']].map(([nome, campo]) => ({ nome, campo, v: 0 }));
+    const models = new Map(), roles = new Map(), cards = new Map();
+    const add = (map, k, v) => map.set(k, (map.get(k) || 0) + v);
+    let total = 0, antes = 0, semUs = 0, semPreco = 0, costly = 0, fixed = 0, loose = 0;
+    for (const l of linhas) {
+      const d = dayOf(l.dia), v = lineValue(l);
+      if (!(d >= start - n && d <= end)) continue;
+      if (d < start) { antes += v; continue; }
+      dias[d - start].v += v;
+      total += v;
+      for (const p of partes) p.v += l[p.campo];
+      const family = familyOf(l.modelo);
+      add(models, family || 'Outros', v);
+      if (!family && !/mythos/i.test(l.modelo)) semPreco += v;   // mythos has its own price
+      add(roles, l.papel, v);
+      if (l.us) {
+        const num = usNumber(l.us), card = cards.get(num) || { num, id: l.us, v: 0 };
+        card.v += v;
+        cards.set(num, card);
+      } else semUs += v;
+      if (l.papel === 'sessão principal' && (family === 'Opus' || family === 'Fable' || /mythos/i.test(l.modelo))) costly += v;
+      if (l.papel === 'ajudante sem papel') loose += v;
+      fixed += Math.min(l.fixo, l.reler);   // priced with today's size: never above what was really re-read
+    }
+    const top = (a, b) => b.v - a.v;
+    // compared only when the records reach the start of the period before and something was spent in it
+    const semBase = first === null || first >= start ? 'inicio' : first > start - n ? 'parcial' : antes > 0 ? null : 'zerado';
+    return {
+      dias, total, antes, semBase,
+      dif: semBase ? null : Math.round(100 * (total / antes - 1)),
+      media: total / Math.max(1, end - Math.max(start, first === null ? start : first) + 1),
+      caro: total > 0 ? dias.reduce((a, x) => x.v > a.v ? x : a) : null,
+      partes,
+      modelos: [...FAMILIES, 'Outros'].filter(k => models.get(k) > 0).map(nome => ({ nome, v: models.get(nome) })),
+      papeis: [...roles].map(([nome, v]) => ({ nome, v })).sort(top),
+      us: [...cards.values()].sort(top), semUs,
+      cortes: [{ tipo: 'principal', v: costly }, { tipo: 'contexto', v: fixed }, { tipo: 'sem-papel', v: loose }].sort(top),
+      semPreco
+    };
+  }
+  // Mean cost, over all their records, of the US git saw concluded in the period. Two cards with one number cannot be told apart.
+  function spendPerDone(linhas, cards, road, n, hoje) {
+    if (road.semTroca) return null;
+    const end = dayOf(hoje), cost = new Map(), count = new Map();
+    for (const l of linhas) if (l.us) cost.set(usNumber(l.us), (cost.get(usNumber(l.us)) || 0) + lineValue(l));
+    for (const u of cards) count.set(usNumber(u.id), (count.get(usNumber(u.id)) || 0) + 1);
+    const done = cards.filter(u => {
+      const d = u.estado === 'concluida' && road.us[u.chave];
+      return !!d && !!d.fim && dayOf(d.fim) > end - n && dayOf(d.fim) <= end;
+    });
+    const measured = done.filter(u => count.get(usNumber(u.id)) === 1 && cost.has(usNumber(u.id)));
+    return measured.length ? { media: measured.reduce((t, u) => t + cost.get(usNumber(u.id)), 0) / measured.length, k: measured.length, n: done.length } : null;
   }
   // pure:end
 
@@ -11425,7 +11508,7 @@ function panelClient() {
 
   // ---------- context, team and AIs (US-151) ----------
   // What a screen asks for besides the state, only while it is open.
-  const NEEDS = { equipe: ['custos'], ias: ['ias', 'custos'], roadmap: ['roadmap'] };
+  const NEEDS = { equipe: ['custos'], ias: ['ias', 'custos'], custos: ['custos', 'roadmap'], roadmap: ['roadmap'] };
   const extra = { ias: { data: null, seq: 0, error: false }, custos: { data: null, seq: 0, error: false }, roadmap: { data: null, seq: 0, error: false } };
   async function loadExtra(name) {
     const x = extra[name], seq = ++x.seq;
@@ -11807,6 +11890,135 @@ function panelClient() {
     wide('ias', [head, fatherItem(ai), matrixItem(data.equipe, ai, use), orbitItem(rows, use), modelsItem(ai, rows, newerThanMap(ran, ai.modelos.map(m => m.modelo)))], live);
   }
 
+  // ---------- costs (US-151) ----------
+  const PERIODS = [7, 30, 90];
+  // colour, second line and icon of each family on "Por modelo"
+  const MODEL_LOOK = { Opus: ['roxo', 'julgar e decidir', 'voce'], Sonnet: ['azul', 'fazer e verificar', 'play'], Haiku: ['ceu', 'achar', 'lista'],
+    Fable: ['ambar', 'julgar e decidir', 'voce'], Outros: ['cinza', 'sem preço na tabela, contado como Opus', 'lista'] };
+  const CUTS = { principal: ['Conversa principal em modelo caro', () => 'Deixe o modelo caro só para julgar'],
+    contexto: ['Contexto lido em toda sessão', () => (data.contexto ? decimal(data.contexto.total) + ' tokens antes da 1ª palavra; ' : '') + 'estimativa com o tamanho de hoje'],
+    'sem-papel': ['Trabalho sem papel definido', () => 'Chame um papel do projeto'] };
+  const NO_BASE = { inicio: 'Desde o começo da medição.', zerado: 'Nada gasto no período anterior.', parcial: 'Sem período anterior completo para comparar.' };
+  const trendText = view => view.semBase ? NO_BASE[view.semBase] : view.dif === 0 ? 'Igual a antes.' : (view.dif < 0 ? 'Menos ' : 'Mais ') + Math.abs(view.dif) + '% que antes.';
+  // The five dearest US and, always, what belongs to none.
+  function spendUsRows(view, cards) {
+    return view.us.slice(0, 5).map(x => {
+      const mine = cards.filter(u => usNumber(u.id) === x.num);
+      return { id: x.id, name: mine.length === 1 ? usName(mine[0].titulo) : mine.length ? '' : 'fora do plano', v: x.v };
+    }).concat({ id: 'sem US', name: 'Conversa fora de uma US', v: view.semUs });
+  }
+  function spendNote(d) {
+    const month = new Date(d.precosDe + '-01T00:00:00Z').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return 'Estimativa: o que esses tokens custariam na API, pela tabela de preços de ' + month + '. Quem usa assinatura não paga este valor. O consumo é medido nas transcrições do Claude Code; Codex e Gemini ficam de fora.'
+      + (d.primeiroDia ? ' Só os registros que ainda estão nesta máquina, desde ' + d.primeiroDia.slice(8) + '/' + d.primeiroDia.slice(5, 7) + '.' : '')
+      + (d.falhas ? ' ' + d.falhas + (d.falhas === 1 ? ' registro não pôde ser lido.' : ' registros não puderam ser lidos.') : '')
+      + (d.medidoEm ? ' Medido às ' + new Date(d.medidoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.' : '');
+  }
+  function spendHead(n, title, em) {
+    return { k: 'head', sig: [n, title, em], make: () => h('header', { class: 'mph' }, h('p', { class: 'olho2', text: 'Custos' }),
+      h('h1', { tabindex: '-1', 'data-f': 'titulo' }, title, em ? ' ' : null, em ? h('em', { text: em }) : null),
+      h('div', { class: 'filtros' }, PERIODS.map(k => h('button', { type: 'button', 'data-f': 'dias-' + k, 'aria-pressed': String(k === n), text: k + ' dias', onclick: () => { ui.spend = k; persist(); render(false); } })))) };
+  }
+  // A card of the screen: without `body` it is only its frame, while the records are read.
+  const darkCard = (k, color, title, aside, sig, body) => ({ k, sig: [!!body, aside, sig],
+    make: () => h('section', { class: 'mpk ' + color }, h('div', { class: 'mpt' }, h('h2', { text: title }), aside ? h('span', { text: aside }) : null), body ? body() : null) });
+  const lightCard = (k, title, sub, sig, body) => ({ k, sig: [!!body, sub, sig],
+    make: () => h('section', { class: 'cartao' }, h('div', { class: 'tcab' }, h('div', null, h('h2', { text: title }), sub ? h('p', { text: sub }) : null)), body ? body() : null) });
+  // Bar: the day. Line: the running sum. Dotted: if it goes on at that average.
+  function dayChart(view) {
+    const n = view.dias.length, W = 560, H = 200, PX = 30, next = Math.max(2, Math.round(n / 7)), slots = n + next, top = view.caro;
+    const x = i => PX + (W - 2 * PX) * (i + .5) / slots, yb = v => H - 26 - v / top.v * 70;
+    let sum = 0;
+    const cum = view.dias.map(d => sum += d.v), end = sum + view.media * next, y = v => H - 40 - v / end * (H - 72);
+    const points = cum.map((v, i) => x(i).toFixed(1) + ' ' + y(v).toFixed(1)), at = view.dias.indexOf(top), width = Math.max(2, (W - 2 * PX) / slots * .58);
+    const svg = h('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Gasto por dia: total ' + dollars(view.total) + ', dia mais caro ' + dollars(top.v) + ' em ' + dayText(top.dia) },
+      view.dias.map((d, i) => d.v > 0 && h('path', { d: 'M' + x(i) + ' ' + (H - 26) + 'V' + yb(d.v), class: i === at ? 'gbx mx' : 'gbx', 'stroke-width': width }, h('title', { text: dayText(d.dia) + ': ' + dollars(d.v) }))),
+      h('path', { d: 'M' + points[0] + 'L' + points.join('L') + 'L' + x(n - 1) + ' ' + (H - 26) + 'L' + x(0) + ' ' + (H - 26) + 'Z', class: 'gar' }),
+      h('path', { d: 'M' + points.join('L'), class: 'gln' }),
+      h('path', { d: 'M' + points[n - 1] + 'L' + x(slots - 1) + ' ' + y(end), class: 'gln prv' }),
+      h('circle', { cx: x(n - 1), cy: y(sum), r: 6, class: 'gpt' }));
+    const tip = h('span', { class: 'gdica' }, 'Mais caro ', h('b', { text: dollars(top.v) }), ' ' + dayText(top.dia));
+    tip.style.left = Math.min(74, Math.max(20, x(at) / W * 100)) + '%';
+    tip.style.top = (yb(top.v) - 34) / H * 100 + '%';
+    const today = h('span', { class: 'ho', text: 'Hoje' });
+    today.style.left = x(n - 1) / W * 100 + '%';
+    return [h('div', { class: 'graf' }, svg, tip), h('div', { class: 'eixo' }, h('span', { text: dayText(view.dias[0].dia) }), today),
+      h('p', { class: 'nk', text: 'Barra: o dia. Linha: a soma. Pontilhado: se seguir nessa média.' })];
+  }
+  function cutBody(view) {
+    return [h('div', { class: 'cort' }, view.cortes.map(c => h('div', null, h('span', { class: 'mini3' }, ringlet(100 * c.v / view.total, 'ambar')),
+      h('strong', { text: CUTS[c.tipo][0] }), h('b', { text: dollars(c.v) }), h('small', { text: CUTS[c.tipo][1]() })))),
+    h('p', { class: 'nk', text: 'Um pode estar dentro do outro: não some.' })];
+  }
+  function accountBody(view) {
+    const read = view.partes[0].v, share = read / view.total;
+    return [h('div', { class: 'azl' }, h('div', null, h('b', { class: 'gde', text: dollars(read) }), h('p', null, 'só relendo a conversa', h('br'), 'a cada resposta')),
+      h('div', { class: 'anz' }, h('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }, arc(41, 8, 0, 1, 'rgba(255,255,255,.22)'), share > 0 ? arc(41, 8, 0, share, '#fff', 'round') : null),
+        h('span', null, h('b', { text: shareText(read, view.total) }), 'da conta'))),
+    h('div', { class: 'fi4' }, view.partes.map(p => h('div', null, h('span', { text: p.nome }), h('b', { text: dollars(p.v) }))))];
+  }
+  function modelBody(view) {
+    let from = 0;
+    const ring = h('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }, arc(41, 9, 0, 1, 'var(--track)'), view.modelos.map(m => {
+      const f = m.v / view.total, piece = arc(41, 9, from + .012, from + Math.max(.02, f - .012), 'var(--' + MODEL_LOOK[m.nome][0] + ')');
+      from += f;
+      return piece;
+    }));
+    return [h('div', { class: 'don' }, ring, h('div', null, h('b', { text: dollars(view.total) }), h('span', { text: view.dias.length + ' dias' }), h('em', { text: '≈ na API' }))),
+      h('ul', { class: 'lm' }, view.modelos.map(m => {
+        // "counted as Opus" only when the whole line was
+        const [color, what, mark] = MODEL_LOOK[m.nome], note = m.nome === 'Outros' && view.semPreco !== m.v ? '' : what;
+        return h('li', { class: 'c-' + color }, h('span', { class: 'ico' }, icon(mark)), h('div', null,
+          h('div', { class: 'l' }, h('strong', null, m.nome, note ? h('small', { text: ' · ' + note }) : null), h('span', null, h('b', { text: dollars(m.v) }), ' ' + shareText(m.v, view.total))),
+          fill(100 * m.v / view.total)));
+      }))];
+  }
+  const usCostList = rows => h('ul', { class: 'lus' }, rows.map((r, i) => h('li', { class: r.id === 'sem US' ? 'sem' : i ? null : 'pri' },
+    h('span', { class: 'id', text: r.id }), h('strong', { text: r.name }), h('b', { text: dollars(r.v) }))));
+  // Six roles, and the rest in one line.
+  function roleList(view) {
+    const rest = view.papeis.slice(6), rows = view.papeis.slice(0, 6);
+    if (rest.length) rows.push({ nome: 'outros ' + rest.length, v: rest.reduce((t, r) => t + r.v, 0), more: rest.length });
+    return h('ul', { class: 'lpp' }, rows.map(r => h('li', null, r.more ? h('span', { class: 'ava c-cinza', text: '+' + r.more }) : badge(r.nome),
+      h('div', null, h('strong', { text: r.nome }), h('small', { text: shareText(r.v, view.total) + ' do total' })), h('b', { text: dollars(r.v) }))));
+  }
+  function viewCosts(live) {
+    const x = extra.custos, answer = x.data, state = answer && answer.situacao, n = PERIODS.includes(ui.spend) ? ui.spend : 30;
+    const view = state === 'ok' ? spendView(answer.linhas, n, answer.hoje, answer.primeiroDia) : null;
+    const retry = () => h('button', { type: 'button', class: 'botao', 'data-f': 'tentar', text: 'Tentar de novo', onclick: () => loadExtra('custos') });
+    const message = (text, again, k = 'msg') => ({ k, sig: [text, again], make: () => h('section', { class: 'cartao' }, h('p', { text }), again ? retry() : null) });
+    // no numbers to show: one line says why
+    const why = x.error && !view ? ['Não foi possível ler os custos.', true]
+      : state === 'ilegivel' ? ['Não foi possível ler os registros do Claude Code.', true]
+        : state === 'sem-registro' ? ['Nenhum registro do Claude Code deste projeto nesta máquina.', false]
+          : view && !view.total ? ['Nada medido neste período.', false] : null;
+    const stale = x.error && view ? message('Não foi possível atualizar; estes são os números da última leitura.', true, 'velho') : null;
+    if (why) return wide('custos', [spendHead(n, 'Custos', ''), stale, message(...why)], live);
+    const read = answer && answer.progresso;
+    const head = view ? spendHead(n, 'Os últimos ' + n + ' dias custaram ' + dollars(view.total) + '.', trendText(view))
+      : spendHead(n, 'Os últimos ' + n + ' dias', 'Calculando: lendo os registros' + (read ? ', ' + (read.total ? Math.min(100, Math.floor(100 * read.lidos / read.total)) : 0) + '%' : ''));
+    const road = view && extra.roadmap.data;
+    const mean = road ? spendPerDone(answer.linhas, data.us, trusted(road), n, answer.hoje) : null;
+    const meanText = mean ? 'Custo total médio de ' + dollars(mean.media) + ' por US concluída no período (' + mean.k + ' de ' + mean.n + ' medidas)' : '';
+    const rows = view ? spendUsRows(view, data.us) : null;
+    const mpc = (k, items) => ({ k, make: () => h('div', { class: 'mpc' }), update: el => sync(el, items, live) });
+    wide('custos', [
+      stale,
+      { k: 'mp', make: () => h('div', { class: 'mp' }), update: el => sync(el, [
+        mpc('c1', [head,
+          darkCard('dia', 'rosa', 'Gasto por dia', view && 'média de ' + dollars(view.media) + ' por dia', view && [view.dias, view.media], view && (() => dayChart(view))),
+          darkCard('corte', 'roxa', 'Onde dá para cortar', view && 'do maior para o menor', view && [view.cortes, view.total, data.contexto && data.contexto.total], view && (() => cutBody(view)))]),
+        mpc('c2', [
+          darkCard('conta', 'azul', 'Do que é feita a conta', '', view && [view.partes, view.total], view && (() => accountBody(view))),
+          lightCard('modelo', 'Por modelo', 'Quem consumiu', view && [view.modelos, view.total, n, view.semPreco], view && (() => modelBody(view)))]),
+        mpc('c3', [
+          lightCard('caras', 'US mais caras', meanText, rows, view && (() => usCostList(rows))),
+          darkCard('papel', 'verd', 'Por papel', '', view && [view.papeis, view.total], view && (() => roleList(view)))])
+      ], live) },
+      view ? { k: 'nota', sig: [answer.precosDe, answer.primeiroDia, answer.falhas, answer.medidoEm], make: () => h('p', { class: 'nota-c', text: spendNote(answer) }) } : null
+    ], live);
+  }
+
   // ---------- roadmap (US-151) ----------
   const phone = window.matchMedia('(max-width:719px)');
   const place = (el, left, width) => {
@@ -11834,7 +12046,8 @@ function panelClient() {
   const foldRoad = k => setRoad({ fec: ui.road.fec.includes(k) ? ui.road.fec.filter(x => x !== k) : ui.road.fec.concat(k) });
   function roadHead() {
     const c = data.contagem, valid = c.total - c.cancelada;
-    const worst = data.us.filter(isOpen).map(u => ({ u, n: unlocks(data.us, u.chave).length })).sort((a, b) => b.n - a.n)[0];
+    const open = data.us.filter(isOpen), needed = open.map(u => needsOf(u, data.us));
+    const worst = open.map(u => ({ u, n: needed.filter(list => list.includes(u.chave)).length })).sort((a, b) => b.n - a.n)[0];
     const hold = worst && worst.n ? [worst.u.chave, usLabel(worst.u), worst.n, worst.u.epico || NO_EPIC] : null;
     return pageHead('tit', 'Roadmap', 'O que foi feito e', 'o que vem', '', () => h('div', { class: 'minis road' },
       valid ? h('div', { class: 'mini2 c-verde' }, ringlet(Math.floor(100 * c.concluida / valid), 'verde'), h('span', null, 'Concluídas', h('b', { text: c.concluida + ' de ' + valid }))) : null,
@@ -12009,11 +12222,13 @@ function panelClient() {
     // releases: the name goes left when the next one is close; one that does not fit there stays only in the title
     const marks = () => {
       let taken = 0;   // right edge of the last name written on the right; 0 is the edge of the window
+      const now = todayX === null ? null : (today - w.t0) * w.px;
+      const underToday = (from, to) => now !== null && to > now - 22 && from < now + 22;   // the "Hoje" pill over the line of today
       return releases.map((r, i) => {
         const at = (r.t - w.t0) * w.px, next = releases[i + 1] ? (releases[i + 1].t - r.t) * w.px : Infinity, previous = i ? (r.t - releases[i - 1].t) * w.px : Infinity;
-        const left = next < 70;
+        const left = next < 70 || underToday(at + 12, at + 46);
         // a name on the right never meets another: the next release is 70 px or more away
-        const bare = left && (previous < 50 || at - 46 < taken);
+        const bare = left && (previous < 50 || at - 46 < taken || underToday(at - 46, at - 8));
         if (!left) taken = at + 46;
         return place(h('span', { class: 'marco' + (left && !bare ? ' esq' : ''), title: 'release ' + r.nome + ', ' + dayText(r.t) }, h('i', { class: 'los' }), bare ? null : h('b', { text: r.nome })), x(r.t) + 50 / w.n);
       });
@@ -12322,7 +12537,7 @@ function panelClient() {
       if (a.dataset.aba === lit) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
-    const view = { inicio: 'Início', roadmap: 'Roadmap', quadro: 'Quadro', epicos: 'Por épico', alertas: 'Alertas', voce: 'Esperando você', escritorio: 'Escritório', contexto: 'Contexto fixo', equipe: 'Equipe', ias: 'IAs' }[route.view]
+    const view = { inicio: 'Início', roadmap: 'Roadmap', quadro: 'Quadro', epicos: 'Por épico', alertas: 'Alertas', voce: 'Esperando você', escritorio: 'Escritório', contexto: 'Contexto fixo', equipe: 'Equipe', ias: 'IAs', custos: 'Custos' }[route.view]
       || (usData && usKey === route.key ? usLabel(usData.us) : 'US');
     const project = data ? data.projeto : 'Marvin';
     document.title = view + ' · ' + project + ' · Marvin';
@@ -12443,7 +12658,7 @@ function panelClient() {
     const anchors = live ? anchorList() : [];
     const focus = focusMark();
     const lefts = scrollLefts();
-    ({ inicio: viewInicio, roadmap: viewRoadmap, quadro: viewBoard, epicos: viewEpics, alertas: viewAlerts, voce: viewVoce, escritorio: viewOffice, contexto: viewContext, equipe: viewTeam, ias: viewAIs, us: viewUs })[route.view](live);
+    ({ inicio: viewInicio, roadmap: viewRoadmap, quadro: viewBoard, epicos: viewEpics, alertas: viewAlerts, voce: viewVoce, escritorio: viewOffice, contexto: viewContext, equipe: viewTeam, ias: viewAIs, custos: viewCosts, us: viewUs })[route.view](live);
     renderDrawer();
     restoreLefts(lefts);
     restoreFocus(focus);
@@ -12560,7 +12775,7 @@ function panelClient() {
     source = new EventSource('/api/eventos');
     const update = () => { setOffline(false); refresh(); loadUs(); loadActivity(); loadDrawer(); };
     source.addEventListener('ola', () => { update(); loadNeeds(); });
-    source.addEventListener('mudou', () => { update(); if (route.view === 'ias' || route.view === 'roadmap') loadExtra(route.view); });
+    source.addEventListener('mudou', () => { update(); (NEEDS[route.view] || []).filter(name => name !== 'custos').forEach(loadExtra); });   // the cost has its own event
     source.addEventListener('custos', () => { if ((NEEDS[route.view] || []).includes('custos')) loadExtra('custos'); });
     source.addEventListener('atividade', () => { setOffline(false); loadActivity(); });
     source.onerror = () => {
@@ -12579,7 +12794,7 @@ function panelClient() {
 
   // ---------- routes ----------
   function parseRoute() {
-    const m = /^#\/(inicio|roadmap|quadro|epicos|alertas|voce|contexto|equipe|ias|escritorio|us)(?:\/(.*))?$/.exec(location.hash);
+    const m = /^#\/(inicio|roadmap|quadro|epicos|alertas|voce|contexto|equipe|ias|custos|escritorio|us)(?:\/(.*))?$/.exec(location.hash);
     if (!m || (m[1] === 'us' && !m[2])) return { view: 'inicio', key: null };
     let key = null;
     if (m[2]) { try { key = decodeURIComponent(m[2]); } catch (e) { key = m[2]; } }

@@ -423,6 +423,11 @@ as skills; **IAs** mostra o provedor pai, os auxiliares, o modelo de cada degrau
 projeto; **Contexto fixo** (o anel do trilho, ou o pé da página no celular) lista o que entra em toda
 sessão e quanto do teto isso ocupa.
 
+**Custos** mostra o que os registros custaram nos últimos 7, 30 ou 90 dias: o gasto por dia, as
+quatro partes da conta, onde dá para cortar e a divisão por modelo, papel e US. É a mesma estimativa
+a preço de API de cima, medida quando a tela é aberta (a primeira vez leva alguns segundos) e nunca
+gravada em disco.
+
 No topo do quadro, a linha **Atividade** diz quantos estão trabalhando; aberta, mostra quem trabalhou hoje e quem está trabalhando agora: a sessão
 principal, os subagentes e os agentes de workflow, cada um com papel, ação atual, US quando dá para
 saber, início, fim e duração. Lê os registros do Claude Code deste projeto
@@ -431,9 +436,9 @@ A Atividade não leva pedido, resposta, comando, nome de arquivo, id de sessão 
 agente que não é do time deste projeto aparece como `outro`. "trabalhando" exige um registro com
 menos de 2 minutos; sem prova de que o agente terminou, a tela diz há quanto tempo está sem sinal.
 Sessões abertas em worktree ou subpasta, e outras ferramentas, não aparecem. À parte, `/api/custos`
-serve o custo estimado desses registros (por dia, modelo, papel e US), medido só quando pedido;
-ainda não há tela de custo (a Equipe tira dele quantas vezes cada skill rodou e
-quantas chamadas saíram da sessão principal).
+serve o custo estimado desses registros (por dia, modelo, papel e US), medido só quando pedido,
+para a tela Custos; a Equipe tira dele quantas vezes cada skill rodou e quantas chamadas saíram da
+sessão principal.
 
 ## Flags
 
@@ -865,7 +870,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-1135 verificações, zero dependência. Cobre os invariantes que protegem o disco
+1156 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:
