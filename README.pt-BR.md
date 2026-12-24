@@ -400,6 +400,41 @@ quando uma nota, um commit ou o grafo muda. Escuta só em 127.0.0.1, recusa outr
 e outra origem, e não grava nada. A porta é fixa pelo nome da pasta do projeto; ocupada, ele diz
 por quem e sai, sem trocar sozinho. Não há senha: quem está na mesma máquina consegue ler.
 
+Abre no **Início** (o que está andando, o que espera por você, as etapas de cada US aberta). O
+**Escritório** desenha o time como um escritório: uma mesa por papel, em três vistas (esperando
+você, trabalhando agora, onde cada US parou), com os registros do dia e as skills do projeto.
+Ninguém aparece fazendo o que os registros ou as notas não provam. Personagens e móveis são do
+[Habblaud](https://github.com/marmottajr/habblaud), de Márcio Junior, licença MIT, levados dentro
+do `marvin.mjs` com o texto da licença.
+
+As outras telas são **Quadro** (uma coluna por estado aberto; concluídas e canceladas juntas na
+última), **Alertas**, uma página por US e **Esperando
+você** (as US que só andam com uma resposta ou ação sua). O link de uma US abre uma gaveta lateral
+em qualquer tela.
+
+**Roadmap** é uma linha do tempo por US ou por épico: barra cheia é data real (git e notas),
+tracejada é previsão pelo tempo que levaram as US que o git viu serem concluídas, encadeada pelo que
+cada uma precisa (`depende`, ou a US citada em `espera`); com menos de 10 delas mostra a ordem e
+nenhuma data. Data que não é de conclusão nunca é chamada assim. A lista de épicos, com cada épico e
+suas features, abre pelo Início.
+
+**Equipe** mostra os cargos, quem chama quem, as etapas que cada papel tem pela frente ou já fez, e
+as skills; **IAs** mostra o provedor pai, os auxiliares, o modelo de cada degrau e os modelos do
+projeto; **Contexto fixo** (o anel do trilho, ou o pé da página no celular) lista o que entra em toda
+sessão e quanto do teto isso ocupa.
+
+No topo do quadro, a linha **Atividade** diz quantos estão trabalhando; aberta, mostra quem trabalhou hoje e quem está trabalhando agora: a sessão
+principal, os subagentes e os agentes de workflow, cada um com papel, ação atual, US quando dá para
+saber, início, fim e duração. Lê os registros do Claude Code deste projeto
+(`~/.claude/projects/<este projeto>`), só enquanto o painel está sendo olhado, e não grava nada.
+A Atividade não leva pedido, resposta, comando, nome de arquivo, id de sessão nem custo; um nome de
+agente que não é do time deste projeto aparece como `outro`. "trabalhando" exige um registro com
+menos de 2 minutos; sem prova de que o agente terminou, a tela diz há quanto tempo está sem sinal.
+Sessões abertas em worktree ou subpasta, e outras ferramentas, não aparecem. À parte, `/api/custos`
+serve o custo estimado desses registros (por dia, modelo, papel e US), medido só quando pedido;
+ainda não há tela de custo (a Equipe tira dele quantas vezes cada skill rodou e
+quantas chamadas saíram da sessão principal).
+
 ## Flags
 
 <details>
@@ -438,7 +473,8 @@ por quem e sai, sem trocar sozinho. Não há senha: quem está na mesma máquina
                   frontmatter, mais uma linha no Rumo. Mesma espera = não escreve nada;
                   outra espera = troca só o `espera:`. Nunca cria a US
    --ativa        o caminho de volta: `estado: ativa`, sem espera/desde, linha no Rumo
---painel          sobe o painel vivo deste projeto em 127.0.0.1, só leitura, até Ctrl+C
+--painel          sobe o painel vivo deste projeto em 127.0.0.1, só leitura, até Ctrl+C;
+                  inclui quem está trabalhando agora, pelos registros do Claude Code do projeto
    --porta=<n>    outra porta (0 = uma livre); a padrão é fixa pelo nome da pasta do projeto
 --higiene         portão só leitura para CI ou hook: sai 1, com uma linha por achado
                   (`arquivo:linha: motivo — o que fazer`), quando a nota lista US concluída
@@ -829,7 +865,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-974 verificações, zero dependência. Cobre os invariantes que protegem o disco
+1135 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:

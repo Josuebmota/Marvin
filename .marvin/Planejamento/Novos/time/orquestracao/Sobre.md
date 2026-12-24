@@ -18,6 +18,11 @@ pai: ../Sobre.md
 - [US-138-tema-produto-play-lei-br-e-venda](US-138-tema-produto-play-lei-br-e-venda/Sobre.md)
 - [US-140-devolucao-curta-do-subagente](US-140-devolucao-curta-do-subagente/Sobre.md)
 - [US-143-papel-so-leitura-so-por-texto](US-143-papel-so-leitura-so-por-texto/Sobre.md)
+- [US-152-cargo-nasce-na-atividade](US-152-cargo-nasce-na-atividade/Sobre.md)
+- [US-154-pacote-de-contexto-por-atividade](US-154-pacote-de-contexto-por-atividade/Sobre.md)
+- [US-155-janela-de-contexto](US-155-janela-de-contexto/Sobre.md)
+- [US-157-agente-nasce-reescrito](US-157-agente-nasce-reescrito/Sobre.md)
+- [US-160-auxiliares-por-atividade](US-160-auxiliares-por-atividade/Sobre.md)
 
 ## Rumo
 - **15/10/2026** — aberta com a arquitetura [equipe-barata](../../../../Contexto/Arquitetura/equipe-barata.md).

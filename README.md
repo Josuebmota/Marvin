@@ -403,6 +403,40 @@ itself when a note, a commit or the graph changes. It listens only on 127.0.0.1,
 if it is taken, it says by whom and exits instead of moving. There is no password: anyone on the
 same machine can read it.
 
+It opens on **Início** (what is moving, what waits for you, the stages of each open US). **Escritório**
+draws the team as an office: one desk per role, in three views (waiting for you, working now,
+where each US stopped), with the day's records and the skills of the project. Nobody is shown
+doing something that the records or the notes do not prove. Characters and furniture come from
+[Habblaud](https://github.com/marmottajr/habblaud), by Márcio Junior, MIT license, carried inside
+`marvin.mjs` with the license text.
+
+The other screens are **Quadro** (one column per open state; concluded and cancelled US share the
+last one), **Alertas**, a page per US and **Esperando
+você** (the US that only move with an answer or an action of yours). A link to a US opens a side
+drawer on any screen.
+
+**Roadmap** is a timeline by US or by epic: a solid bar is a real date (git and the notes), a dashed
+one is a forecast from how long took the US that git saw being concluded, chained by what each one
+needs (`depende`, or the US its `espera` names); with fewer than 10 of them it shows the order and no
+date. A date that is not a conclusion is never called one. The list of epics, with each epic and its
+features, opens from Início.
+
+**Equipe** shows the roles, who calls whom, the stages each role has ahead or done, and the skills;
+**IAs** shows the parent tool, the helpers, the model of each degree and the models of the project;
+**Contexto fixo** (the ring on the rail, or the footer on a phone) lists what enters every session and
+how much of the ceiling it takes.
+
+At the top of the board, the **Atividade** line says how many are working; open, it shows who worked today and who is working now: the main
+session, sub-agents and workflow agents, each with role, current action, US when known, start, end
+and duration. It reads this project's Claude Code records (`~/.claude/projects/<this project>`),
+only while the panel is being looked at, and writes nothing. Atividade carries no prompt, reply,
+command, file name, session id or cost; an agent name that is not in this project's team shows as
+`outro`. "trabalhando" needs a record less than 2 minutes old; with no proof that an agent ended, it
+says for how long it has been silent. Sessions opened in a worktree or subfolder, and other tools,
+do not appear. Apart from it, `/api/custos` serves the estimated cost of these records (per day,
+model, role and US), measured only when asked; there is no cost screen yet (Equipe takes from it how often
+each skill ran and how many calls came from the main session).
+
 ## Flags
 
 <details>
@@ -442,7 +476,8 @@ same machine can read it.
                   the frontmatter plus a line in the Rumo. Same espera = nothing written;
                   another espera = only `espera:` changes. Never creates the US
    --ativa        the way back: `estado: ativa`, espera/desde removed, line in the Rumo
---painel          serves the live panel of this project on 127.0.0.1, read-only, until Ctrl+C
+--painel          serves the live panel of this project on 127.0.0.1, read-only, until Ctrl+C;
+                  includes who is working now, from this project's Claude Code records
    --porta=<n>    another port (0 = any free one); the default is fixed per project folder name
 --higiene         read-only gate for CI or a hook: exits 1 with one line per finding
                   (`file:line: reason — fix`) when the note lists a concluida or cancelada
@@ -842,7 +877,7 @@ rather than final text.
 node teste.mjs
 ```
 
-974 checks, no dependencies. It covers the invariants that protect other
+1135 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

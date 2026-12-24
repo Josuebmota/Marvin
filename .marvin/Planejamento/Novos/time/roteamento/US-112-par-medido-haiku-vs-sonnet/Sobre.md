@@ -1,7 +1,7 @@
 ---
 tipo: us
 estado: pausada
-espera: o dono decidir rodar a medição, junto da etapa 3 da US-114
+espera: US-155: a etapa do dev-back é a tarefa do par
 desde: 21/12/2026
 pai: ../Sobre.md
 ---
@@ -43,6 +43,7 @@ Nenhuma por enquanto.
 
 - **10/12/2026** — o dono aceitou a US-114 como a US do par ("Sim, aceito"). Sem ❓ aberta. Regra de execução: ao pegar a US-114, a etapa 3 **não** roda uma vez só: roda nos dois braços desta US (Haiku · alto e Sonnet · alto, worktrees do mesmo commit) e só o braço aceito entra.
 - **21/12/2026** — pausada: o dono decidir rodar a medição, junto da etapa 3 da US-114
+- **23/12/2026** — o Josué: "acho que o Haiku já consegue, mas você pode usar na US-155". A tarefa do par passa da US-114 para a **etapa do `dev-back` da [US-155](../../orquestracao/US-155-janela-de-contexto/Sobre.md)**, que também toca `UPDATES` e tem escopo fechado. Onde o *Pronto quando* diz "etapa 3 da US-114", vale isto.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

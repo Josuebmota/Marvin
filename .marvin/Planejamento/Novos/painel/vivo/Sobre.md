@@ -10,6 +10,9 @@ pai: ../Sobre.md
 
 ## Filhos
 - [US-144-painel-vivo-do-projeto](US-144-painel-vivo-do-projeto/Sobre.md)
+- [US-151-painel-organizacao-e-estilo](US-151-painel-organizacao-e-estilo/Sobre.md)
+- [US-156-responder-pela-tela](US-156-responder-pela-tela/Sobre.md)
+- [US-158-atividade-real](US-158-atividade-real/Sobre.md)
 
 ## Rumo
 - **19/12/2026** — aberta, com a primeira US.

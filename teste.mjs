@@ -2200,7 +2200,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     turn('t0'),
     turn('tf', [bash('bf', 'marvin --us Novos/E/F/US-03-z')]), res('bf', true),                      // errored: opens nothing
     turn('tq', [bash('bq', 'marvin --status --us US-03')]), res('bq'),                               // --status: opens nothing
-    turn('t1', [bash('b1', 'marvin --us Novos/E/F/US-01-x')]), res('b1'),
+    turn('t1', [bash('b1', 'marvin --us Novos/E/F/US-01b-x')]), res('b1'),                          // a letter counts for its number
     turn('t1b', [agent('a1')]),
     turn('t2', [bash('b2', 'node marvin.mjs --us=Manutencao/E/F/US-02-y')]), res('b2'),
     turn('t2b', [agent('a2')]),
@@ -4977,8 +4977,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
 }
 
 // ── US-144. --painel: the read-only local panel. Every case spawns the real server with --porta=0, waits on a condition
-//     (30 s ceiling, never a fixed sleep) and kills only the process it started.
-{
+//     (30 s ceiling, never a fixed sleep) and kills only the process it started. The helpers are shared with US-158.
   const envOf = (x) => ({ ...hermeticEnv(), HOME: x.lar, USERPROFILE: x.lar, ...pathWith(NO_GRAPHIFY) });
   const until = async (fn, ms = 30000) => {
     for (const end = Date.now() + ms; ;) {
@@ -5053,6 +5052,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   const gitIn = (x, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd: x.proj, encoding: 'utf8', env: envOf(x) });
   const junction = (target, link) => { fs.mkdirSync(path.dirname(link), { recursive: true }); fs.symlinkSync(target, link, 'junction'); };
 
+{
   // Hostile Markdown and traversal in *Código tocado*, on one US.
   const EVIL = '<script>alert(1)</script> <img src=x onerror=alert(1)> [x](javascript:alert(1)) [y](JaVaScRiPt:alert(1)) [z](java\tscript:alert(1)) [p](//evil) [d](data:text/html,1) [q](http://a" onmouseover="1) **[a](http://x/**) `[c](javascript:1)` [`k`](http://ok/) [o\0k](vbscript:1)';
   const EVIL_EXTRA = '\n- [ ] <b>\n- [x] _i_ ~~r~~ [us](../US-01-um/Sobre.md) [ctx](../../../../../Contexto/c.md) [env](../../../../../../.env)\n\n| a<img> | b |\n|---|---|\n| [x](javascript:1) | ![i](http://img/x.png) |\n\n### título <img onerror=1>\n\n```\n<script>2</script>\n```\n';
@@ -5188,7 +5188,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('US-144: 32 clientes de evento; o 33º é 503 e a vaga volta ao fechar', full.status === 503 && freed === true, full.status + ' ' + freed);
     for (const e of [...open, full]) e.close();
 
-    const routes = [await req(port, '/'), await req(port, '/api/estado'), await get(encodeURIComponent(US('US-01-um'))), evilHost, await req(port, '/nada'), await req(port, '/painel.js'), post];
+    const routes = [await req(port, '/'), await req(port, '/api/estado'), await get(encodeURIComponent(US('US-01-um'))), evilHost, await req(port, '/nada'), await req(port, '/painel.js'), post, await req(port, '/img/fundo.png')];
     const e2 = await sse(port); routes.push(e2); e2.close();
     const naked = routes.filter(r => !(/default-src 'none'/.test(r.headers['content-security-policy']) && r.headers['x-content-type-options'] === 'nosniff' && r.headers['referrer-policy'] === 'no-referrer'
       && r.headers['cross-origin-resource-policy'] === 'same-origin' && r.headers['cache-control'] && !Object.keys(r.headers).some(h => h.startsWith('access-control'))));
@@ -5319,13 +5319,1385 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     const was = snapshot();
     server = await serve(r);
     const events = await sse(server.port);
-    for (const p of ['/', '/painel.css', '/painel.js', '/favicon.ico', '/api/saude', '/api/estado', '/api/us?chave=' + encodeURIComponent(KEY('US-01-um')), '/api/arquivo?caminho=' + encodeURIComponent(US('US-01-um'))]) await req(server.port, p);
+    for (const p of ['/', '/painel.css', '/painel.js', '/img/fundo.png', '/img/moveis.png', '/img/gente.png', '/favicon.ico', '/api/saude', '/api/estado', '/api/us?chave=' + encodeURIComponent(KEY('US-01-um')), '/api/arquivo?caminho=' + encodeURIComponent(US('US-01-um'))]) await req(server.port, p);
     events.close();
     await stop(server);
     check('US-144: o painel não escreve nada no projeto nem no HOME', snapshot() === was && was.length > 0);
   } finally {
     if (server) await stop(server);
     cleanup(r);
+  }
+}
+
+// ── US-158. The panel shows who is working, from this project's Claude Code records. Every record here is invented and
+//    lives in the fake HOME; timestamps are relative to now, with room, so no case depends on a sleep.
+{
+  const S = 1000, M = 60000;
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const logsOf = (x) => path.dirname(memoryPath(x.lar, x.proj));
+  const rows = (objs) => objs.map(o => typeof o === 'string' ? o : JSON.stringify(o)).join(NLQ) + NLQ;
+  const put = (x, rel, objs, meta) => {
+    const p = path.join(logsOf(x), rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, rows(objs));
+    if (meta !== undefined) fs.writeFileSync(p.replace(/\.jsonl$/, '.meta.json'), typeof meta === 'string' ? meta : JSON.stringify(meta));
+    return p;
+  };
+  const records = (cwd) => {
+    const user = (at, content, more = {}) => ({ type: 'user', cwd, timestamp: at, message: { role: 'user', content }, ...more });
+    const reply = (at, content, stop) => ({ type: 'assistant', cwd, timestamp: at, message: { role: 'assistant', model: 'claude-sonnet-5', stop_reason: stop, content } });
+    const use = (at, name, input = {}, id = 't1') => reply(at, [{ type: 'tool_use', id, name, input }], 'tool_use');
+    const result = (at, id = 't1', extra = {}) => user(at, [{ type: 'tool_result', tool_use_id: id, content: 'ok', ...extra }]);
+    const say = (at, stop = 'end_turn') => reply(at, [{ type: 'text', text: 'feito' }], stop);
+    return { user, use, result, say };
+  };
+  const activity = async (port) => { const r = await req(port, '/api/atividade'); return { ...r, data: JSON.parse(r.body || '{}'), bytes: Number(r.headers['x-marvin-lidos']) }; };
+  const events = (s) => (s.text.match(/event: atividade/g) || []).length;
+  const snapshot = (dir) => files(dir).sort().map(f => { const p = path.join(dir, f), s = fs.lstatSync(p); return f + ' ' + (s.isSymbolicLink() ? 'link' : s.size + ' ' + s.mtimeMs); }).join(NLQ);
+  const KEYS = 'acao,estado,fim,inicio,n,papel,sinal,tipo,us';
+
+  const a = arena('atividade');
+  let s;
+  try {
+    base(a);
+    const { user, use, result, say } = records(a.proj);
+    s = await serve(a);
+    const port = s.port;
+    const none = await activity(port);
+    check('US-158: sem pasta de registros, a resposta é sem-registro', none.status === 200 && none.data.situacao === 'sem-registro' && none.data.itens.length === 0, none.body);
+    const stale = put(a, 'velha.jsonl', [user(ago(3 * 24 * 60 * M), 'oi'), say(ago(3 * 24 * 60 * M))]);
+    const past = new Date(Date.now() - 3 * 24 * 60 * M);
+    fs.utimesSync(stale, past, past);
+    const old = await activity(port);
+    check('US-158: registro só de dias atrás: ok e lista vazia', old.data.situacao === 'ok' && old.data.itens.length === 0, old.body);
+    const away = records(path.join(a.lar, 'outro'));
+    const foreign = put(a, 'alheia.jsonl', [away.user(ago(20 * S), 'x'), away.use(ago(5 * S), 'Edit')]);
+    const mixed = await activity(port);
+    check('US-158: hoje só há sessão alheia na pasta, mas este projeto tem registro antigo: ok, não sem-registro', mixed.data.situacao === 'ok' && mixed.data.itens.length === 0, mixed.body);
+    fs.rmSync(foreign);
+
+    put(a, 's1.jsonl', [user(ago(20 * S), 'pedido'), use(ago(10 * S), 'Agent')]);
+    // one file per case, told apart by the first timestamp it wrote
+    const starts = {};
+    let k = 0;
+    const agent = (name, tail, { type = 'tl', description = '', flow = false, prompt = 'faça' } = {}) => {
+      const at = ago(20 * M + (k++) * S);
+      starts[name] = at;
+      return put(a, path.join('s1', 'subagents', ...(flow ? ['workflows', 'wf_1'] : []), `agent-${name}.jsonl`), [user(at, prompt), ...tail], { agentType: type, description });
+    };
+    agent('handback', [use(ago(9 * S), 'SubagentHandback'), result(ago(8 * S))]);
+    agent('struct', [use(ago(9 * S), 'StructuredOutput'), result(ago(8 * S))]);
+    agent('structErr', [use(ago(9 * S), 'StructuredOutput'), result(ago(8 * S), 't1', { is_error: true })]);
+    agent('endTurn', [say(ago(8 * S))]);
+    agent('bash5', [use(ago(5 * M), 'Bash', { command: 'sleep 1' })]);
+    agent('under2', [use(ago(90 * S), 'Read')]);
+    agent('over2', [use(ago(150 * S), 'Read')]);
+    agent('plainResult', [use(ago(5 * M), 'Read'), result(ago(5 * M))]);
+    agent('resumed', [use(ago(9 * M), 'SubagentHandback'), result(ago(9 * M)), user(ago(8 * S), 'mais uma coisa')]);
+    agent('cut', [use(ago(9 * S), 'Read'), user(ago(8 * S), [{ type: 'text', text: '[Request interrupted by user]' }])]);
+    agent('clock', [say(new Date(Date.UTC(2999, 0, 1)).toISOString(), 'tool_use'), say('x')]);
+    agent('flow', [use(ago(9 * S), 'StructuredOutput'), result(ago(8 * S))], { flow: true, type: 'workflow-subagent' });
+    agent('maxTokens', [say(ago(8 * S), 'max_tokens')]);
+    // the clock was ahead and the file has been quiet: the file's own time says so
+    const ahead = agent('ahead', [use(new Date(Date.UTC(2999, 0, 1)).toISOString(), 'Edit')]);
+    const quiet = new Date(Date.now() - 20 * M), future = new Date(Date.UTC(2999, 0, 1)).toISOString();
+    fs.utimesSync(ahead, quiet, quiet);
+    fs.utimesSync(put(a, path.join('s1', 'subagents', 'agent-allAhead.jsonl'), [user(future, 'x'), say(future)], { agentType: 'dba' }), quiet, quiet);
+    // a workflow agent's file opens with the owner's request, at the hour of the launch; its own request comes next
+    const born = ago(40 * S);
+    agent('late', [user(born, 'leia .marvin/Planejamento/Novos/Loja/Pag/US-01-um/Sobre.md'), use(ago(9 * S), 'StructuredOutput'), result(ago(8 * S))], { flow: true, type: 'po', prompt: 'faça a US-02' });
+    const turn = ago(70 * S);
+    put(a, 's2.jsonl', [user(ago(30 * M), 'antes'), say(ago(29 * M)), user(turn, 'agora'), say(ago(60 * S))]);
+    const asking = ago(30 * S);
+    put(a, 's3.jsonl', [user(asking, 'pergunte'), use(ago(10 * S), 'AskUserQuestion')]);
+
+    let got = await activity(port);
+    const by = (d, name) => d.data.itens.find(i => i.inicio === starts[name]) || {};
+    const is = (name, estado, acao) => by(got, name).estado === estado && by(got, name).acao === acao;
+    check('US-158: SubagentHandback e StructuredOutput sem erro, e end_turn, provam que o agente terminou, com início e fim',
+      ['handback', 'struct', 'endTurn'].every(n => is(n, 'terminou', null) && by(got, n).fim && by(got, n).sinal === null), got.body);
+    check('US-158: StructuredOutput com erro não termina nada', is('structErr', 'trabalhando', 'entregando'), got.body);
+    check('US-158: o limite é de 2 min: antes trabalhando, depois sem sinal com o horário do último registro',
+      is('under2', 'trabalhando', 'lendo') && is('over2', 'sem-sinal', 'lendo') && !!by(got, 'over2').sinal && by(got, 'over2').fim === null, got.body);
+    check('US-158: comando parado há 5 min e resultado comum no fim são sem sinal, nunca trabalhando nem terminou',
+      is('bash5', 'sem-sinal', 'comandando') && is('plainResult', 'sem-sinal', 'lendo'), got.body);
+    check('US-158: agente retomado volta a trabalhar; interrompido é sem sinal', is('resumed', 'trabalhando', 'comecando') && is('cut', 'sem-sinal', 'lendo'), got.body);
+    check('US-158: horário no futuro é limitado ao agora e horário inválido é ignorado',
+      is('clock', 'trabalhando', 'comecando') && !got.body.includes('2999') && !got.body.includes('NaN'), got.body);
+    check('US-158: resposta cortada no meio é sem sinal, nunca trabalhando', is('maxTokens', 'sem-sinal', 'comecando'), got.body);
+    const allAhead = got.data.itens.find(i => i.papel === 'dba') || {};
+    check('US-158: horário adiantado num arquivo parado há 20 min é sem sinal, e o início nunca passa do fim',
+      is('ahead', 'sem-sinal', 'editando') && allAhead.estado === 'terminou' && allAhead.inicio <= allAhead.fim, got.body);
+    const late = got.data.itens.find(i => i.papel === 'po') || {};
+    check('US-158: o agente de workflow começa no pedido dele, não no lançamento, e a US é a do pedido dele', late.inicio === born && late.us === 'US-01' && !by(got, 'late').estado, got.body);
+    check('US-158: agente de workflow entra, como ajudante sem papel', by(got, 'flow').tipo === 'workflow' && by(got, 'flow').papel === 'ajudante sem papel' && by(got, 'flow').estado === 'terminou', got.body);
+    const mains = got.data.itens.filter(i => i.tipo === 'principal');
+    check('US-158: sessão principal: end_turn é "respondeu" (nunca "terminou"), com o começo da resposta; pergunta pendente é a ação',
+      mains.some(i => i.estado === 'respondeu' && i.inicio === turn && i.fim && i.acao === null && i.papel === 'sessão principal')
+      && mains.some(i => i.inicio === asking && i.estado === 'trabalhando' && i.acao === 'perguntando')
+      && mains.some(i => i.estado === 'trabalhando' && i.acao === 'delegando') && !mains.some(i => i.estado === 'terminou'), JSON.stringify(mains));
+    check('US-158: trabalhando vem primeiro, depois sem sinal, depois o resto', /^(trabalhando,)+(sem-sinal,)+((respondeu|terminou),?)+$/.test(got.data.itens.map(i => i.estado).join()), got.data.itens.map(i => i.estado).join());
+    check('US-158: a resposta e cada item têm só os campos do contrato', Object.keys(got.data).sort().join() === 'cortados,itens,projeto,situacao'
+      && got.data.itens.every(i => Object.keys(i).sort().join() === KEYS) && got.data.projeto === 'projeto' && got.data.cortados === 0, got.body);
+
+    // actions: the last tool used, from a closed list
+    const ACTS = [['Read', 'lendo'], ['Grep', 'procurando'], ['Glob', 'procurando'], ['ToolSearch', 'procurando'], ['Edit', 'editando'], ['Write', 'editando'],
+      ['WebSearch', 'pesquisando'], ['Task', 'delegando'], ['SendMessage', 'delegando'], ['Skill', 'outra'], ['constructor', 'outra'], ['mcp__x__y', 'outra']];
+    ACTS.forEach(([tool], i) => agent('act' + i, [use(ago(9 * S), tool)]));
+    const COMMANDS = [['node teste.mjs', 'testando'], ['cd x && npm run test', 'testando'], ['CI=1 pytest -q', 'testando'], ['echo "npm test"', 'comandando'], ['ls', 'comandando']];
+    COMMANDS.forEach(([command], i) => agent('cmd' + i, [use(ago(9 * S), i % 2 ? 'PowerShell' : 'Bash', { command })]));
+    got = await activity(port);
+    check('US-158: cada ferramenta vira uma ação da lista fechada', ACTS.every(([, acao], i) => by(got, 'act' + i).acao === acao), JSON.stringify(ACTS.map((_, i) => by(got, 'act' + i).acao)));
+    check('US-158: comando de teste é "testando"; o resto, "comandando"', COMMANDS.every(([, acao], i) => by(got, 'cmd' + i).acao === acao), JSON.stringify(COMMANDS.map((_, i) => by(got, 'cmd' + i).acao)));
+
+    // US: only one distinct id, and only one that is a card of the board
+    fs.rmSync(path.join(logsOf(a), 's1', 'subagents'), { recursive: true, force: true });
+    agent('usDesc', [], { description: 'US-01 contrato', prompt: 'veja a US-02' });
+    agent('usPath', [], { prompt: 'US-02 antes; leia .marvin/Planejamento/Novos/Loja/Pag/US-01-um/Sobre.md' });
+    agent('usTwo', [], { prompt: 'US-01 e US-02' });
+    agent('usGone', [], { description: 'US-999' });
+    const win = (name, command, extra) => { starts[name] = ago(50 * S + (k++) * S); put(a, name + '.jsonl', [user(starts[name], 'abra'), use(ago(40 * S), 'Bash', { command }), result(ago(30 * S), 't1', extra)]); };
+    win('winOk', 'node marvin.mjs --us Novos/Loja/Pag/US-02-dois');
+    win('winFail', 'marvin --us Novos/Loja/Pag/US-02-dois', { is_error: true });
+    win('winOut', 'marvin --us ../../cliente-x');
+    got = await activity(port);
+    check('US-158: a US do agente vem da descrição ou de um só caminho no pedido; ambígua ou fora do quadro é nula',
+      by(got, 'usDesc').us === 'US-01' && by(got, 'usPath').us === 'US-01' && by(got, 'usTwo').us === null && by(got, 'usGone').us === null, got.body);
+    check('US-158: a US da sessão principal vem do marvin --us que deu certo', by(got, 'winOk').us === 'US-02' && by(got, 'winFail').us === null && by(got, 'winOut').us === null, got.body);
+    file(a, US('US-02b-outra'), usText('US-02b-outra', 'ativa'));
+    await state(port);   // the board is read again, now with both US-02 and US-02b
+    win('winLetter', 'node marvin.mjs --us Novos/Loja/Pag/US-02b-outra');
+    win('winNoCard', 'marvin --us Novos/Loja/Pag/US-01b-sem-cartao');
+    got = await activity(port);
+    check('US-158: US com letra fica no próprio cartão, nunca no da US-mãe',
+      by(got, 'winLetter').us === 'US-02b' && by(got, 'winOk').us === 'US-02' && by(got, 'winNoCard').estado !== undefined && by(got, 'winNoCard').us === null, got.body);
+
+    // roles
+    file(a, '.claude/agents/dev-loja.md', '---\nname: dev-loja\n---\n');
+    const TYPES = [['tl', 'tl'], ['dev-loja', 'dev-loja'], ['Explore', 'Explore'], ['general-purpose', 'ajudante sem papel'], ['', 'ajudante sem papel'],
+      ['<img src=x onerror=alert(1)>', 'outro'], ['nome-inventado', 'outro'], ['__proto__', 'outro'], ['x'.repeat(10000), 'outro']];
+    TYPES.forEach(([type], i) => agent('role' + i, [], { type }));
+    got = await activity(port);
+    check('US-158: o papel sai só de uma lista permitida; o resto é "outro"', TYPES.every(([, papel], i) => by(got, 'role' + i).papel === papel), JSON.stringify(TYPES.map((_, i) => by(got, 'role' + i).papel)));
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
+  }
+
+  // Leak, other project, broken input and links: every planted string carries CANARIO.
+  const b = arena('atividade-vaza');
+  s = null;
+  try {
+    base(b);
+    const out = path.join(b.base, 'fora'), sub = path.join(b.proj, 'CANARIO-pasta');
+    fs.mkdirSync(sub, { recursive: true });
+    const { user, use, result } = records(b.proj);
+    const ids = { sessionId: 'CANARIO-sessao-id', uuid: 'CANARIO-uuid' };
+    put(b, 'CANARIO-sessao.jsonl', [
+      { ...user(ago(30 * S), 'CANARIO-pedido'), ...ids },
+      { ...records(sub).use(ago(20 * S), 'mcp__CANARIO__ferramenta', { command: 'CANARIO-comando', file_path: 'CANARIO-arquivo.js', prompt: 'CANARIO-prompt', description: 'CANARIO-desc' }, 'CANARIO-tool-id'), ...ids },
+      { ...result(ago(15 * S), 'CANARIO-tool-id', { content: 'CANARIO-resultado' }), ...ids },
+      { type: 'assistant', cwd: b.proj, timestamp: ago(10 * S), message: { model: 'CANARIO-modelo', stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: 'CANARIO-pensamento' }, { type: 'text', text: 'CANARIO-resposta' }] } },
+    ]);
+    const good = (name, at, extra = []) => put(b, path.join('CANARIO-sessao', 'subagents', `agent-CANARIO-${name}.jsonl`), [user(at, 'CANARIO-pedido do agente'), ...extra, use(ago(9 * S), 'Read', { file_path: 'CANARIO-x' })], { agentType: 'qa', description: 'CANARIO-meta' });
+    put(b, path.join('CANARIO-sessao', 'subagents', 'workflows', 'wf_CANARIO', 'journal.jsonl'), [{ type: 'result', result: 'CANARIO-journal' }]);
+    good('bom', ago(40 * S));
+    // another project in the SAME folder, and a sibling folder
+    const other = records(path.join(b.lar, 'outro')), twin = records(b.proj + '-x');
+    put(b, 'CANARIO-outro.jsonl', [other.user(ago(30 * S), 'x'), use(ago(5 * S), 'Edit')]);
+    put(b, path.join('CANARIO-outro', 'subagents', 'agent-dentro.jsonl'), [user(ago(30 * S), 'x'), use(ago(5 * S), 'Edit')], { agentType: 'po' });
+    put(b, 'irmao.jsonl', [twin.user(ago(30 * S), 'x'), twin.use(ago(5 * S), 'Edit')]);
+    put(b, 'sem-cwd.jsonl', [{ type: 'user', timestamp: ago(5 * S), message: { content: 'x' } }]);
+    put(b, path.join('..', path.basename(logsOf(b)) + '-x', 's.jsonl'), [user(ago(30 * S), 'x'), use(ago(5 * S), 'Edit')]);
+    // a session that started here and went away: the outside lines count for nothing
+    put(b, 'cd.jsonl', [user(ago(60 * S), 'x'), use(ago(50 * S), 'Grep'), other.use(ago(2 * S), 'Edit', {}, 't2')]);
+    // broken input: none of it may take the answer down
+    const broken = good('quebrado', ago(41 * S), ['{"type":"user", CANARIO-quebrada', JSON.stringify({ type: 'user', cwd: b.proj, timestamp: { toString: 1, valueOf: 1 }, message: { content: 'x' } }), 'null', '[]', records(b.proj).user(ago(20 * S), null), '{"type":"assistant","cwd":' + JSON.stringify(b.proj) + ',"message":{"content":null}}']);
+    fs.appendFileSync(broken, '{"type":"assistant","CANARIO-metade');
+    put(b, path.join('CANARIO-sessao', 'subagents', 'agent-meta.jsonl'), [user(ago(42 * S), 'x'), use(ago(9 * S), 'Read')], '{quebrado CANARIO');
+    put(b, path.join('CANARIO-sessao', 'subagents', 'agent-sem-meta.jsonl'), [user(ago(43 * S), 'x'), use(ago(9 * S), 'Read')]);
+    const huge = 'CANARIO'.repeat(300000);   // 2 MB lines, one in the middle and one last
+    good('grande', ago(44 * S), [result(ago(20 * S), 'z', { content: huge })]);
+    put(b, path.join('CANARIO-sessao', 'subagents', 'agent-fim-grande.jsonl'), [user(ago(45 * S), 'x'), use(ago(30 * S), 'Read'), result(ago(9 * S), 't1', { content: huge })], { agentType: 'po' });
+    // links into another folder, with records that would otherwise pass every filter
+    const plant = (dir) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'agent-ligado.jsonl'), rows([user(ago(40 * S), 'x'), use(ago(5 * S), 'Write')])); };
+    plant(path.join(out, 'sessao', 'subagents'));
+    plant(path.join(out, 'run'));
+    junction(path.join(out, 'sessao'), path.join(logsOf(b), 'ligada'));
+    junction(path.join(out, 'run'), path.join(logsOf(b), 'CANARIO-sessao', 'subagents', 'workflows', 'ligado'));
+    fs.writeFileSync(path.join(out, 'arquivo.jsonl'), rows([user(ago(40 * S), 'x'), use(ago(5 * S), 'Write')]));
+    let linked = false;
+    try { fs.symlinkSync(path.join(out, 'arquivo.jsonl'), path.join(logsOf(b), 'ligado.jsonl'), 'file'); linked = true; } catch {}
+
+    const before = snapshot(b.base);
+    s = await serve(b);
+    const sse1 = await sse(s.port);
+    const got = await activity(s.port);
+    const mains = got.data.itens.filter(i => i.tipo === 'principal');
+    const roles = got.data.itens.map(i => i.papel).sort().join();
+    check('US-158: só este projeto: outro cwd, pasta irmã, sem cwd e sessão alheia na mesma pasta ficam de fora',
+      got.data.situacao === 'ok' && !got.data.itens.some(i => i.acao === 'editando') && mains.length === 2, got.body);
+    check('US-158: linha de fora de uma sessão daqui não vira ação nem horário', mains.some(i => i.acao === 'procurando' && i.estado === 'trabalhando'), got.body);
+    check('US-158: junction não é seguida', !got.data.itens.some(i => i.tipo === 'workflow' || i.acao === 'editando'), got.body);
+    if (linked) check('US-158: link de arquivo não é seguido', mains.length === 2 && !got.data.itens.some(i => i.acao === 'editando'), got.body);
+    else { console.log('  - US-158 link de arquivo pulado: sem permissão para criar (1 check)'); skipped++; }
+    check('US-158: linha quebrada, pela metade, registro de 2 MB e meta.json quebrado ou ausente não derrubam a rota',
+      got.status === 200 && roles === 'ajudante sem papel,ajudante sem papel,po,qa,qa,qa,sessão principal,sessão principal' && (await req(s.port, '/api/saude')).status === 200, roles + NLQ + got.body);
+    await until(() => events(sse1) > 0);
+    const seen = [got.body, (await req(s.port, '/api/estado')).body, (await req(s.port, '/painel.js')).body, (await req(s.port, '/img/gente.png')).body, sse1.text, s.out].join(NLQ);
+    const slashes = [b.proj, b.proj.replace(/\\/g, '/'), JSON.stringify(b.proj).slice(1, -1), b.lar, b.lar.replace(/\\/g, '/'), path.basename(logsOf(b))];
+    check('US-158: nenhum texto, comando, arquivo, id, modelo ou caminho dos registros sai do painel', !seen.includes('CANARIO') && !slashes.some(p => got.body.includes(p)), seen.slice(Math.max(0, seen.indexOf('CANARIO') - 200), seen.indexOf('CANARIO') + 200));
+    sse1.close();
+    await stop(s);
+    s = null;
+    check('US-158: ler a atividade não escreve nada no projeto nem no HOME', snapshot(b.base) === before && before.length > 0);
+  } finally {
+    if (s) await stop(s);
+    cleanup(b);
+  }
+
+  // No SessionStart hook: the first line with a cwd is the request, here with a pasted screenshot, bigger than the first read.
+  const foto = arena('atividade-foto');
+  s = null;
+  try {
+    base(foto);
+    const { user, use } = records(foto.proj);
+    const shot = [{ type: 'text', text: 'veja' }, { type: 'image', source: { type: 'base64', data: 'A'.repeat(400 << 10) } }];
+    put(foto, 's.jsonl', [user(ago(30 * S), shot), use(ago(10 * S), 'Edit')]);
+    put(foto, path.join('s', 'subagents', 'agent-a.jsonl'), [user(ago(20 * S), 'x'), use(ago(9 * S), 'Read')], { agentType: 'qa' });
+    // and a big one that never says where it started
+    put(foto, 'mudo.jsonl', [{ type: 'user', timestamp: ago(5 * S), message: { content: 'A'.repeat(400 << 10) } }]);
+    s = await serve(foto);
+    const got = await activity(s.port), again = await activity(s.port);
+    check('US-158: primeira linha maior que 256 KB não some com a sessão nem com os subagentes dela',
+      got.data.situacao === 'ok' && got.data.itens.map(i => i.papel + ' ' + i.acao).sort().join() === 'qa lendo,sessão principal editando', got.body);
+    check('US-158: registro grande sem cwd não é relido enquanto não muda', got.bytes > 0 && again.bytes === 0 && again.body === got.body, got.bytes + ' ' + again.bytes);
+  } finally {
+    if (s) await stop(s);
+    cleanup(foto);
+  }
+
+  // Incremental reading, the push, the defenses and the ceilings.
+  const c = arena('atividade-inc');
+  s = null;
+  try {
+    base(c);
+    const { user, use, result, say } = records(c.proj);
+    const main = put(c, 's.jsonl', [user(ago(30 * S), 'x'), use(ago(20 * S), 'Read')]);
+    s = await serve(c);
+    const port = s.port;
+    const first = await activity(port), again = await activity(port);
+    check('US-158: sem registro novo nada é relido e a resposta é a mesma', first.bytes > 0 && again.bytes === 0 && again.body === first.body, first.bytes + ' ' + again.bytes);
+    const stream = await sse(port);
+    await until(() => events(stream) > 0);
+    const versao = (await state(port)).versao, etag = (await req(port, '/api/estado')).headers.etag;
+    const pushes = events(stream), mudou = changes(stream);
+    const line = JSON.stringify(use(ago(2 * S), 'Edit', { file_path: 'ação.js' }, 't2')) + NLQ;
+    const bytes = Buffer.from(line), middle = bytes.indexOf(Buffer.from('ç')) + 1;   // half a line, cut inside a character
+    fs.appendFileSync(main, bytes.subarray(0, middle));
+    const half = await activity(port);
+    check('US-158: linha pela metade não muda nada', half.body === first.body, half.body);
+    fs.appendFileSync(main, bytes.subarray(middle));
+    const pushed = await until(() => events(stream) > pushes);
+    const full = await activity(port);
+    check('US-158: completar a linha empurra "atividade" e a ação muda', !!pushed && full.data.itens[0].acao === 'editando', stream.text);
+    check('US-158: atividade não sobe a versão, não empurra "mudou" e não troca o ETag do estado',
+      (await state(port)).versao === versao && changes(stream) === mudou && (await req(port, '/api/estado', { headers: { 'if-none-match': etag } })).status === 304, stream.text);
+    stream.close();
+
+    const extra = JSON.stringify(result(ago(S), 't2')) + NLQ;
+    fs.appendFileSync(main, extra);
+    const delta = await activity(port);
+    check('US-158: um acréscimo lê só o acréscimo', delta.bytes === Buffer.byteLength(extra) + 1, delta.bytes + ' de ' + Buffer.byteLength(extra));
+    fs.appendFileSync(main, rows([result(ago(S), 'z', { content: 'x'.repeat(9 << 20) }), say(ago(S))]));
+    const jump = await activity(port);
+    check('US-158: acréscimo acima do teto recomeça pela cauda, sem ler o arquivo todo', jump.data.itens[0].estado === 'respondeu' && jump.bytes < 5 << 20, jump.bytes + ' ' + jump.body);
+    fs.writeFileSync(main, rows([user(ago(S), 'de novo')]));
+    const cut = await activity(port);
+    check('US-158: arquivo truncado é relido do começo', cut.status === 200 && cut.data.itens[0].acao === 'comecando', cut.body);
+
+    const filler = rows([user(ago(M), 'x'.repeat(1 << 20))]);
+    const big = put(c, 'grande.jsonl', [user(ago(M), 'x')]);
+    for (let i = 0; i < 40; i++) fs.appendFileSync(big, filler);
+    fs.appendFileSync(big, rows([user(ago(5 * S), 'y'), use(ago(4 * S), 'Grep')]));
+    const heavy = await activity(port);
+    check('US-158: arquivo de 40 MB: lê só as pontas', heavy.data.itens.some(i => i.acao === 'procurando') && heavy.bytes < 8 << 20, String(heavy.bytes));
+
+    const bad = async (headers, method = 'GET') => (await req(port, '/api/atividade', { headers, method })).status;
+    check('US-158: Host, origem e método recusados como no resto do painel',
+      await bad({ host: 'evil.test' }) === 403 && await bad({ origin: 'http://evil.test' }) === 403 && await bad({ 'sec-fetch-site': 'cross-site' }) === 403
+      && await bad({ 'sec-fetch-site': 'same-site' }) === 403 && await bad({}, 'POST') === 405);
+    const head = await req(port, '/api/atividade', { method: 'HEAD' });
+    check('US-158: HEAD sem corpo, com no-store e a CSP do painel', head.status === 200 && head.body === '' && head.headers['cache-control'] === 'no-store'
+      && /default-src 'none'/.test(head.headers['content-security-policy']) && head.headers['x-content-type-options'] === 'nosniff', JSON.stringify(head.headers));
+    const js = (await req(port, '/painel.js')).body;
+    let parses = true; try { new vm.Script(js); } catch { parses = false; }
+    check('US-158: a tela traz a seção, os textos de vazio e o limite, e não usa innerHTML na atividade', parses
+      && ['Nenhuma atividade hoje.', 'Ainda não há registro do Claude Code', 'Sessões em worktree ou subpasta'].every(t => js.includes(t))
+      && js.indexOf('function actLine') > 0 && !/innerHTML/.test(js.slice(js.indexOf('function actLine'), js.indexOf('function column'))));
+    const screen = js.slice(js.indexOf('const ACTIONS'), js.indexOf('function actItem'));
+    const shown = (x) => vm.runInNewContext(screen + 'actLine(x, now)', { x, now: Date.now(), offline: false });
+    const answered = { papel: 'sessão principal', estado: 'respondeu', inicio: ago(9 * M), fim: ago(4 * M) };
+    const whole = shown(answered), noStart = shown({ ...answered, inicio: null });
+    check('US-158: a tela de quem respondeu mostra início, fim e duração; sem início, só a hora do fim',
+      whole.state === 'respondeu' && /^\d\d:\d\d às \d\d:\d\d, 5 min$/.test(whole.time) && noStart.state === 'respondeu' && /^às \d\d:\d\d$/.test(noStart.time),
+      JSON.stringify([whole, noStart]));
+    const dry = run(c, '--painel', '--dry-run');
+    check('US-158: o --dry-run diz que o painel lê os registros, sem caminho pessoal', dry.stdout.split(NLQ).some(l => /registros do Claude Code/.test(l) && !l.includes(path.basename(c.base))), dry.stdout);
+  } finally {
+    if (s) await stop(s);
+    cleanup(c);
+  }
+
+  // One request can be a long run of the same folder name: it must not hold the server.
+  const lenta = arena('atividade-lenta');
+  s = null;
+  try {
+    base(lenta);
+    const { user, use } = records(lenta.proj);
+    const asked = ago(30 * S);
+    put(lenta, 's.jsonl', [user(asked, 'x'), user(ago(20 * S), '<bash-input>ls</bash-input>')]);
+    put(lenta, path.join('s', 'subagents', 'agent-a.jsonl'), [user(ago(30 * S), 'Planejamento' + '/Planejamento'.repeat(19000)), use(ago(5 * S), 'Read')], { agentType: 'qa' });
+    s = await serve(lenta);
+    const began = performance.now(), got = await activity(s.port), took = performance.now() - began;
+    check('US-158: pedido com caminho repetido 19 mil vezes não trava a leitura', got.data.itens.some(i => i.papel === 'qa' && i.acao === 'lendo') && took < 3000, Math.round(took) + ' ms');
+    const typed = got.data.itens.find(i => i.tipo === 'principal') || {};
+    check('US-158: comando que o dono digita com ! não abre turno', typed.inicio === asked, got.body);
+  } finally {
+    if (s) await stop(s);
+    cleanup(lenta);
+  }
+
+  // A dot and a space in the path: Claude Code names the folder with every non-alphanumeric turned into '-'.
+  const e = arena('atividade-ponto');
+  e.proj = path.join(e.lar, 'meu.app x');
+  s = null;
+  try {
+    fs.mkdirSync(e.proj, { recursive: true });
+    base(e);
+    const { user, use, result, say } = records(e.proj);
+    const plain = path.join('..', e.proj.replace(/[^A-Za-z0-9]/g, '-'));
+    // the request and the `marvin --us` sit 1 MB before the end, past the first tail
+    const asked = ago(9 * M);
+    put(e, path.join(plain, 'longa.jsonl'), [user(asked, 'x'), use(ago(8 * M), 'Bash', { command: 'marvin --us Novos/Loja/Pag/US-02-dois' }), result(ago(8 * M)),
+      ...Array.from({ length: 8 }, () => result(ago(5 * M), 'z', { content: 'x'.repeat(128 << 10) })), say(ago(4 * M))]);
+    put(e, path.join(plain, 'longa', 'subagents', 'agent-a.jsonl'), [user(ago(30 * S), 'x'), use(ago(5 * S), 'Grep')], { agentType: 'qa' });
+    s = await serve(e);
+    const only = await activity(s.port);
+    check('US-158: projeto com ponto e espaço no caminho: lê a pasta com todo caractere não alfanumérico trocado por -',
+      only.data.situacao === 'ok' && only.data.itens.map(i => i.papel).sort().join() === 'qa,sessão principal', only.body);
+    const long = only.data.itens.find(i => i.tipo === 'principal') || {};
+    check('US-158: pedido e marvin --us longe do fim: a sessão principal mantém início e US',
+      long.estado === 'respondeu' && long.inicio === asked && !!long.fim && long.us === 'US-02', only.body);
+    // the other candidate folder is read too; a project that shares the plain name stays out
+    put(e, 'curta.jsonl', [user(ago(30 * S), 'x'), use(ago(5 * S), 'Read')]);
+    const twin = records(path.join(e.lar, 'meu-app x'));
+    put(e, path.join(plain, 'gemeo.jsonl'), [twin.user(ago(30 * S), 'x'), twin.use(ago(5 * S), 'Edit')]);
+    const both = await activity(s.port);
+    check('US-158: as duas pastas candidatas são lidas, e o projeto vizinho de mesmo nome de pasta fica de fora',
+      both.data.itens.map(i => i.acao || i.estado).sort().join() === 'lendo,procurando,respondeu', both.body);
+  } finally {
+    if (s) await stop(s);
+    cleanup(e);
+  }
+
+  const d = arena('atividade-muitos');
+  s = null;
+  try {
+    base(d);
+    const { user, use } = records(d.proj);
+    put(d, 's.jsonl', [user(ago(30 * S), 'x')]);
+    for (let i = 0; i < 59; i++) put(d, path.join('s', 'subagents', `agent-${i}.jsonl`), [user(ago(30 * S), 'x'), use(ago(5 * S), 'Read')], { agentType: 'qa' });
+    s = await serve(d);
+    const many = await activity(s.port);
+    check('US-158: mais de 50 registros: 50 itens e o resto contado', many.data.itens.length === 50 && many.data.cortados === 10, many.data.itens.length + ' ' + many.data.cortados);
+    await stop(s);
+    fs.rmSync(logsOf(d), { recursive: true, force: true });
+    fs.writeFileSync(logsOf(d), 'x');   // a file where the folder should be: not ENOENT
+    s = await serve(d);
+    const bad = await activity(s.port);
+    check('US-158: pasta ilegível é dita, e o resto do painel segue', bad.data.situacao === 'ilegivel' && (await state(s.port)).contagem.total === 4, bad.body);
+    await stop(s);
+    fs.rmSync(logsOf(d));
+    put(d, 's.jsonl', [records(path.join(d.lar, 'outro')).user(ago(30 * S), 'x')]);
+    s = await serve(d);
+    check('US-158: pasta só com sessão de outro projeto é sem-registro', (await activity(s.port)).data.situacao === 'sem-registro');
+  } finally {
+    if (s) await stop(s);
+    cleanup(d);
+  }
+}
+
+// ── US-151, part A. The data the new screens read: fields of each US, the team, the office figures.
+{
+  const a = arena('painel-time');
+  let s;
+  try {
+    base(a);
+    const home = a.lar.replace(/\\/g, '/');
+    const inHome = [path.join(a.lar, 'segredo'), home + '/segredo', path.join(a.proj, 'src')].join(' e ');
+    const note = (name, estado, opts = {}, front = '') => file(a, US(name), usText(name, estado, opts).replace('pai: ../Sobre.md', 'pai: ../Sobre.md' + front));
+    const questions = '\n' + Array.from({ length: 12 }, (_, i) => '- ❓ pergunta ' + (i + 1) + (i ? '?' : ' ' + 'x'.repeat(3000))).join('\n') + '\n';
+    note('US-10-perguntas', 'anotada', { extra: questions });
+    note('US-11-fechada', 'concluida', { extra: questions });
+    note('US-20-depende', 'refinada', { extra: '\n**Depende de:** US-01, US-999, US-01, US-20\n' });
+    note('US-21-barra', 'pausada', {}, '\ndesde: 01/01/2020');
+    note('US-22-iso', 'pausada', {}, '\ndesde: 2020-01-01');
+    note('US-23-sem-data', 'pausada');
+    // a second feature on src/a.js makes it núcleo
+    file(a, `${PL}/Novos/Loja/Outra/Sobre.md`, '---\ntipo: feature\nestado: ativa\npai: ../Sobre.md\n---\n# Outra\n');
+    file(a, `${PL}/Novos/Loja/Outra/US-30-nucleo/Sobre.md`, usText('US-30-nucleo', 'refinada'));
+    note('US-31-ilha', 'refinada', { code: '`src/a.js`\n- `src/b.js`' });
+    note('US-32-sem-codigo', 'refinada', { code: '' });
+    note('US-40-caminho', 'ativa', { extra: '\n- ❓ onde fica ' + inHome + '?\n', rumo: '02/01/2020', code: 'src/c.js' }, '\nespera: ' + inHome);
+    const rumoFile = path.join(a.proj, US('US-40-caminho'));
+    const planted = [['— aberta.', '— em ' + inHome], ['# US-40-caminho', '# US-40-caminho em ' + inHome], ['porque sim', 'porque ' + inHome], ['funciona', 'funciona em ' + inHome],
+      ['| um | tl | Opus · médio |', '| um | tl | Opus em ' + inHome + ' |'], ['| dois | dev |', '| dois em ' + inHome + ' | ' + inHome + ' |'], ['## Evidência\n', '## Evidência\n- em ' + inHome + '\n']];
+    fs.writeFileSync(rumoFile, planted.reduce((t, [from, to]) => t.replace(from, () => to), fs.readFileSync(rumoFile, 'utf8')));
+    file(a, `${PL}/Novos/Loja/Sobre.md`, '---\ntipo: epic\nestado: ativa\npai: ../../README.md\n---\n# Loja em ' + inHome + '\n');
+    const elsewhere = path.join(a.base, 'fora-agentes'), agentsLink = path.join(a.proj, '.claude', 'agents');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, 'sentinela-fora.md'), '# fora\n');
+    junction(elsewhere, agentsLink);
+    file(a, '.marvin/Memoria/onde_paramos.md', '## Em andamento\n- [US-40](../Planejamento/Novos/Loja/Pag/US-40-caminho/Sobre.md) — rodar em ' + inHome + '\n');
+    const skill = (rel, description) => file(a, '.claude/' + rel, '---\ndescription: ' + description + '\n---\ncorpo\n');
+    skill('commands/retomar.md', '"usa ' + inHome + '"');
+    skill('commands/README.md', 'leia');
+    for (let i = 0; i < 99; i++) skill('commands/c' + String(i).padStart(3, '0') + '.md', i === 1 ? 'y'.repeat(500) : 'faz ' + i);
+    skill('skills/a-bloco/SKILL.md', '>\n  em bloco');
+    const outside = path.join(a.base, 'fora-skill');
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, 'SKILL.md'), '---\ndescription: SENTINELA\n---\n');
+    junction(outside, path.join(a.proj, '.claude', 'skills', 'a-fora'));
+    s = await serve(a);
+    const port = s.port;
+    const answer = await req(port, '/api/estado');
+    const st = JSON.parse(answer.body);
+    const card = (name) => st.us.find(u => u.chave.endsWith('/' + name)) || {};
+
+    const asked = card('US-10-perguntas');
+    check('US-151: perguntasTexto traz 10 textos com corte e só das US abertas; perguntas segue com o número',
+      asked.perguntas === 12 && asked.perguntasTexto.length === 10 && asked.perguntasTexto[0].length === 1000 && asked.perguntasTexto[0].endsWith('…') && asked.perguntasTexto[1] === 'pergunta 2?'
+      && card('US-11-fechada').perguntas === 12 && card('US-11-fechada').perguntasTexto.length === 0, JSON.stringify([asked.perguntas, asked.perguntasTexto?.map(t => t.length), card('US-11-fechada').perguntasTexto]));
+    check('US-151: depende traz só chaves que existem, sem repetir e sem a própria', JSON.stringify(card('US-20-depende').depende) === JSON.stringify([KEY('US-01-um')]), JSON.stringify(card('US-20-depende').depende));
+    const paused = ['US-21-barra', 'US-22-iso', 'US-23-sem-data'].map(n => card(n).pausadaHa);
+    check('US-151: pausadaHa sai da data nos dois formatos e é null sem data', paused[0] > 365 && paused[1] === paused[0] && paused[2] === null && card('US-01-um').pausadaHa === null, JSON.stringify(paused));
+    const together = ['US-30-nucleo', 'US-32-sem-codigo', 'US-31-ilha', 'US-21-barra'].map(n => [card(n).junto, card(n).nucleo]);
+    check('US-151: junto separa núcleo, sem código, ilha e o que não está na fila; nucleo lista o arquivo',
+      JSON.stringify(together) === JSON.stringify([['nucleo', ['src/a.js']], ['sem-codigo', []], ['ilha', ['src/a.js']], [null, []]]), JSON.stringify(together));
+    const hidden = card('US-40-caminho');
+    const fields = [hidden.perguntasTexto?.[0], hidden.espera, hidden.proximo, hidden.rumo?.texto, st.equipe?.skills.itens[0].descricao];
+    const roots = [a.lar, a.proj].flatMap(p => [p.replace(/\\/g, '/'), JSON.stringify(p).slice(1, -1)]);
+    check('US-151: caminho do HOME em pergunta, espera, próximo passo, Rumo e description vira ~, e o JSON não tem ROOT nem HOME',
+      fields.every(t => typeof t === 'string' && t.includes('~') && t.includes('segredo')) && !roots.some(p => answer.body.includes(p)), JSON.stringify(fields));
+    // the role arrives lowercased, so the leak search ignores case
+    const leaks = (body) => roots.filter(p => body.toLowerCase().includes(p.toLowerCase()));
+    const titled = [hidden.titulo, hidden.etapas?.[0].modelo, hidden.etapas?.[1].etapa, hidden.etapas?.[1].papel, hidden.etapaAtual?.etapa, hidden.etapaAtual?.papel, st.epicos[0]?.titulo];
+    check('US-151: caminho do HOME em título de US e de épico, etapa, papel e modelo do Time não sai em /api/estado',
+      titled.every(t => typeof t === 'string' && t.includes('~')) && !leaks(answer.body).length, JSON.stringify([titled, leaks(answer.body)]));
+    const page = await req(port, '/api/us?chave=' + encodeURIComponent(KEY('US-40-caminho')));
+    const usData = JSON.parse(page.body);
+    const texts = [usData.perguntas?.[0], usData.porqueHtml, usData.prontoHtml, usData.timeHtml, usData.rumoHtml, usData.evidenciaHtml];
+    check('US-151: caminho do HOME em pergunta e nas seções da nota não sai em /api/us',
+      texts.every(t => typeof t === 'string' && t.includes('~')) && !leaks(page.body).length, JSON.stringify([texts, leaks(page.body)]));
+    const borrowed = st.equipe.agentes;
+    fs.unlinkSync(agentsLink);
+    file(a, '.claude/agents/meu.md', '# meu\n');
+    const mine = await until(async () => { const names = (await state(port)).equipe.agentes; return names.includes('meu') && names; });
+    check('US-151: .claude/agents como junction para fora não lista agentes; pasta de verdade lista',
+      Array.isArray(borrowed) && !borrowed.length && JSON.stringify(mine) === '["meu"]', JSON.stringify([borrowed, mine]));
+
+    const items = st.equipe.skills.itens, names = items.map(i => i.nome);
+    check('US-151: skills: junction e README fora, description em bloco é null, corte em 200, 100 itens e cortados 1, marvin primeiro',
+      items.length === 100 && st.equipe.skills.cortados === 1 && !names.includes('a-fora') && !names.includes('README') && !answer.body.includes('SENTINELA')
+      && items.find(i => i.nome === 'a-bloco')?.descricao === null && items.find(i => i.nome === 'a-bloco').tipo === 'skill' && items.find(i => i.nome === 'c001').descricao.length === 200
+      && items[0].nome === 'retomar' && items[0].origem === 'marvin' && items[1].origem === 'projeto', JSON.stringify([items.length, st.equipe.skills.cortados, names.slice(0, 4)]));
+
+    const events = await sse(port);
+    await until(() => /event: ola/.test(events.text));
+    skill('commands/c000.md', 'faz outra coisa');
+    const pushed = await until(() => changes(events) > 0);
+    check('US-151: editar a description de uma skill empurra mudou', pushed && (await state(port)).equipe.skills.itens.find(i => i.nome === 'c000').descricao === 'faz outra coisa', events.text);
+    events.close();
+
+    const none = st.equipe.papeis;
+    const team = async (rows) => {
+      file(a, '.marvin/Contexto/Equipe.md', '# Equipe\n\n| outra | tabela |\n|---|---|\n| a | b |\n\n| Quando entra | **Papel** | Partida: modelo | O que não faz | Dono de |\n|---|---|---|---|---|\n' + rows.join('\n') + '\n');
+      return until(async () => { const e = (await state(port)).equipe; return e.papeis.length && e; });
+    };
+    const got = await team(['| sempre | `tl` | Opus · médio | implementar | o **diff** |', '| nunca | Papel Inválido! | x | y | z |', ...Array.from({ length: 40 }, (_, i) => `| q | p${i} | | | d |`)]);
+    check('US-151: sem Equipe.md os papéis são []; a tabela fora de ordem sai nas colunas certas e para em 30',
+      Array.isArray(none) && !none.length && got && got.papeis.length === 30
+      && JSON.stringify(got.papeis[0]) === JSON.stringify({ papel: 'tl', cuida: 'o diff', quando: 'sempre', naoFaz: 'implementar', partida: 'Opus · médio' }) && got.papeis[1].papel === 'p0',
+      JSON.stringify([none, got && got.papeis.slice(0, 3)]));
+
+    const png = (route, { method = 'GET', headers = {} } = {}) => new Promise((done) => {
+      const r = http.request({ host: '127.0.0.1', port, path: route, method, headers: { host: '127.0.0.1:' + port, ...headers }, agent: false }, (res) => {
+        const chunks = [];
+        res.on('data', d => chunks.push(d));
+        res.on('end', () => done({ status: res.statusCode, type: res.headers['content-type'], data: Buffer.concat(chunks) }));
+      });
+      r.on('error', () => done({ status: 0, data: Buffer.alloc(0) }));
+      r.end();
+    });
+    const figures = [['fundo', 17774, 512, 324], ['moveis', 9333, 256, 237], ['gente', 39490, 720, 748]];
+    const seen = [];
+    for (const [name] of figures) seen.push(await png('/img/' + name + '.png'));
+    check('US-151: as três figuras saem como PNG inteiro, com o tamanho e as dimensões certas',
+      figures.every(([, size, w, h], i) => { const r = seen[i]; return r.status === 200 && r.type === 'image/png' && r.data.length === size && r.data.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' && r.data.readUInt32BE(16) === w && r.data.readUInt32BE(20) === h; }),
+      JSON.stringify(seen.map(r => [r.status, r.type, r.data.length])));
+    const lost = [];
+    for (const route of ['/img/x.png', '/img/../x', '/img/fundo.png/']) lost.push((await png(route)).status);
+    const foreign = await png('/img/fundo.png', { headers: { host: 'mau.example' } }), posted = await png('/img/fundo.png', { method: 'POST' }), head = await png('/img/fundo.png', { method: 'HEAD' });
+    check('US-151: rota de figura é lista fechada: 404 fora dela, Host estranho 403, POST 405, HEAD sem corpo',
+      lost.join() === '404,404,404' && foreign.status === 403 && posted.status === 405 && head.status === 200 && head.data.length === 0, [lost, foreign.status, posted.status, head.status, head.data.length].join(' '));
+    const own = fs.readFileSync(SCRIPT, 'utf8');
+    check('US-151: o script publicado leva a licença das figuras', own.includes('Copyright (c) 2026 Márcio Junior') && own.includes('The above copyright notice and this permission notice'));
+
+    const logs = path.dirname(memoryPath(a.lar, a.proj));
+    const at = (ms) => new Date(Date.now() - ms).toISOString();
+    const record = (type, ms, content, stop) => JSON.stringify({ type, cwd: a.proj, timestamp: at(ms), message: { role: type, stop_reason: stop, content } });
+    const session = [record('user', 30000, 'pergunte'), record('assistant', 20000, [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }], 'tool_use')];
+    const write = () => { fs.mkdirSync(logs, { recursive: true }); fs.writeFileSync(path.join(logs, 's.jsonl'), session.join(NLQ) + NLQ); };
+    const action = async () => JSON.parse((await req(port, '/api/atividade')).body).itens[0]?.acao;
+    write();
+    const pending = await action();
+    session.push(record('user', 10000, [{ type: 'tool_result', tool_use_id: 'q1', content: 'sim' }]));
+    write();
+    const answered = await action();
+    check('US-151: perguntando só enquanto a pergunta não tem resposta', pending === 'perguntando' && answered === 'comecando', pending + ' ' + answered);
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
+  }
+}
+
+// ── US-151, part B. The served screen itself: routes, ids, the pure rules (run in isolation) and the colours.
+{
+  const a = arena('tela');
+  let s = null;
+  try {
+    base(a);
+    s = await serve(a);
+    const [html, css, js] = [(await req(s.port, '/')).body, (await req(s.port, '/painel.css')).body, (await req(s.port, '/painel.js')).body];
+
+    const routes = (js.match(/\^#\\\/\(([a-z|]+)\)/) || [0, ''])[1].split('|');
+    const linked = [...(html + js).matchAll(/#\/([a-z]+)/g)].map(m => m[1]);
+    check('US-151: todo link #/ da tela é uma rota que existe, e há rota de início', routes.includes('inicio') && linked.length > 5 && linked.every(r => routes.includes(r)),
+      JSON.stringify([routes, linked.filter(r => !routes.includes(r))]));
+    const asked = [...js.matchAll(/\$\('([\w-]+)'\)/g)].map(m => m[1]);
+    check("US-151: todo $('id') do script existe no HTML", asked.length > 8 && asked.every(id => html.includes('id="' + id + '"')), JSON.stringify(asked.filter(id => !html.includes('id="' + id + '"'))));
+    check('US-151: um só innerHTML no script e nenhum outro jeito de escrever HTML ou estilo em atributo',
+      (js.match(/innerHTML\s*=/g) || []).length === 1 && !/insertAdjacentHTML|outerHTML|setAttribute\('style'/.test(js));
+    check('US-151: o script não leva sobra de simulação nem sorteio', js.length > 1000 && !['Simular', 'EXD2', 'dia real', '22 de dezembro', 'Math.random'].some(t => js.includes(t)));
+
+    const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
+    const { waitOf, ownerQueue, unlocks, roleParts } = vm.runInNewContext(pure + ';({ waitOf, ownerQueue, unlocks, roleParts })');
+    const u = (chave, more) => ({ chave, estado: 'refinada', espera: null, perguntas: 0, depende: [], pausadaHa: null, ...more });
+    const waits = [u('q', { perguntas: 2 }), u('a', { espera: 'dono decidir' }), u('d', { espera: '**US-12**: gateway no ar' }), u('c', { estado: 'concluida', perguntas: 1 })].map(x => waitOf(x));
+    check('US-151: espera você = pergunta ou ação em US aberta; esperar outra US não conta', JSON.stringify(waits.map(w => [w.own, w.action, w.after]))
+      === JSON.stringify([[true, false, null], [true, true, null], [false, false, 'US-12'], [false, false, null]]), JSON.stringify(waits));
+    const list = [u('um', { perguntas: 1 }), u('dois', { perguntas: 1 }), u('f1', { depende: ['dois'] }), u('f2', { depende: ['dois'] }), u('f3', { estado: 'concluida', depende: ['um'] })];
+    check('US-151: a decisão que destrava mais US vem primeiro, e US concluída não conta como destravada',
+      ownerQueue(list).map(x => x.chave).join() === 'dois,um' && unlocks(list, 'um').length === 0 && unlocks(list, 'dois').length === 2, ownerQueue(list).map(x => x.chave).join());
+    const parts = ['tl + po', '`qa`', 'humano', 'qa + Gemini via `agy` (stdin)'].map(p => roleParts(p).join());
+    check('US-151: o papel da etapa vira nomes, sem papel fantasma', parts.join(';') === 'tl,po;qa;dono;qa', parts.join(';'));
+
+    // The home column is sticky: an item of it taken as anchor makes the window scroll and only the centre moves.
+    const anchored = (position) => {
+      const side = {}, main = { contains: () => true };
+      const item = (name, column) => {
+        const el = { closest: (sel) => sel === '[data-a]' ? el : sel === '.lado' ? column : sel === '[data-k]' ? { dataset: { k: name } } : null,
+          parentElement: { closest: () => null }, getBoundingClientRect: () => ({ top: 100, bottom: 120 }) };
+        return el;
+      };
+      const column = item('coluna', side), centre = item('centro', null);
+      main.querySelectorAll = () => [centre, column];
+      const window = { scrollY: 300, innerHeight: 700, getComputedStyle: (el) => ({ position: el === side ? position : 'static' }) };
+      const source = js.slice(js.indexOf('function anchorList()'), js.indexOf('const roots = () =>'));
+      const run = new Function('window', 'document', 'main', 'pointer', source + 'return anchorList();');
+      return run(window, { activeElement: column, elementFromPoint: () => column }, main, [1, 1]).map(x => x.k).join();
+    };
+    const pinned = anchored('sticky'), loose = anchored('static');
+    check('US-151: a coluna fixa não serve de âncora de rolagem, mesmo sob o mouse e com foco; solta, serve',
+      pinned === 'centro' && loose === 'coluna,coluna,centro,coluna', pinned + ' | ' + loose);
+
+    const tokens = (text) => Object.fromEntries([...text.matchAll(/(--[\w-]+):([^;}]+)/g)].map(m => [m[1], m[2].trim()]));
+    const light = tokens((css.match(/:root\{([^}]*)\}/) || [0, ''])[1]), dark = tokens((css.match(/:root\[data-tema=escuro\]\{([^}]*)\}/) || [0, ''])[1]);
+    const used = [...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m => m[1]))], defined = new Set(Object.keys(tokens(css)));
+    const lost = used.filter(v => !defined.has(v)), dayOnly = Object.keys(light).filter(k => /#[0-9a-f]{3}|rgba?\(|color-mix/i.test(light[k]) && !(k in dark));
+    check('US-151: toda var() da CSS tem definição e todo token de cor do claro existe no escuro', used.length > 30 && !lost.length && !dayOnly.length, JSON.stringify([lost, dayOnly]));
+
+    const rgb = (hex) => { const h = hex.length === 4 ? [...hex.slice(1)].map(c => c + c).join('') : hex.slice(1); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+    const colour = (value, vars) => {
+      const v = String(value);
+      const ref = v.match(/^var\((--[\w-]+)(?:,([^)]*))?\)$/);
+      if (ref) return colour(vars[ref[1]] ?? ref[2], vars);
+      const mix = v.match(/^color-mix\(in srgb,(#[0-9a-f]+) ([\d.]+)%,(#[0-9a-f]+)\)$/i);
+      if (mix) { const [x, y] = [rgb(mix[1]), rgb(mix[3])], p = mix[2] / 100; return x.map((c, i) => c * p + y[i] * (1 - p)); }
+      return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v) ? rgb(v) : null;
+    };
+    const lum = (c) => c.map(x => { const unit = x / 255; return unit <= .03928 ? unit / 12.92 : ((unit + .055) / 1.055) ** 2.4; }).reduce((n, x, i) => n + x * [.2126, .7152, .0722][i], 0);
+    const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return (hi + .05) / (lo + .05); };
+    const classes = (night) => {
+      const out = {};
+      for (const m of css.matchAll(/(\[data-tema=escuro\] )?\.c-([a-z]+)\{([^}]*)\}/g)) if (!m[1] || night) out[m[2]] = { ...out[m[2]], ...tokens(m[3]) };
+      return out;
+    };
+    const weak = [];
+    let pairs = 0;
+    for (const night of [false, true]) {
+      const theme = night ? { ...light, ...dark } : light;
+      const need = (name, fg, bg, vars) => { pairs++; const x = colour(fg, vars), y = colour(bg, vars); if (!x || !y || ratio(x, y) < 4.5) weak.push((night ? 'escuro ' : 'claro ') + name + ' ' + (x && y ? ratio(x, y).toFixed(2) : '?')); };
+      for (const [name, set] of Object.entries(classes(night))) {
+        const vars = { ...theme, ...set };
+        need(name + ' t/f', 'var(--t)', 'var(--f)', vars);
+        need(name + ' t/card', 'var(--t)', 'var(--card)', vars);
+        need(name + ' pt/p2', 'var(--pt,#fff)', 'var(--p2)', vars);
+      }
+      for (const fg of ['--text', '--muted']) for (const bg of ['--bg', '--card', '--soft']) need(fg + '/' + bg, 'var(' + fg + ')', 'var(' + bg + ')', theme);
+    }
+    check('US-151: contraste de pelo menos 4,5 do texto nos dois temas', pairs > 80 && !weak.length, weak.join(' | '));
+    check('US-151: as classes da estrela e da órbita não colidem com a estante', !css.includes('.est{') && !css.includes('.orb{') && css.includes('.estrela'));
+
+    check('US-151: "Esperando você" é uma página própria; para a aba do Escritório vai só a chamada de dentro do prédio',
+      routes.includes('voce') && /href: '#\/voce'/.test(js) && (js.match(/#\/escritorio\/voce/g) || []).length === 1 && js.includes("class: 'chamada', href: '#/escritorio/voce'"), JSON.stringify(routes));
+    // `corpo` is the slot the reconciler fills and `quantos` is only read by the script: neither needs a rule
+    const fixed = new Set([...js.matchAll(/class(?:Name)?:\s*'([^']*)'/g)].flatMap(m => m[1].split(/\s+/)).filter(c => c && !c.endsWith('-') && !['corpo', 'quantos'].includes(c)));
+    const bare = [...fixed].filter(c => !new RegExp('\\.' + c + '(?![\\w-])').test(css));
+    check('US-151: toda classe fixa que o script escreve tem regra na CSS', fixed.size > 60 && !bare.length, bare.join(' '));
+    check('US-151: o texto da nota tem link e lista com estilo também fora da gaveta', /(^|[}\n])\.md a\{/.test(css) && /(^|[}\n])\.md ul\{/.test(css) && !css.includes('.gav .md a'));
+
+    const { epicGroups } = vm.runInNewContext(pure + ';({ epicGroups })');
+    const eu = (chave, epico, estado) => ({ chave, epico, estado });
+    const groups = epicGroups(['aberto', 'pronto', 'cancelado', 'vazio', 'invalido'].map(chave => ({ chave })), [eu('1', 'aberto', 'concluida'), eu('2', 'aberto', 'pausada'),
+      eu('3', 'pronto', 'concluida'), eu('4', 'pronto', 'cancelada'), eu('5', 'cancelado', 'cancelada'), eu('6', 'invalido', 'fazendo'), eu('7', null, 'anotada')]);
+    check('US-151: os épicos se dividem em com US aberta (inválida conta), prontos, sem nada concluído, e as US sem épico',
+      JSON.stringify(groups) === JSON.stringify({ abertas: ['aberto', 'invalido'], prontos: ['pronto'], nada: ['cancelado', 'vazio'], semEpico: ['7'] }), JSON.stringify(groups));
+    const sentences = ['Colisão entre US não foi calculada', 'não existe no disco', 'canceladas fora da conta', 'estado escrito', 'Ver anteriores'];
+    check('US-151: as frases que as telas não podem perder seguem no script', sentences.every(t => js.includes(t)), sentences.filter(t => !js.includes(t)).join(' | '));
+
+    // Roadmap: the dates on screen come only from what the data proves.
+    const road = vm.runInNewContext(pure + ';({ dayOf, forecast, situationOf, needsOf, barText, footText, roadNote, trusted, ganttWindow, epicSpans })');
+    const today = road.dayOf('2030-01-09');
+    const ru = (chave, estado, depende, more) => ({ chave, id: 'US-' + chave, estado, depende: depende || [], espera: null, perguntas: 0, ...more });
+    const plan = (us, dates, vale) => road.forecast(us, { hoje: '2030-01-09', us: dates || {}, previsao: { dias: 2, base: 12, dentro: 80, vale: vale !== false } });
+    const span = (p, k) => p.get(k) ? [p.get(k).de - today, p.get(k).ate - today, p.get(k).tipo] : null;
+    const chain = plan([ru('a', 'refinada'), ru('b', 'pausada', ['a']), ru('c', 'anotada', ['b']), ru('d', 'refinada', ['e']), ru('e', 'concluida'),
+      ru('x', 'refinada', ['y']), ru('y', 'refinada', ['x']), ru('z', 'ativa'), ru('w', 'refinada', ['z']), ru('k', 'cancelada')],
+      { e: { ultima: '2029-12-01', fim: '2029-12-02', inicio: '2029-12-01' }, z: { inicio: '2030-01-05' } });
+    check('US-151: a previsão encadeia pelo depende, concluída não empurra, ciclo termina, a ativa enche até hoje e cancelada não tem barra',
+      JSON.stringify(['a', 'b', 'c', 'd', 'y', 'x', 'z', 'w', 'k'].map(k => span(chain, k))) === JSON.stringify([[1, 2, 'prevista'], [3, 4, 'prevista'], [5, 6, 'prevista'], [1, 2, 'prevista'],
+        [1, 2, 'prevista'], [3, 4, 'prevista'], [-4, 1, 'ativa'], [2, 3, 'prevista'], null]) && chain.get('z').corte === today,
+      JSON.stringify([...chain].map(([k, v]) => [k, v.de - today, v.ate - today])));
+    const told = plan([ru('1', 'refinada', [], { espera: 'US-2: gateway no ar' }), ru('2', 'refinada'), ru('3', 'refinada', [], { espera: 'US-4: a outra' }), ru('4', 'refinada', ['3'])]);
+    check('US-151: a previsão também começa depois da US que a nota diz esperar, e o ciclo entre espera e depende termina',
+      JSON.stringify(['1', '2', '3', '4'].map(k => span(told, k))) === JSON.stringify([[3, 4, 'prevista'], [1, 2, 'prevista'], [3, 4, 'prevista'], [1, 2, 'prevista']]),
+      JSON.stringify(['1', '2', '3', '4'].map(k => span(told, k))));
+
+    const nofim = ru('n', 'concluida'), born = ru('r', 'concluida'), sw = ru('s', 'concluida'), undated = ru('v', 'concluida');
+    const closed = plan([nofim, born, sw, undated], { n: { inicio: '2029-12-10', ultima: '2029-12-14' }, r: { inicio: '2029-12-10', ultima: '2029-12-12', fim: '2029-12-14', registro: true },
+      s: { inicio: '2029-12-14', ultima: '2029-12-14', fim: '2029-12-14', registro: false }, v: {} });
+    const foot = [nofim, born, sw, undated].map(u => road.footText(u, closed.get(u.chave), [u]));
+    check('US-151: concluída sem troca no git não diz "concluída em"; a nascida concluída é "registrada já concluída"; sem nenhuma data não há barra',
+      closed.get('n').tipo === 'sem-fim' && !closed.has('v') && road.barText(closed.get('n'), true) === 'última nota 14 dez'
+      && JSON.stringify(foot) === JSON.stringify(['sem data de conclusão no git; última nota em 14 dez', 'registrada já concluída em 14 dez', 'concluída em 14 dez', 'sem data de conclusão no git']),
+      JSON.stringify(foot));
+    const blind = plan([ru('p', 'refinada'), ru('q', 'ativa'), ru('t', 'ativa')], { q: { inicio: '2030-01-07' } }, false);
+    const note = (git, vale) => road.roadNote({ git, previsao: { dias: 3, base: 12, dentro: 80, vale } });
+    check('US-151: sem base de previsão nenhuma data prevista é escrita, e sem git o pé não fala em data real',
+      road.barText(blind.get('p'), false) === '' && road.barText(blind.get('q'), false) === 'desde 7 jan' && road.barText(blind.get('t'), false) === ''
+      && !/3 dias|80%/.test(note('ok', false)) && note('ok', true).includes('previsão de 3 dias por US, porque 80% das 12')
+      && ['sem-git', 'sem-historico'].every(g => !note(g, false).includes('data real')) && note('sem-git', false).startsWith('Sem git'),
+      JSON.stringify([road.barText(blind.get('q'), false), note('sem-git', false)]));
+
+    const who = [ru('1', 'ativa', ['2']), ru('2', 'refinada'), ru('3', 'pausada', ['2', '4', '9']), ru('4', 'anotada'), ru('5', 'refinada', [], { espera: 'US-2: gateway no ar' }),
+      ru('6', 'refinada', ['9'], { perguntas: 1 }), ru('7', 'refinada', ['9']), ru('8', 'pausada', [], { espera: 'US-9: já saiu' }), ru('9', 'concluida'), ru('10', 'anotada')];
+    const said = ['1', '3', '5', '6', '7', '8', '10'].map(k => road.situationOf(who.find(u => u.chave === k), who));
+    check('US-151: a situação de cada US no roadmap, nos sete casos; dependência encerrada não faz esperar',
+      JSON.stringify(said) === JSON.stringify(['andando', 'espera a US-4', 'espera a US-2', 'espera você', 'pronta', 'pausada', 'falta refinar']), JSON.stringify(said));
+    check('US-151: "Precisa de" leva o depende e a US aberta que a nota diz esperar, para o pé não dizer "nada" embaixo de "espera a"',
+      road.needsOf(who[4], who).join() === '2' && road.needsOf(who[7], who).join() === '' && road.needsOf(who[2], who).join() === '2,4,9');
+
+    const seen = (registro, previsao) => ({ git: 'ok', previsao, us: { m: { fim: '2029-12-14', registro: true }, n: { fim: '2029-12-14', registro } } });
+    const never = road.trusted(seen(true, { dias: 2, base: 0, dentro: 0, vale: false })), once = road.trusted(seen(false, { dias: 70, base: 12, dentro: 80, vale: true }));
+    check('US-151: clone raso, onde nenhuma troca para concluída aparece, não vira prazo nem data de conclusão no pé',
+      never.semTroca === true && !/dias|%|data real/.test(road.roadNote(never)) && road.roadNote(never).includes('não é a data de conclusão') && road.roadNote(never).includes('só a ordem')
+      && !once.semTroca && road.roadNote(once).includes('70 dias'), road.roadNote(never));
+
+    const grid = [road.ganttWindow(road.dayOf('2030-01-06'), 4, 0), road.ganttWindow(road.dayOf('2030-01-06'), 2, 1), road.ganttWindow(road.dayOf('2030-01-07'), 2, -1)];
+    check('US-151: a janela começa numa segunda, no domingo, na virada do ano e navegando',
+      JSON.stringify(grid) === JSON.stringify([{ de: road.dayOf('2029-12-17'), dias: 28 }, { de: road.dayOf('2029-12-31'), dias: 14 }, { de: road.dayOf('2029-12-24'), dias: 14 }]), JSON.stringify(grid));
+
+    const eps = road.epicSpans([{ chave: 'A' }, { chave: 'B' }, { chave: 'C' }], [ru('1', 'concluida', [], { epico: 'A' }), ru('2', 'refinada', ['1'], { epico: 'B' }), ru('3', 'cancelada', [], { epico: 'C' })],
+      { hoje: '2030-01-09', us: { 1: { inicio: '2029-12-01', ultima: '2029-12-05' }, 3: { inicio: '2029-11-01', ultima: '2029-11-02' } } });
+    check('US-151: o épico vai até hoje se há aberta, avisa quando o fim é só a última nota e não usa data de cancelada',
+      JSON.stringify(eps.map(e => [e.de === null ? null : e.de - today, e.ate === null ? null : e.ate - today, e.porNota, e.deps]))
+      === JSON.stringify([[-39, -35, true, []], [null, null, false, ['A']], [null, null, false, []]]), JSON.stringify(eps));
+
+    check('US-151: o script não leva data nem lista de versões do protótipo', !/2026,[ \t]*8,[ \t]*7|2026-12-23|\d\\?\.\d\\?\.0\b|3\\\.[456]/.test(js));
+    const rail = [...html.matchAll(/data-aba="([a-z]+)"/g)].map(m => m[1]);
+    check('US-151: o trilho leva o Roadmap em segundo e não tem "Por épico", e a lista de épicos segue com entrada',
+      rail[1] === 'roadmap' && !rail.includes('epicos') && js.includes("href: '#/epicos'"), rail.join());
+    const narrow = css.slice(css.indexOf('@media (max-width:719px){\n  :root'));
+    check('US-151: no celular o trilho mostra só os ícones, com o nome ainda para o leitor de tela',
+      /\.nav \.dica\{[^}]*clip-path:inset\(50%\)[^}]*\}/.test(narrow) && !/\.nav \.dica\{[^}]*display:none/.test(narrow));
+
+    // The screen functions of the roadmap, on a fake DOM.
+    const piece = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
+    const el = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat().filter(Boolean) });
+    const screen = (name, from, to, ctx) => vm.runInNewContext(pure + piece(from, to) + ';' + name, { h: el, ...ctx });
+
+    const flashed = (live, drawn) => {
+      const card = { clientWidth: 1100 }, grade = {};
+      let got = null;
+      screen('paintRoad', 'function paintRoad(', 'function drawWires(', {
+        extra: { roadmap: { data: null, error: false } }, ui: { road: { vista: 'us', sem: 4, desl: 0 } }, data: { us: [], epicos: [] },
+        phone: { matches: false }, requestAnimationFrame: () => {}, drawWires: () => {}, roadBar: () => null, gridItems: () => [],
+        sync: (box, items, flag) => {
+          if (box === card) items.find(i => i && i.k === 'rm').update({ firstElementChild: grade, querySelector: (s) => s === '.gu' && drawn ? {} : null });
+          else if (box === grade) got = flag;
+        }
+      })(card, live);
+      return got;
+    };
+    const flags = [flashed(true, false), flashed(true, true), flashed(false, true)];
+    check('US-151: as primeiras linhas do roadmap não piscam como se tivessem mudado; com linhas já desenhadas, a mudança pisca',
+      JSON.stringify(flags) === '[false,true,false]' && css.includes('html:has(.v-roadmap){scrollbar-gutter:stable}'), JSON.stringify(flags));
+
+    const need = [ru('1', 'refinada', [], { espera: 'US-2: gateway no ar', etapas: [] }), ru('2', 'refinada', [], { etapas: [] }), ru('3', 'refinada', [], { etapas: [] })];
+    const rowOf = screen('usRowItem', 'function usRowItem(', 'function groupItem(', { data: { us: need }, steps: () => ({ classes: [] }), usName: (t) => t, clean: (t) => t });
+    const lit = [[1, 0], [0, 1], [2, 0]].map(([u, sel]) => rowOf({ t0: 0, n: 28, pxd: 30 }, need[u], { de: 1, ate: 2, tipo: 'prevista' }, 'azul', true, need[sel]).sig.state);
+    const wires = [];
+    const lineOf = (k, left, top) => ({ dataset: { k: 'ga:' + k }, querySelectorAll: () => [{ getBoundingClientRect: () => ({ left, right: left + 100, top, bottom: top + 20, height: 20 }) }] });
+    const svg = { style: {}, append: (...x) => wires.push(...x) };
+    const drawing = { querySelector: () => svg, getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 100 }), querySelectorAll: () => [lineOf('2', 300, 0), lineOf('1', 500, 44)] };
+    screen('drawWires', 'function drawWires(', 'function viewRoadmap(', { route: { view: 'roadmap' }, data: { us: need }, main: { querySelector: () => drawing }, ui: { road: { vista: 'us', fios: true, sel: null } } })();
+    check('US-151: a linha selecionada não apaga quem ela espera nem quem espera por ela, e o fio liga as duas',
+      JSON.stringify(lit) === JSON.stringify(['', '', 'apaga']) && wires.map(x => x.tag).join() === 'path,circle', JSON.stringify([lit, wires.map(x => x.tag)]));
+
+    const gridOf = screen('gridItems', 'function gridItems(', 'function usFoot(', { place: (node, left, width) => Object.assign(node, { left, width }) });
+    const t0 = road.dayOf('2030-01-07'), day = (n) => new Date((t0 + n) * 864e5).toISOString().slice(0, 10);
+    const drawn = gridOf({ t0, n: 112, pxd: 1.3, px: 8 }, { versoes: [['1.2.0', 1], ['1.3.0', 2], ['3.0.0', 30], ['3.2.0', 32], ['3.4.0', 33]].map(([nome, n]) => ({ nome, data: day(n) })) }, t0 + 100, true, []);
+    const nodes = (k) => { const all = (n) => typeof n === 'string' ? [] : [n, ...n.kids.flatMap(all)]; return all(drawn.find(i => i.k === k).make()); };
+    const numbers = nodes('gh').filter(n => n.attrs.class === 'dia');
+    check('US-151: no eixo dos épicos o número da semana fica centrado numa caixa de uma semana, a partir do dia dela',
+      numbers.length > 2 && numbers.every(n => n.width === 100 * 7 / 112) && numbers[0].left === 0, JSON.stringify(numbers.map(n => [n.left, n.width])));
+    const marks = nodes('gm').filter(n => /^marco/.test(n.attrs.class)).map(n => n.attrs.class + ':' + (n.kids.find(k => k.tag === 'b')?.attrs.text || ''));
+    check('US-151: versão sem lugar à esquerda na janela fica só na dica, a última do grupo mantém o nome e todo losango tem a mesma altura',
+      JSON.stringify(marks) === JSON.stringify(['marco:', 'marco:1.3.0', 'marco esq:3.0.0', 'marco:', 'marco:3.4.0']) && /\.marco\{[^}]*min-height:18px/.test(css), JSON.stringify(marks));
+
+    const failed = async (had) => {
+      const extra = { roadmap: { data: had, seq: 0, error: false } };
+      await vm.runInNewContext('const fetch = () => Promise.reject(new TypeError("x"));' + piece('async function loadExtra(', 'const loadNeeds') + ';loadExtra', { extra, data: null })('roadmap');
+      return extra.roadmap.error;
+    };
+    const errors = [await failed(null), await failed({})];
+    check('US-151: pedido das datas que falha sem nada na tela oferece tentar de novo; com o último dado, ele fica',
+      JSON.stringify(errors) === '[true,false]', JSON.stringify(errors));
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
+  }
+}
+
+// ── US-151, part C. The office: the pure rules of the served script, run in isolation, on invented data.
+{
+  const a = arena('escritorio');
+  let s = null;
+  try {
+    base(a);
+    const link = (name) => '- [' + name + '](../Planejamento/Novos/Loja/Pag/' + name + '/Sobre.md)';
+    file(a, US('US-06-seis'), usText('US-06-seis', 'ativa'));
+    file(a, '.marvin/Memoria/onde_paramos.md', note([link('US-01-um'), link('US-02-dois') + ' — sumiu', link('US-06-seis') + ' —', '  quebrado em duas linhas']));
+    s = await serve(a);
+    const [html, css, js] = [(await req(s.port, '/')).body, (await req(s.port, '/painel.css')).body, (await req(s.port, '/painel.js')).body];
+    const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
+    const { PLAN, officeLayout, officeRows, castOf, partsOf, timeline, areaDe, stageGroups, contextPct } =
+      vm.runInNewContext(pure + ';({ PLAN, officeLayout, officeRows, castOf, partsOf, timeline, areaDe, stageGroups, contextPct })');
+
+    const team = (n) => ['dono', 'sessão principal', 'po', 'tl', ...Array.from({ length: n - 4 }, (_, i) => ['dev-back', 'qa', 'scout', 'design', 'dba', 'infra'][i] || 'dev-' + i)];
+    const badPlans = [team(4), team(13), team(22), team(30), team(30).map((p, i) => i < 4 ? p : 'dev-' + i)].filter(cast => {
+      const plan = officeLayout(cast), seats = cast.map(p => plan.seats[p]);
+      const inside = cast.every((p, i) => { const q = seats[i], r = q && plan.rooms[q.sala]; return !!r && q.sala === areaDe(p) && q.x > r.x && q.x < r.x + r.w && q.y > r.y - 16 && q.y < r.y + r.h; });
+      return !inside || new Set(seats.map(q => q.x + ',' + q.y)).size !== cast.length || plan.lug.length < cast.length - 1;
+    });
+    check('US-151: o prédio tem uma mesa por pessoa, dentro da sala dela, e um lugar na copa para todos (4, 13, 22, 30 e 26 numa sala)', badPlans.length === 0, JSON.stringify(badPlans.map(c => c.length)));
+
+    const off = Object.entries(PLAN.key).filter(([, i]) => { const c = PLAN.cells[i]; return !c || c[0] + c[2] > 256 || c[1] + c[3] > 237; });
+    const cols = Math.max(...Object.values(PLAN.poses).map(([first, n]) => first + n));
+    check('US-151: todo recorte de móvel existe e cabe na figura; as poses e as linhas cabem na de pessoas',
+      Object.keys(PLAN.key).length > 40 && !off.length && cols * PLAN.CW <= 720 && PLAN.linhas.length * PLAN.CH <= 748, JSON.stringify([off.map(o => o[0]), cols, PLAN.linhas.length]));
+
+    const now = Date.parse('2026-01-02T12:00:00Z'), ago = (min) => new Date(now - min * 60000).toISOString();
+    const nobody = { us: [], ilhas: [] };
+    const item = (papel, estado, more = {}) => ({ n: 1, tipo: 'subagente', papel, estado, acao: null, us: null, inicio: ago(10), fim: null, sinal: ago(1), ...more });
+    const records = [item('dev-back', 'sem-sinal', { acao: 'editando', sinal: ago(5) }), item('tl', 'respondeu', { acao: 'perguntando' }),
+      item('po', 'sem-sinal', { acao: 'perguntando', sinal: ago(5) }), item('qa', 'sem-sinal', { acao: 'lendo', sinal: ago(31) }), item('scout', 'trabalhando', { acao: 'lendo', us: 'US-9' })];
+    const cast = ['dono', 'sessão principal', 'po', 'tl', 'dev-back', 'qa', 'scout'];
+    const rows = officeRows('agora', nobody, { itens: records }, cast, now, false), of = (p) => rows.find(r => r.papel === p);
+    check('US-151: sem sinal fica na mesa parado; "respondeu" não levanta a mão; perguntando levanta; sem sinal de 31 min vai para a copa',
+      of('dev-back').place === 'mesa' && of('dev-back').still && of('dev-back').pose === 'stand' && of('dev-back').balloon === 'Sem sinal há 5 min' && !of('tl').hand && of('tl').place === 'copa'
+      && of('po').hand && of('po').pose === 'raise_hand' && of('qa').place === 'copa' && of('scout').pose === 'read' && of('scout').balloon.includes('US-9'), JSON.stringify(rows.map(r => [r.papel, r.place, r.pose, r.hand])));
+
+    const three = ['US-1', 'US-2', 'US-1'].map((us, n) => item('dev-back', 'trabalhando', { n, us, acao: 'editando' }));
+    const triple = officeRows('agora', nobody, { itens: three }, ['dev-back'], now, false)[0];
+    check('US-151: 3 itens do mesmo papel em 2 US contam 3 e levam as duas US', triple.count === 3 && triple.us.join() === 'US-1,US-2' && triple.items.length === 3, JSON.stringify([triple.count, triple.us]));
+
+    const offlineRows = officeRows('agora', nobody, { itens: records.concat(three) }, cast, now, true), frozen = offlineRows.filter(r => r.papel !== 'dono');
+    check('US-151: sem conexão ninguém trabalha nem levanta a mão, e o boneco do dono também para',
+      frozen.length === 6 && frozen.every(r => !r.hand && r.still && r.pose === 'stand') && offlineRows.find(r => r.papel === 'dono').still === true, JSON.stringify(offlineRows.map(r => [r.pose, r.hand, r.still])));
+    check('US-151: o balão "Sem conexão" fica só em quem está na mesa',
+      frozen.some(r => r.place === 'mesa') && frozen.some(r => r.place !== 'mesa') && frozen.every(r => r.balloon === (r.place === 'mesa' ? 'Sem conexão' : '')), JSON.stringify(frozen.map(r => [r.place, r.balloon])));
+
+    const home = { us: [], equipe: { agentes: ['do-projeto', 'da-maquina', 'ocupado'], locais: { agentes: ['da-maquina', 'ocupado'], skills: ['do-projeto'] } } };
+    const inside = castOf(home, [item('ocupado', 'trabalhando')], []).roles;
+    check('US-151: agente que só existe nesta máquina entra pelo que faz, não por existir',
+      inside.includes('do-projeto') && inside.includes('ocupado') && !inside.includes('da-maquina'), inside.join());
+
+    const usOf = (chave, more = {}) => ({ chave, id: chave, titulo: chave, estado: 'ativa', espera: null, perguntas: 0, depende: [], pausadaHa: null, etapas: [], etapaAtual: null, junto: 'ilha', nucleo: [], ...more });
+    const board = { ilhas: [], us: [usOf('US-1', { perguntas: 1, etapaAtual: { etapa: 'um', papel: 'tl' } }), usOf('US-2', { etapaAtual: { etapa: 'dois', papel: 'dev-back' } }), usOf('US-3', { estado: 'pausada', etapaAtual: { etapa: 'três', papel: 'qa' } })] };
+    const still = ['parou', 'voce'].flatMap(tab => officeRows(tab, board, { itens: three }, cast, now, false));
+    const raised = officeRows('voce', board, { itens: three }, cast, now, false).filter(r => r.hand).map(r => r.papel).join();
+    check('US-151: nas abas Onde parou e Esperando você ninguém digita, lê, espera nem conversa, fora o dono',
+      still.length === 14 && still.every(r => r.papel === 'dono' || !/^(type|read|wait|talk)$/.test(r.pose)) && raised === 'tl', JSON.stringify([raised, still.map(r => r.pose)]));
+
+    const many = { us: [], equipe: { agentes: Array.from({ length: 40 }, (_, i) => 'agente-' + String(i).padStart(2, '0')) } };
+    const busy = [item('agente-39', 'trabalhando'), item('ajudante sem papel', 'trabalhando')];
+    const first = castOf(many, busy, []), again = castOf(many, [], first.roles);
+    check('US-151: 40 agentes viram 30, com quem está trabalhando dentro; quem entrou não sai; "ajudante sem papel" entra',
+      first.roles.length === 30 && first.rest.length === 15 && first.roles.includes('agente-39') && first.roles.includes('ajudante sem papel') && first.roles.slice(0, 4).join() === 'dono,sessão principal,po,tl'
+      && again.roles.join() === first.roles.join(), JSON.stringify([first.roles.length, first.rest.length, again.roles.length]));
+
+    const bars = [item('qa', 'terminou', { inicio: ago(30), fim: ago(10) }), item('qa', 'trabalhando', { n: 2, inicio: ago(20) }), item('tl', 'terminou', { inicio: null, fim: ago(5) }),
+      item('sessão principal', 'trabalhando', { tipo: 'principal', inicio: ago(40) })];
+    const tl = timeline(bars, now, now - 3600000, '');
+    check('US-151: dois trechos sobrepostos do mesmo papel ficam em faixas separadas; sem início é contado; "até N" não soma a sessão principal',
+      tl.linhas.find(l => l.papel === 'qa').faixas.length === 2 && tl.semInicio === 1 && tl.ate === 2 && tl.agora === 2 && !tl.linhas.some(l => l.papel === 'tl'), JSON.stringify([tl.ate, tl.agora, tl.semInicio, tl.linhas.map(l => [l.papel, l.faixas.length])]));
+
+    const queue = { us: [usOf('US-1', { nucleo: ['x.js'] }), usOf('US-2', { nucleo: ['x.js'] }), usOf('US-3', { depende: ['US-1'] }), usOf('US-4', { estado: 'pausada' })],
+      ilhas: [{ arquivo: 'a', us: ['US-1', 'US-3'] }, { arquivo: 'b', us: ['US-2'] }] };
+    const parts = partsOf(queue);
+    check('US-151: quem depende de US aberta sai das partes, e o mesmo arquivo de núcleo em duas partes é apontado',
+      parts.partes.map(p => p.us.join()).join(';') === 'US-1;US-2' && parts.esperam.join() === 'US-3' && parts.comum === 'x.js' && parts.titulo.includes('x.js') && !parts.titulo.startsWith('Até') && parts.fora.pausada === 1, JSON.stringify(parts));
+
+    // The screen functions run too, on a fake DOM: an element is its attributes and children.
+    const piece = (from, to) => js.slice(js.indexOf(from), js.indexOf(to));
+    const h = (tag, attrs, ...kids) => ({ attrs: attrs || {}, kids: kids.flat().filter(Boolean) });
+    const words = (n) => typeof n === 'string' ? n : n ? [n.attrs.text || '', ...n.kids.map(words)].join(' ').replace(/\s+/g, ' ').trim() : '';
+    const source = pure + piece('function steps(u)', 'function segments(') + piece('function activityNote(', 'function fillActivity(') + (js.match(/const noActivity = .*;/) || [''])[0] + (js.match(/const usById = .*;/) || [''])[0]
+      + piece('function presenceItems(', '// ----- today') + piece('function cardItems(', 'function paintCard(') + piece('function togetherItems(', '// ----- who is here') + piece('const pendingAction', 'function viewInicio(');
+    const screen = (more) => {
+      const ctx = { h, sync: (el, items) => { el.items = items.filter(Boolean); }, simpleHead: () => null, line: (k, sig) => ({ k, sig }), cardLine: (k, label, sig, body) => ({ k, sig, body }),
+        badge: () => null, fill: () => null, icon: () => null, openCard: () => {}, closeButton: () => null, usPill: () => null, playBlock: () => null, clean: (t) => String(t || ''), cap: (t) => t,
+        hm: () => '12:00', personName: (p) => p, cargoOf: (p) => p, usLabel: (u) => u.id, usName: (t) => t, usHref: (k) => k, epicColor: () => 'azul', plural: (n, one, many) => n + ' ' + (n === 1 ? one : many),
+        actLine: () => ({ state: 'Lendo', time: '' }), RECENT: 30 * 60000, offline: false, actError: false, actAt: '12:00', act: { situacao: 'ok', itens: [] },
+        data: { us: [], ilhas: [], projeto: 'p', contagem: {} }, office: { cast: [] }, ...more };
+      return { ctx, ...vm.runInNewContext(source + ';({ presenceItems, cardItems, togetherItems, asideItems })', ctx) };
+    };
+    const listOf = (items) => { const box = {}; items.find(i => i && i.k === 'pres').update(box); return box.items; };
+
+    const claims = [{ act: null }, { actError: true }, { offline: true }, {}].map(more => {
+      const v = screen(more);
+      const rows = officeRows('agora', v.ctx.data, { itens: [] }, ['dono', 'sessão principal', 'po'], now, !!more.offline);
+      const card = v.cardItems('po', now).find(i => i && i.k === 'c-agora');
+      return [listOf(v.presenceItems('agora', rows, now)).some(i => i.k === 'li-copa'), words({ attrs: {}, kids: [card.body()].flat() })];
+    });
+    check('US-151: sem leitura da atividade ninguém é dado como parado: nem a linha da lista nem a ficha afirmam',
+      claims.slice(0, 3).every(([idle, card]) => !idle && !card.includes('Sem atividade agora')) && claims[0][1].includes('Lendo a atividade') && claims[1][1].includes('Não foi possível ler')
+      && claims[3][0] && claims[3][1] === 'Sem atividade agora', JSON.stringify(claims));
+
+    const free = [{ act: null }, { actError: true }, { offline: true }, { act: { situacao: 'sem-registro', itens: [] } }, {}].map(more =>
+      screen({ line: (k, sig, cls, text) => ({ k, sig, text }), ...more }).cardItems('po', now).find(i => i && i.k === 'c-livre')?.text || '');
+    check('US-151: a ficha só diz "Livre" quando a atividade foi lida',
+      free.slice(0, 4).every(t => t.startsWith('Nenhuma etapa atual')) && free[4].startsWith('Livre: nenhuma etapa atual'), JSON.stringify(free));
+
+    const stageUs = (chave, estado, etapa) => usOf(chave, { estado, etapaAtual: { etapa, papel: 'dev-back' } });
+    const mixed = screen({ data: { us: [stageUs('US-1', 'refinada', 'um'), stageUs('US-2', 'ativa', 'dois'), stageUs('US-3', 'pausada', 'três')], ilhas: [], projeto: 'p' } });
+    const perUs = listOf(mixed.presenceItems('parou', officeRows('parou', mixed.ctx.data, { itens: [] }, ['dev-back'], now, false), now)).filter(i => i.k.startsWith('li:dev-back'));
+    check('US-151: em Onde parou cada US do papel tem a sua linha, com a etapa e o estado dela',
+      perUs.map(i => i.sig[0] + ' | ' + i.sig[1]).join('; ') === 'Etapa: dois · US-2 | etapa; Etapa: um · US-1 | etapa; Pausada na etapa três · US-3 | pausada' && new Set(perUs.map(i => i.k)).size === 3,
+      JSON.stringify(perUs.map(i => [i.k, i.sig])));
+
+    const cores = screen({ data: { us: [1, 2, 3, 4].map(n => usOf('US-' + n, { nucleo: [n < 3 ? 'src/a.js' : 'src/b.js'] })), ilhas: [1, 2, 3, 4].map(n => ({ arquivo: 'f' + n, us: ['US-' + n] })) } });
+    const groups = {};
+    cores.togetherItems().find(i => i && i.k === 'grs').update(groups);
+    const told = groups.items.map(i => i.sig[1]);
+    check('US-151: com dois arquivos de núcleo divididos, toda parte que divide algum manda combinar antes',
+      told.join('; ') === ['a', 'a', 'b', 'b'].map(f => 'também mexe em ' + f + '.js: combine antes').join('; ') && groups.items[0].sig[0] === 'Parte 1', JSON.stringify(told));
+
+    const done = usOf('US-1', { proximo: 'fechar', etapas: [{ etapa: 'um', papel: 'qa', estado: 'feito' }] });
+    const next = screen({ data: { us: [done], ilhas: [], contagem: {} } }).asideItems().find(i => i && i.k === 'lado:US-1');
+    check('US-151: na coluna A seguir, "etapas encerradas" fica sob o título e não na pílula, que não quebra linha', next.sig[2] === 'US-1 · etapas encerradas' && !next.sig[3], JSON.stringify(next.sig));
+
+    const { shortName, covered } = vm.runInNewContext(pure + ';({ shortName, covered })');
+    const agents = ['impeccable-asset-producer', 'impeccable-documenter', 'impeccable-finish-reviewer', 'impeccable-manual-edit-applier'].map(shortName);
+    const box = (left, top) => ({ left, top, right: left + 100, bottom: top + 30 });
+    check('US-151: nomes de agente com o mesmo começo saem curtos e diferentes, e só o rótulo que cobriria outro é escondido',
+      new Set(agents).size === 4 && agents.every(n => n.length <= 14) && shortName('Outro agente') === 'Outro agente'
+      && covered([box(0, 0), box(50, 10), box(100, 0), box(0, 40), box(150, 0)]).join() === 'false,true,false,false,true', JSON.stringify([agents, covered([box(0, 0), box(50, 10), box(100, 0), box(0, 40), box(150, 0)])]));
+
+    check('US-151: o script cita o Habblaud e a licença MIT, e a página e a CSS não apontam para fora', js.includes('Habblaud') && js.includes('MIT') && !/http|@import/.test(css) && !/http|@import/.test(html));
+
+    const show = (classes) => stageGroups(classes).map(g => g.feitas ? 'f' + g.feitas.length : g.mais ? '+' + g.mais.length : String(g.i)).join();
+    const long = ['feito', 'feito', 'feito', 'reprovado', 'feito', 'atual', 'pendente', 'pendente', 'pendente', 'pendente', 'pendente'];
+    check('US-151: com mais de 8 etapas as feitas viram uma caixa, a reprovada e a atual ficam, 3 seguintes aparecem e o resto é contado; com 8 nada muda',
+      show(long) === 'f4,3,5,6,7,8,+2' && show(long.slice(0, 8)) === '0,1,2,3,4,5,6,7' && show(Array(9).fill('feito')) === 'f9', show(long) + ' | ' + show(Array(9).fill('feito')));
+    check('US-151: a porcentagem de contexto arredonda para baixo: 100% só no teto', contextPct({ total: 5992, teto: 6000 }) === 99 && contextPct({ total: 6000, teto: 6000 }) === 100);
+
+    // Defects seen on the real screen.
+    const said = (await state(s.port)).us;
+    const nextOf = (name) => said.find(u => u.chave === KEY(name)).proximo;
+    check('US-151: ponteiro sem "— texto" não toma a linha seguinte como próximo passo, e o texto quebrado depois do travessão segue valendo',
+      !nextOf('US-01-um') && nextOf('US-02-dois') === 'sumiu' && nextOf('US-06-seis') === 'quebrado em duas linhas', JSON.stringify(['US-01-um', 'US-02-dois', 'US-06-seis'].map(nextOf)));
+
+    const { questionsOf, waitOf, unlocks, isOpen, roleParts } = vm.runInNewContext(pure + ';({ questionsOf, waitOf, unlocks, isOpen, roleParts })');
+    const plain = (list) => Array.from(questionsOf(list, t => t));
+    const kept = ['30 dias ou 60 dias de prazo?', '30 dias ou 60?', '1.5 dia basta?', '30 - 60 dias de prazo?'];
+    const numbered = [plain(['1. texto']), plain(['1) texto']), plain(['1 - texto']), plain(['a?', '2. texto']).slice(1), plain(['1 dia basta?']), plain(['1 texto'])].map(x => x.join());
+    const waiting = usOf('US-1', { titulo: 'um', perguntas: 1, perguntasTexto: [kept[0]] });
+    const drawn = (more) => {
+      const ctx = { h, waitOf, unlocks, isOpen, roleParts, questionsOf, clean: (t) => String(t || ''), cap: (t) => t, usName: (t) => t, usHref: (k) => '#/us/' + k,
+        titleItem: (text) => ({ k: 'g-titulo', text }), part: (k, title, sig, body) => ({ k, sig, body }), fill: () => null, badge: () => null, personButton: () => null, noOwner: (t) => t,
+        stateName: (e) => 'estado inválido: ' + (e || 'vazio'), STATE_TITLES: {}, STATE_COLORS: {}, EPIC_COLORS: [], when: () => '', cardHead: () => null, markdown: () => null, loadDrawer: () => {},
+        data: { us: [waiting], epicos: [] }, route: { view: 'quadro', key: null }, drawer: { data: null }, ...more };
+      return vm.runInNewContext(piece('function steps(u)', 'function segments(') + piece('function voceItem(', 'function viewVoce(') + piece('const usRow = ', 'function drawerPerson(') + ';({ drawerUs, voceItem })', ctx);
+    };
+    const said1 = words({ attrs: {}, kids: [drawn().drawerUs('US-1').items.find(i => i && i.k === 'g-pede').body()] });
+    check('US-151: a pergunta que começa com número ou faixa sai inteira; só some o número que é numeração (ponto, parêntese ou traço)',
+      plain(kept.slice(0, 1)).join() === kept[0] && plain(kept.slice(1, 2)).join() === kept[1] && plain(kept.slice(2, 3)).join() === kept[2] && plain(kept.slice(3)).join() === kept[3] && numbered.join() === 'texto,texto,texto,texto,1 dia basta?,1 texto'
+      && drawn().voceItem(waiting).sig.questions.join() === kept[0] && said1.includes(kept[0]) && !js.includes(".replace(/^\\d+\\.?\\s*/, '')"), JSON.stringify([numbered, said1]));
+
+    const hrefs = [{}, { route: { view: 'us', key: 'US-1' } }, { route: { view: 'us', key: 'US-2' } }].map(more => drawn(more).drawerUs('US-1').href);
+    check('US-151: na página da própria US a gaveta não oferece "Abrir inteira", que não levaria a lugar nenhum', JSON.stringify(hrefs) === JSON.stringify(['#/us/US-1', null, '#/us/US-1']), JSON.stringify(hrefs));
+
+    const gone = drawn({ drawer: { data: { us: { chave: 'US-1' }, dependeDe: [{ chave: null, id: 'US-999', estado: null }], codigo: [] } } }).drawerUs('US-1').items.find(i => i && i.k === 'g-depende');
+    check('US-151: dependência sem US é "não encontrada", não "estado inválido"', words({ attrs: {}, kids: [gone.body()] }).includes('não encontrada') && !words({ attrs: {}, kids: [gone.body()] }).includes('inválido')
+      && js.includes("x.chave ? STATE_TITLES[x.estado] || stateName(x.estado) : 'não encontrada'"), words({ attrs: {}, kids: [gone.body()] }));
+
+    check('US-151: no pé do cartão a idade da pausa passa para a linha de baixo antes de espremer o papel',
+      /\.us \.pe\{[^}]*flex-wrap:wrap/.test(css) && /\.us \.pe \.corta\{flex:1 1 8em;min-width:0\}/.test(css), (css.match(/\.us \.(pe|quando)[^\n]*/g) || []).join(' '));
+
+    const { epicTag, when } = vm.runInNewContext(piece('function epicTag(u)', 'function cardItem(') + js.match(/function featureName\(f\) .*/)[0] + js.match(/const when = .*;/)[0] + ';({ epicTag, when })',
+      { usName: (t) => t, epicColor: () => 'azul', data: { epicos: [{ chave: 'e', titulo: 'Time', features: [{ chave: 'f', titulo: 'Orquestracao — o dono entrega' }] }] } });
+    check('US-151: feature sai curta na pílula com o nome inteiro na dica, Rumo com data futura não vira "há -49 d" e a pilha do "Direto no épico" é uma por épico',
+      Array.from(epicTag({ epico: 'e', feature: 'f' })).join('|') === 'azul|Time › Orquestracao|Time › Orquestracao — o dono entrega' && when(-49) === 'com data futura' && when(49) === 'há 49 d'
+      && js.includes("epicGroup('direto:' + key,"), JSON.stringify([Array.from(epicTag({ epico: 'e', feature: 'f' })), when(-49)]));
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
+  }
+}
+
+// ── US-151, part D. The data of the screens still to come: the team cards of /api/estado and the routes /api/roadmap,
+//    /api/ias and /api/custos. Every record, date and value here is invented and round.
+{
+  const M = 1e6;
+  const logsOf = (x) => path.dirname(memoryPath(x.lar, x.proj));
+  const jsonl = (lines) => lines.map(l => l + NLQ).join('');
+  const record = (x, rel, lines, meta) => {
+    const p = path.join(logsOf(x), rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, jsonl(lines));
+    if (meta) fs.writeFileSync(p.replace(/\.jsonl$/, '.meta.json'), JSON.stringify(meta));
+    return p;
+  };
+  const turn = (x, id, usage, { model = 'claude-opus-5', content = [], cwd = x.proj, side } = {}) =>
+    JSON.stringify({ type: 'assistant', cwd, timestamp: new Date().toISOString(), sessionId: 's', isSidechain: side, message: { id, model, usage, content } });
+  const get = async (port, route) => JSON.parse((await req(port, route)).body || '{}');
+  const costs = (port, when = (c) => c.situacao !== 'calculando') => until(async () => { const c = await get(port, '/api/custos'); return when(c) && c; }, 60000);
+  const turns = (c) => (c.linhas || []).reduce((t, l) => t + l.turnos, 0);
+  const money = (c) => (c.linhas || []).reduce((t, l) => t + l.entrada + l.resposta + l.gravar + l.reler, 0);
+  const snapshot = (dir) => files(dir).sort().map(f => { const p = path.join(dir, f); return f + ' ' + (fs.lstatSync(p).isSymbolicLink() ? 'link' : crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex')); }).join(NLQ);
+  const commitAt = (x, day) => {
+    spawnSync('git', ['add', '-A'], { cwd: x.proj, env: envOf(x) });
+    return spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x'], { cwd: x.proj, env: { ...envOf(x), GIT_AUTHOR_DATE: day + 'T12:00:00', GIT_COMMITTER_DATE: day + 'T12:00:00' } });
+  };
+  // Run a case in its own arena; the server and the folder go away whatever happens.
+  const inArena = async (name, body) => {
+    const x = arena(name);
+    const opened = [];
+    try { base(x); await body(x, async () => { const s = await serve(x); opened.push(s); return s; }); }
+    finally { for (const s of opened) await stop(s); cleanup(x); }
+  };
+
+  // The live case starts first: its refresh is only due 30 s after the first measure, spent on the other cases.
+  const live = arena('custo-vivo');
+  let liveServer = null;
+  try {
+    base(live);
+    const t = (id, million = 1) => turn(live, id, { input_tokens: million * M });
+    const cut = t('t3');
+    const a = record(live, 'a.jsonl', [t('t1'), t('t2')]);
+    fs.appendFileSync(a, cut.slice(0, 40));
+    const b = record(live, 'b.jsonl', [t('b1'), t('b2'), t('b3')]);
+    liveServer = await serve(live);
+    const events = await sse(liveServer.port);
+    const asked = await get(liveServer.port, '/api/custos');
+    const told = await until(() => /event: custos/.test(events.text));
+    const first = await costs(liveServer.port);
+    check('US-151: o custo responde calculando na hora e avisa por custos quando termina',
+      asked.situacao === 'calculando' && asked.linhas.length === 0 && !!asked.progresso && told && first.situacao === 'ok' && turns(first) === 5, JSON.stringify([asked, told, turns(first)]));
+    const heard = events.text.length;
+    fs.appendFileSync(a, cut.slice(40) + NLQ);
+    fs.writeFileSync(b, t('b9', 2) + NLQ);
+
+    await inArena('fichas', async (x, up) => {
+      const agent = (name, front) => file(x, '.claude/agents/' + name + '.md', '---\nname: ' + name + '\n' + front + '---\ncorpo\n');
+      agent('a-herda', 'model: inherit\n');
+      agent('b-pede', 'model: sonnet\neffort: high\ntools: Read, Skill\n');
+      agent('c-sem', 'model: opus  # nota\neffort: enorme\ntools: Read, mcp__x__Skill\n');
+      agent('d-lista', 'effort: max\ntools:\n  - Read\n  - Skill\n');
+      file(x, '.claude/agents/e-nu.md', '# sem frontmatter\n');
+      agent('f-tudo', 'tools: "*"\n');
+      agent('g-nega', 'disallowedTools: Skill\n');
+      for (const name of ['um', 'dois', 'tres']) file({ proj: x.lar }, '.claude/plugins/marketplaces/ecc/skills/' + name + '/SKILL.md', 'x');
+      const s = await up();
+      const { equipe } = await state(s.port);
+      check('US-151: fichas traz modelo, esforço traduzido e se o agente tem Skill; o que o arquivo não diz é null',
+        JSON.stringify(equipe.fichas) === JSON.stringify([
+          { nome: 'a-herda', modelo: null, esforco: null, skill: true }, { nome: 'b-pede', modelo: 'sonnet', esforco: 'alto', skill: true },
+          { nome: 'c-sem', modelo: 'opus', esforco: null, skill: false }, { nome: 'd-lista', modelo: null, esforco: 'max', skill: true },
+          { nome: 'e-nu', modelo: null, esforco: null, skill: true }, { nome: 'f-tudo', modelo: null, esforco: null, skill: true },
+          { nome: 'g-nega', modelo: null, esforco: null, skill: false }]) && equipe.ecc === 3, JSON.stringify([equipe.fichas, equipe.ecc]));
+    });
+
+    if (hasGit) await inArena('locais', async (x, up) => {
+      file(x, '.gitignore', '.claude/agents/de-fora.md\n.claude/skills/so-aqui/\n');
+      file(x, '.claude/agents/meu.md', '# meu\n'); file(x, '.claude/agents/de-fora.md', '# fora\n');
+      file(x, '.claude/commands/nosso.md', 'faz\n'); file(x, '.claude/skills/so-aqui/SKILL.md', 'x\n');
+      const s = await up();
+      const without = (await state(s.port)).equipe;
+      await stop(s);
+      gitIn(x, 'init', '-q'); gitIn(x, 'add', '-A'); gitIn(x, 'commit', '-q', '-m', 'um');
+      const again = await up();
+      const tracked = (await state(again.port)).equipe;
+      file(x, '.claude/agents/novo.md', '# novo\n');
+      const later = await until(async () => { const e = (await state(again.port)).equipe; return e.agentes.includes('novo') && e; });
+      check('US-151: locais traz só o que o git não acompanha, também o que nasce depois; sem git é vazio',
+        JSON.stringify(without.locais) === '{"agentes":[],"skills":[]}' && without.ecc === null && JSON.stringify(tracked.locais) === '{"agentes":["de-fora"],"skills":["so-aqui"]}' && JSON.stringify(later.locais) === '{"agentes":["de-fora","novo"],"skills":["so-aqui"]}',
+        JSON.stringify([without.locais, tracked.locais, later && later.locais]));
+    });
+    else { console.log('  - US-151 locais pulado: git ausente (1 check)'); skipped += 1; }
+
+    if (hasGit) await inArena('roadmap', async (x, up) => {
+      const put = (name, estado, rumo) => file(x, US(name), usText(name, estado, { rumo }));
+      gitIn(x, 'init', '-q');
+      put('US-901-volta', 'ativa', '05/01/2026'); put('US-902-nasce', 'concluida', '05/01/2026'); put('US-903-solta', 'ativa', '05/01/2026');
+      file(x, '.marvin/Releases/1.0.0.md', '# 1.0.0 — 2026-01-15\n');
+      file(x, '.marvin/Releases/2.0.0.md', '# 2.0.0\n\nsaiu em 2026-01-30\n');
+      file(x, '.marvin/Releases/0.9.0.md', '# 0.9.0 — 2026-01-02\n');
+      commitAt(x, '2026-01-10');
+      put('US-901-volta', 'concluida', '05/01/2026'); commitAt(x, '2026-01-12');
+      put('US-901-volta', 'ativa', '05/01/2026'); commitAt(x, '2026-01-14');
+      put('US-901-volta', 'concluida', '05/01/2026'); commitAt(x, '2026-01-20');
+      fs.mkdirSync(path.join(x.proj, PL, 'Novos/Loja/Outra'), { recursive: true });
+      fs.renameSync(path.join(x.proj, PL, KEY('US-901-volta')), path.join(x.proj, PL, 'Novos/Loja/Outra/US-901-volta'));
+      commitAt(x, '2026-02-01');
+      put('US-903-solta', 'concluida', '22/01/2026');
+      const s = await up();
+      const got = await get(s.port, '/api/roadmap');
+      const moved = got.us['Novos/Loja/Outra/US-901-volta'], born = got.us[KEY('US-902-nasce')], loose = got.us[KEY('US-903-solta')];
+      check('US-151: conclusão é a última troca no git, mesmo com a pasta movida depois; nascida concluída vem como registro',
+        got.git === 'ok' && moved && moved.fim === '2026-01-20' && moved.registro === false && moved.inicio === '2026-01-05'
+        && born.fim === '2026-01-10' && born.registro === true, JSON.stringify([got.git, moved, born]));
+      check('US-151: concluída sem commit e US aberta ficam sem data de conclusão',
+        loose.fim === null && loose.ultima === '2026-01-22' && got.us[KEY('US-01-um')].fim === null, JSON.stringify([loose, got.us[KEY('US-01-um')]]));
+      check('US-151: release sem data no título fica fora, e as outras vêm por data',
+        JSON.stringify(got.versoes) === JSON.stringify([{ nome: '0.9.0', data: '2026-01-02' }, { nome: '1.0.0', data: '2026-01-15' }]), JSON.stringify(got.versoes));
+    });
+    else { console.log('  - US-151 roadmap pulado: git ausente (3 checks)'); skipped += 3; }
+
+    // a partial clone: the old versions of a note are only on the origin, and `git log -p` would go and fetch them
+    if (hasGit) await inArena('clone-parcial', async (x) => {
+      gitIn(x, 'init', '-q');
+      file(x, US('US-901-volta'), usText('US-901-volta', 'ativa', { rumo: '05/01/2026' })); commitAt(x, '2026-01-10');
+      file(x, US('US-901-volta'), usText('US-901-volta', 'concluida', { rumo: '05/01/2026' })); commitAt(x, '2026-01-12');
+      gitIn(x, 'config', 'uploadpack.allowFilter', 'true');
+      const copy = { ...x, proj: path.join(x.base, 'parcial') };
+      const cloned = gitIn(x, '-c', 'protocol.file.allow=always', 'clone', '-q', '--filter=blob:none', 'file:///' + x.proj.replace(/\\/g, '/').replace(/^\//, ''), copy.proj);
+      const objects = () => files(path.join(copy.proj, '.git', 'objects')).sort().join(NLQ);
+      const before = objects();
+      const s = await serve(copy);
+      try {
+        const answer = await req(s.port, '/api/roadmap');
+        const got = JSON.parse(answer.body || '{}');
+        check('US-151: em clone parcial o roadmap diz sem-historico e não busca nem grava objeto do git',
+          cloned.status === 0 && answer.status === 200 && got.git === 'sem-historico' && got.us[KEY('US-901-volta')].fim === null && before.length > 0 && objects() === before,
+          JSON.stringify([cloned.status, cloned.stderr, answer.status, got.git, before.split(NLQ).length, objects().split(NLQ).length]));
+      } finally { await stop(s); }
+      gitIn(x, 'config', 'extensions.partialclone', 'origin');
+      const marked = await serve(x);
+      try {
+        const got = JSON.parse((await req(marked.port, '/api/roadmap')).body || '{}');
+        check('US-151: a marca extensions.partialclone sozinha também conta como clone parcial', got.git === 'sem-historico', got.git);
+      } finally { await stop(marked); }
+    });
+    else { console.log('  - US-151 clone parcial pulado: git ausente (2 checks)'); skipped += 2; }
+
+    await inArena('sem-git', async (x, up) => {
+      const s = await up();
+      const answer = await req(s.port, '/api/roadmap');
+      const got = JSON.parse(answer.body);
+      check('US-151: sem git o roadmap responde 200, diz sem-git e não inventa conclusão',
+        answer.status === 200 && got.git === 'sem-git' && got.us[KEY('US-03-tres')].fim === null && got.us[KEY('US-03-tres')].ultima === '2020-01-01' && got.previsao.base === 0, answer.body);
+    });
+
+    if (hasGit) await inArena('previsao', async (x, up) => {
+      // concluded on the 20th, started k-1 days before: durations of 1 to k days
+      const put = (k, estado) => file(x, US('US-9' + (10 + k) + '-x'), usText('US-9' + (10 + k) + '-x', estado, { rumo: String(21 - k).padStart(2, '0') + '/01/2026' }));
+      fs.rmSync(path.join(x.proj, US('US-03-tres')));
+      gitIn(x, 'init', '-q');
+      // born concluded, long after their first Rumo: never seen turning, so they prove no duration
+      for (let k = 1; k <= 15; k++) file(x, US('US-9' + (50 + k) + '-y'), usText('US-9' + (50 + k) + '-y', 'concluida', { rumo: '12/11/2025' }));
+      for (let k = 1; k <= 10; k++) put(k, 'ativa');
+      commitAt(x, '2026-01-19');
+      put(1, 'concluida'); commitAt(x, '2026-01-20');
+      const s = await up();
+      const mixed = (await get(s.port, '/api/roadmap')).previsao;
+      for (let k = 2; k <= 9; k++) put(k, 'concluida');
+      commitAt(x, '2026-01-20');
+      const nine = (await get(s.port, '/api/roadmap')).previsao;
+      put(10, 'concluida'); commitAt(x, '2026-01-20');
+      const ten = (await get(s.port, '/api/roadmap')).previsao;
+      check('US-151: 15 nascidas concluídas e 1 vista concluir no git não viram prazo: só a trocada entra na conta',
+        JSON.stringify(mixed) === JSON.stringify({ dias: 2, base: 1, dentro: 100, vale: false }), JSON.stringify(mixed));
+      check('US-151: previsão só vale com 10 concluídas: antes, 2 dias; depois, o terceiro quartil',
+        JSON.stringify(nine) === JSON.stringify({ dias: 2, base: 9, dentro: 22, vale: false }) && JSON.stringify(ten) === JSON.stringify({ dias: 8, base: 10, dentro: 80, vale: true }), JSON.stringify([nine, ten]));
+    });
+    else { console.log('  - US-151 previsão pulada: git ausente (2 checks)'); skipped += 2; }
+
+    await inArena('ias', async (x, up) => {
+      const s = await up();
+      const ai = () => get(s.port, '/api/ias');
+      const local = '.marvin/.local/disponibilidade.json';
+      const empty = await ai();
+      file(x, local, '{"schema":1,"executor":"SENTINELA","source":"flags","providers":[]}');
+      const bad = await ai();
+      file(x, local, 'SENTINELA {');
+      const broken = await ai();
+      const nothing = (a) => a.pai === null && !a.provedores.length && !a.modelos.length && !a.auxiliares.length && a.matriz === null;
+      check('US-151: /api/ias sem arquivos ou com disponibilidade inválida responde vazio',
+        [empty, bad, broken].every(nothing), JSON.stringify([empty, bad, broken]));
+      file(x, local, JSON.stringify({ schema: 1, executor: 'claude', source: 'flags', providers: [{ id: 'codex', access: 'subscription', configured: 'yes', tested: 'not-confirmed' }] }));
+      file(x, '.marvin/Contexto/mapa-capacidades.md', '| Capacidade descrita | Modelo concreto (slug) | Ferramenta |\n|---|---|---|\n| julga | `claude-opus-9` | Claude Code |\n| — não medido | `gemini-9-x-{low,high}` | Antigravity (`agy`) |\n');
+      file(x, '.marvin/Contexto/IA.md', '| Situação | Papel | Comando | Auxiliar |\n|---|---|---|---|\n| não medido | revisa | `codex exec` | Codex |\n\n| Degrau | Codex | Claude |\n|---|---|---|\n| Julgar | Sol | Opus |\n| Achar | – | Haiku |\n| Outro | x | y |\n');
+      const full = await ai();
+      check('US-151: /api/ias lê disponibilidade, mapa, auxiliares e matriz pelo nome da coluna, em qualquer ordem',
+        full.pai === 'claude' && JSON.stringify(full.provedores) === '[{"id":"codex","acesso":"subscription","configurado":"yes"}]'
+        && JSON.stringify(full.modelos) === JSON.stringify([{ provedor: 'claude', modelo: 'claude-opus-9', bom: 'julga', medido: true }, { provedor: 'gemini', modelo: 'gemini-9-x', bom: '— não medido', medido: false }])
+        && JSON.stringify(full.auxiliares) === JSON.stringify([{ nome: 'Codex', provedor: 'codex', comando: 'codex exec', papel: 'revisa', situacao: 'não medido' }])
+        && JSON.stringify(full.matriz) === JSON.stringify({ colunas: ['codex', 'claude'], linhas: [{ degrau: 'julgar', modelos: { codex: 'Sol', claude: 'Opus' } }, { degrau: 'achar', modelos: { claude: 'Haiku' } }] }),
+        JSON.stringify(full));
+
+      const events = await sse(s.port);
+      await until(() => /event: ola/.test(events.text));
+      await until(async () => (await state(s.port)).completo);
+      const pushed = [];
+      for (const [rel, text] of [
+        [local, JSON.stringify({ schema: 1, executor: 'codex', source: 'flags', providers: [] })],
+        ['.marvin/Contexto/mapa-capacidades.md', '| Capacidade descrita | Modelo concreto (slug) | Ferramenta |\n|---|---|---|\n| acha | `claude-haiku-9` | Claude Code |\n'],
+        ['.marvin/Contexto/IA.md', '| Degrau | Claude |\n|---|---|\n| Achar | Haiku |\n']]) {
+        const before = changes(events);
+        file(x, rel, text);
+        pushed.push(await until(() => changes(events) > before, 8000));
+      }
+      events.close();
+      check('US-151: com a tela aberta, mudar a disponibilidade, o mapa ou o guia de IA empurra mudou', pushed.every(Boolean), JSON.stringify(pushed));
+    });
+
+    await inArena('custo-igual', async (x, up) => {
+      const open = [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'marvin --us Novos/E/F/US-901-x' } }];
+      const call = [{ type: 'tool_use', id: 'g1', name: 'Agent', input: { prompt: 'x' } }];
+      record(x, 's.jsonl', [turn(x, 'm1', { input_tokens: M }, { content: open }), turn(x, 'm2', { output_tokens: 1 }), turn(x, 'm2', { output_tokens: M }, { content: call }),
+        turn(x, 'zero', {}, { model: '<synthetic>' })]);
+      record(x, 's/subagents/agent-1.jsonl', [turn(x, 's1', { output_tokens: M }, { model: 'claude-sonnet-5', side: true }), turn(x, 'm2', { output_tokens: M }, { side: true })], { agentType: 'dev-back', toolUseId: 'g1' });
+      record(x, 's/subagents/workflows/w1/agent-2.jsonl', [turn(x, 'w1', { input_tokens: M }, { model: 'claude-haiku-5', side: true })], { agentType: 'workflow-subagent' });
+      const s = await up();
+      const got = await costs(s.port);
+      const fixed = (await state(s.port)).contexto.total;
+      const status = run(x, '--status').stdout;
+      const printed = (status.match(/≈ \$([0-9.]+) total/) || [])[1];
+      // opus 1M in (5) + the last write of m2, inside the agent (25) + sonnet 1M out (10) + haiku 1M in (1); the all-zero
+      // turn is a turn for --status and no line for the panel
+      check('US-151: a soma das linhas é o custo do --status, com o turno do agente de workflow',
+        printed === '41.00' && money(got).toFixed(2) === printed && turns(got) === 4 && /5 model turns/.test(status), JSON.stringify([printed, money(got), turns(got), status.slice(-700)]));
+      const rows = got.linhas.map(l => [l.papel, l.modelo, l.us, l.turnos, l.fixo].join('|')).sort();
+      check('US-151: cada linha traz papel, modelo, US da janela e o contexto fixo só na sessão principal',
+        JSON.stringify(rows) === JSON.stringify(['ajudante sem papel|claude-haiku-5||1|0', 'dev-back|claude-opus-5|US-901|1|0', 'dev-back|claude-sonnet-5|US-901|1|0',
+          'sessão principal|claude-opus-5|US-901|1|' + +(fixed * 0.5 / M).toFixed(6)]) && got.chamadas.principal === 1 && got.chamadas.equipe === 0 && /^\d{4}-\d\d-\d\d$/.test(got.primeiroDia),
+        JSON.stringify([rows, fixed, got.chamadas, got.primeiroDia]));
+    });
+
+    await inArena('custo-alheio', async (x, up) => {
+      // Invented canaries: a skill and a role of another project, a text, a command and a path.
+      file(x, '.claude/commands/meu.md', 'faz\n');
+      file(x, '.claude/agents/meu-papel.md', '# x\n');
+      const typed = (id, name) => JSON.stringify({ type: 'user', cwd: x.proj, uuid: id, timestamp: new Date().toISOString(), message: { role: 'user', content: '<command-message>x</command-message>\n<command-name>/' + name + '</command-name>' } });
+      const quoted = JSON.stringify({ type: 'user', cwd: x.proj, uuid: 'q', timestamp: new Date().toISOString(), message: { role: 'user', content: 'CANARIO-texto sobre <command-name>/meu</command-name>' } });
+      const skill = (id, name) => ({ type: 'tool_use', id, name: 'Skill', input: { skill: name } });
+      const bash = { type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'echo CANARIO-comando C:/CANARIO-caminho' } };
+      record(x, 's.jsonl', [typed('c1', 'meu'), typed('c1', 'meu'), typed('c2', 'CANARIO-alheio'), quoted,
+        turn(x, 'm1', { input_tokens: M }, { model: 'CANARIO modelo', content: [{ type: 'text', text: 'CANARIO-texto' }, bash, skill('k1', 'CANARIO-alheio'), skill('k2', 'meu'), { type: 'tool_use', id: 'g1', name: 'Task', input: {} }] })]);
+      record(x, 's/subagents/agent-1.jsonl', [turn(x, 's1', { input_tokens: M }, { content: [{ type: 'tool_use', id: 'g2', name: 'Agent', input: {} }] })], { agentType: 'CANARIO-papel' });
+      record(x, 's/subagents/agent-2.jsonl', [turn(x, 's2', { input_tokens: M })], { agentType: 'meu-papel' });
+      // another folder whose name flattens to the same log folder: its session, its agent, and a session that says nowhere
+      const other = path.join(x.base, 'CANARIO-outro');
+      record(x, 'o.jsonl', [turn(x, 'o1', { input_tokens: 100 * M }, { cwd: other }), typed('c3', 'meu')]);
+      record(x, 'o/subagents/agent-3.jsonl', [turn(x, 'o2', { input_tokens: 100 * M })], { agentType: 'meu-papel' });
+      record(x, 'n.jsonl', [turn(x, 'n1', { input_tokens: 100 * M }, { cwd: null })]);
+      const s = await up();
+      const got = await costs(s.port);
+      const bodies = [];
+      for (const route of ['/api/custos', '/api/ias', '/api/roadmap', '/api/estado']) bodies.push((await req(s.port, route)).body);
+      check('US-151: skill alheia, papel desconhecido, texto, comando, caminho e modelo estranho não saem em rota nenhuma nem no terminal',
+        !/CANARIO/i.test(bodies.join('') + s.out) && JSON.stringify([...new Set(got.linhas.map(l => l.papel))].sort()) === JSON.stringify(['meu-papel', 'outro', 'sessão principal'])
+        && got.linhas.some(l => l.modelo === 'outro') && JSON.stringify(got.uso) === '{"meu":2}' && got.chamadas.principal === 1 && got.chamadas.equipe === 1,
+        JSON.stringify([got, s.out, bodies.join('').match(/.{40}CANARIO.{40}/gi)]));
+      check('US-151: sessão de outra pasta, ou sem cwd, não soma, nem os agentes dela',
+        turns(got) === 3 && money(got) === 15, JSON.stringify([turns(got), money(got), got.linhas]));
+    });
+
+    await inArena('custo-grande', async (x, up) => {
+      const big = record(x, 's.jsonl', []);
+      const block = jsonl(Array.from({ length: 1000 }, (_, i) => turn(x, 'g' + i, { input_tokens: 1000 }, { content: [{ type: 'text', text: 'x'.repeat(800) }] })));
+      for (let i = 0; i < 120; i++) fs.appendFileSync(big, block);
+      const s = await up();
+      const first = await get(s.port, '/api/custos');
+      const start = Date.now();
+      const answered = await req(s.port, '/api/estado');
+      const spent = Date.now() - start;
+      // the total is known only after the first block: under load it may still be 0 on the first ask
+      const during = await costs(s.port, c => c.situacao !== 'calculando' || c.progresso.total > 0);
+      const done = await costs(s.port);
+      check('US-151: com registros grandes o /api/estado responde em menos de 1 s enquanto o custo calcula',
+        first.situacao === 'calculando' && answered.status === 200 && spent < 1000 && during.situacao === 'calculando' && during.progresso.total > 50 * M && turns(done) === 1000,
+        JSON.stringify([first.situacao, answered.status, spent, during.situacao, during.progresso, turns(done)]));
+    });
+
+    await inArena('custo-travas', async (x, up) => {
+      record(x, 's.jsonl', [turn(x, 'm1', { input_tokens: M })]);
+      if (hasGit) { gitIn(x, 'init', '-q'); gitIn(x, 'add', '-A'); gitIn(x, 'commit', '-q', '-m', 'um'); }
+      const was = snapshot(x.base);
+      const s = await up();
+      const head = await req(s.port, '/api/custos', { method: 'HEAD' });
+      for (let i = 0; i < 5; i++) await req(s.port, '/api/saude');
+      const first = await get(s.port, '/api/custos');
+      check('US-151: HEAD em /api/custos não começa o cálculo', head.status === 200 && head.body === '' && first.situacao === 'calculando', head.status + ' ' + first.situacao);
+      const wrong = [];
+      for (const route of ['/api/roadmap', '/api/ias', '/api/custos']) {
+        const all = [await req(s.port, route), await req(s.port, route, { headers: { host: 'mau.example' } }), await req(s.port, route, { method: 'POST' }),
+          await req(s.port, route, { headers: { origin: 'http://mau.example' } }), await req(s.port, route, { method: 'HEAD' })];
+        const got = all.map(r => r.status).join();
+        if (got !== '200,403,405,403,200' || all[4].body !== '' || !all.every(r => /default-src 'none'/.test(r.headers['content-security-policy']) && r.headers['cache-control'] === 'no-store')) wrong.push(route + ' ' + got);
+      }
+      await costs(s.port);
+      await stop(s);
+      check('US-151: as três rotas novas têm as mesmas travas: Host, POST e origem recusados, HEAD sem corpo, CSP e no-store', !wrong.length, wrong.join(' | '));
+      check('US-151: roadmap, ias e custos não escrevem nada no projeto nem no HOME', snapshot(x.base) === was && was.length > 0);
+      const printed = run(x, '--painel', '--dry-run').stdout, dry = printed.slice(printed.indexOf('--dry-run:'));   // the header above names the project
+      check('US-151: o --dry-run diz que o painel lê a disponibilidade, o guia de IA, o histórico do git e os registros para o custo',
+        ['.marvin/.local/disponibilidade.json', '.marvin/Contexto/IA.md', 'o histórico do git', ', inclusive para o custo'].every(t => dry.includes(t)) && !dry.includes(x.lar), dry);
+    });
+
+    const second = await costs(liveServer.port, (c) => c.situacao === 'ok' && c.medidoEm !== first.medidoEm);
+    const pushed = await until(() => /event: custos/.test(events.text.slice(heard)));
+    check('US-151: a linha cortada conta uma vez quando termina, e o arquivo que encolheu é relido',
+      !!second && turns(second) === 4 && money(second) === 25 && pushed, JSON.stringify(second && [turns(second), money(second), pushed]));
+    events.close();
+  } finally {
+    if (liveServer) await stop(liveServer);
+    cleanup(live);
+  }
+}
+
+// ── US-151, part E. Context, team and AIs: the pure rules behind the three screens, on invented data.
+{
+  const a = arena('equipe-ias');
+  let s = null;
+  try {
+    base(a);
+    s = await serve(a);
+    const [css, js] = [(await req(s.port, '/painel.css')).body, (await req(s.port, '/painel.js')).body];
+    const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
+    const { roleCard, roster, stagesAhead, loadOf, rulerOf, newerThanMap, modelUse, auxColor } =
+      vm.runInNewContext(pure + ';({ roleCard, roster, stagesAhead, loadOf, rulerOf, newerThanMap, modelUse, auxColor })');
+    const plain = (v) => JSON.stringify(v);
+
+    const team = {
+      papeis: [{ papel: 'qa', partida: 'Sonnet · médio' }, { papel: 'tl', partida: 'Opus · alto' }, { papel: 'scout', partida: 'Haiku · baixo' }, { papel: 'po', partida: 'a definir' }],
+      fichas: [{ nome: 'qa', modelo: 'opus', esforco: 'xhigh' }, { nome: 'tl', modelo: null, esforco: null }, { nome: 'sem-glossario', modelo: null, esforco: null }],
+      agentes: ['qa', 'tl', 'sem-glossario', 'da-maquina'], locais: { agentes: ['da-maquina'], skills: ['qa'] }
+    };
+    const cards = ['qa', 'tl', 'scout', 'po', 'sem-glossario'].map(p => roleCard(p, team));
+    check('US-151: no crachá o arquivo do agente vence a partida, inherit cai na partida, e sem os dois não há modelo nem esforço',
+      plain(cards) === plain([{ modelo: 'Opus', degrau: 'julgar', esforco: 'xhigh' }, { modelo: 'Opus', degrau: 'julgar', esforco: 'alto' },
+        { modelo: 'Haiku', degrau: 'achar', esforco: 'baixo' }, { modelo: null, degrau: null, esforco: null }, { modelo: null, degrau: null, esforco: null }])
+      && Array.from(roster(team)).join() === 'qa,tl,scout,po,sem-glossario', plain([cards, roster(team)]));
+
+    const stage = (etapa, papel, estado, modelo = 'Sonnet · médio') => ({ etapa, papel, estado, modelo });
+    const us = [
+      { chave: 'a', id: 'US-1', epico: null, estado: 'ativa', etapas: [stage('um', 'tl + po', 'pendente'), stage('dois', 'qa', 'reprovado'), stage('tres', 'qa', 'feito')] },
+      { chave: 'b', id: 'US-2', epico: null, estado: 'pausada', etapas: [stage('quatro', 'qa', '')] },
+      { chave: 'c', id: 'US-3', epico: null, estado: 'concluida', etapas: [stage('cinco', 'dev-back', 'feita'), stage('seis', 'dev-back', 'feito'), stage('sete', 'dev-back', 'pendente')] },
+      { chave: 'd', id: 'US-4', epico: null, estado: 'cancelada', etapas: [stage('oito', 'qa', 'pendente')] }];
+    const ahead = stagesAhead(us), falta = loadOf(us, 'falta'), feito = loadOf(us, 'feito');
+    const count = (load) => [...load].map(([p, list]) => p + ':' + list.length).join();
+    check('US-151: pela frente fica a etapa de US aberta (pausada inclusive), sem a reprovada nem a feita; "tl + po" conta uma no total e uma em cada papel',
+      ahead.length === 2 && count(falta) === 'tl:1,po:1,qa:1', plain([ahead.length, count(falta)]));
+    check('US-151: "já feito" soma só as etapas feitas de US concluída, escritas "feito" ou "feita"', count(feito) === 'dev-back:2', count(feito));
+
+    check('US-151: as telas não trazem número nem frase de exemplo do protótipo', ['449', '281', 'Simulação', 'vai se aposentar', '2 pares medidos', 'testado 1 vez'].every(t => !js.includes(t)));
+
+    const later = newerThanMap(['claude-opus-5-10', 'claude-sonnet-5-5-20990101', 'claude-haiku-9-1'], ['claude-opus-5-9', 'claude-sonnet-5-5']);
+    check('US-151: o aviso de mapa atrasado compara a versão número a número (5.10 passa de 5.9), ignora a data, e família só dos registros não avisa',
+      plain(later) === plain([{ familia: 'Opus', rodou: '5.10', mapa: '5.9' }]) && newerThanMap([], ['claude-opus-5']).length === 0 && newerThanMap(['claude-opus-5'], ['claude-opus-5-5']).length === 0, plain(later));
+
+    const used = modelUse([{ etapas: [stage('a', 'tl', 'feito', 'Opus · alto'), stage('b', 'qa', 'feito', 'a definir'), stage('c', 'qa', 'pendente')] }]);
+    const rulers = [0, 1, 20, 21, 201, 2000].map(n => rulerOf(n).step + '/' + rulerOf(n).end).join();
+    check('US-151: etapa sem modelo escrito fica fora dos degraus, a régua da carga não passa de 11 marcas e a situação do auxiliar tem cor pelo que está escrito',
+      used.semModelo === 1 && [...used.families.keys()].join() === 'Opus,Sonnet' && rulers === '2/2,2/2,2/20,20/40,50/250,200/2000'
+      && ['não medido', 'medido e usado', 'medido; **não usar**', ''].map(auxColor).join() === 'ambar,verde,cinza,ambar', plain([used.semModelo, rulers]));
+
+    // The drawer of a person and the load card sit on one screen: one rule, one number.
+    const piece = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
+    const h = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat() });
+    const climbed = [{ chave: 'a', id: 'US-1', epico: null, estado: 'ativa', etapas: [stage('planejar', 'po', 'feita'), stage('implementar', 'dev-back', 'reprovado'), stage('implementar', 'dev-back', 'pendente')] }];
+    const drawerPerson = vm.runInNewContext(pure + piece('function drawerPerson(', 'function drawerSkill(') + ';drawerPerson', {
+      h, data: { us: climbed, equipe: { papeis: [], fichas: [] } }, part: (k, title, sig, body) => ({ k, title, body }), cargoOf: (p) => p, personName: (p) => p,
+      cap: (t) => t, clean: (t) => t, usHref: (k) => '#/us/' + k, noActivity: () => false });
+    const carried = loadOf(climbed, 'falta');
+    const fronts = ['dev-back', 'po'].map(p => {
+      const front = drawerPerson(p).items.find(i => i && i.k === 'g-frente'), list = front.body();
+      return [front.title, list.tag === 'ul' ? list.kids.length : 0, (carried.get(p) || []).length, list.tag === 'ul' ? list.kids[0].kids[0].attrs['data-f'] : null];
+    });
+    check('US-151: a gaveta da pessoa conta as mesmas etapas pela frente que a Carga: a reprovada e a feita ficam fora, e o link guarda o índice da etapa',
+      plain(fronts) === plain([['Pela frente (1)', 1, 1, 'f:a:2'], ['Pela frente', 0, 0, null]]), plain(fronts));
+
+    const loadRow = vm.runInNewContext(piece('function loadRow(', 'function loadItem(') + ';loadRow',
+      { h, ui: { team: { ab: null } }, data: { epicos: [] }, EPIC_COLORS: [], badge: () => null });
+    const row = loadRow('dono', [], { papeis: [] }, { end: 2, step: 2 }, 'falta').make();
+    check('US-151: a linha da Carga é âncora de rolagem: numa atualização ao vivo ela fica no lugar', row.tag === 'li' && 'data-a' in row.attrs && js.includes("class: 'cartao carga', 'data-a': true"), plain(row.attrs));
+
+    const aiName = vm.runInNewContext(piece('const AI_NAMES', '// The letter of who') + ';aiName');
+    check('US-151: o provedor que o guia não nomeia sai como "Outra ferramenta", e um nome próprio segue como veio',
+      aiName('outro') === 'Outra ferramenta' && aiName('other') === 'Outra ferramenta' && aiName('mistral') === 'mistral', aiName('outro'));
+
+    file(a, '.marvin/.local/disponibilidade.json', JSON.stringify({ schema: 1, executor: 'claude', source: 'flags', providers: [{ id: 'codex', access: 'subscription', configured: 'yes', tested: 'not-confirmed' }] }));
+    const general = (await req(s.port, '/api/estado')).body;
+    check('US-151: a rota geral não leva o provedor pai, os provedores declarados nem valor em dólar',
+      general.length > 2 && ['"pai"', '"provedores"', 'subscription', 'US$', '"precosDe"'].every(t => !general.includes(t)), general.slice(0, 200));
+
+    const rgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const lum = (c) => c.map(x => { const unit = x / 255; return unit <= .03928 ? unit / 12.92 : ((unit + .055) / 1.055) ** 2.4; }).reduce((n, x, i) => n + x * [.2126, .7152, .0722][i], 0);
+    const white = (c) => 1.05 / (lum(c) + .05);
+    const full = [...css.matchAll(/\.tcard\.cheio\{background:(#[0-9a-f]{6})/g)].map(m => rgb(m[1]));
+    const pill = full.map(c => c.map(x => .2 * 255 + .8 * x));   // the pill inside is 20% white over the card
+    check('US-151: o branco sobre o cartão cheio tem contraste nos dois temas, e as três cores novas existem na CSS (o contraste delas é o do teste geral)',
+      full.length === 2 && full.concat(pill).every(c => white(c) >= 4.5) && ['petro', 'coral', 'oliva'].every(n => css.includes('.c-' + n + '{')), plain(full.concat(pill).map(c => white(c).toFixed(2))));
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
   }
 }
 

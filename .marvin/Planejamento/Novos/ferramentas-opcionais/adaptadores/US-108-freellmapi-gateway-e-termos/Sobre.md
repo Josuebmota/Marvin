@@ -75,6 +75,7 @@ Nada depende do que ela toca — folha do grafo.
 - **Pendente:** ZDR ligado pelo dono; leitura do Services Agreement e do DPA do Groq (fecha a pergunta do treino); termos de cada provedor que o dono cadastrar depois (já anunciou mais chaves e o Ollama, na nuvem e/ou local).
 - **10/12/2026** — pausada: dono ligar o ZDR no Groq e cadastrar mais provedores; sem isso o gateway não avança (parada há 30 dias, pausada em 10/12/2026)
 - **14/12/2026** — termos da API de teste da NVIDIA (build.nvidia.com), [PDF](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf), conferidos no texto extraído ([relatório](../../../../../Contexto/Fontes/reels-2026-12-14.md)): 1.2 e 1.4 só teste e avaliação, produção proibida sem assinatura; 3.3(iv) o que se envia e se gera é usado para melhorar modelos; 2.6(a) e 4.3 proibido enviar dado confidencial ou pessoal. **Não serve para código privado nem de cliente.** Limite de requisições: não conferido.
+- **23/12/2026** — o Josué não quer o FreeLLMAPI só para falta de cota: quer como um dos auxiliares possíveis, escolhido por atividade. O assunto segue na [US-160](../../../time/orquestracao/US-160-auxiliares-por-atividade/Sobre.md).
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

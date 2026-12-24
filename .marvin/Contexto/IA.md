@@ -47,5 +47,18 @@ custo ou esforço. Para escolher, use a atividade, as capacidades documentadas n
 [mapa](mapa-capacidades.md); **não medido**, sem par de posição com Claude ou GPT. A
 ponte opcional (`agy` com o pedido por stdin, só revisão) está em [controles](Fluxos/delegacao/controles.md).
 
+## Auxiliares
+
+Quem o pai pode chamar. O painel lê esta tabela (US-151); a escolha por atividade e o que falta medir estão na
+[US-160](../Planejamento/Novos/time/orquestracao/US-160-auxiliares-por-atividade/Sobre.md).
+
+| Auxiliar | Comando | Papel | Situação |
+|---|---|---|---|
+| Codex | `codex exec` | Segunda revisão de um diff. Só lê, não edita. | opcional, 2 pares medidos |
+| Gemini | `agy` | Segunda revisão de um diff; pesquisa, a medir. | opcional, 2 pares medidos |
+| OpenCode | `opencode run` | Leva a tarefa a outros modelos. | testado 1 vez: não usar |
+| Ollama | `ollama run` | Modelo local, nada sai da máquina. | não medido |
+| FreeLLMAPI | gateway local | Vários provedores num endereço só. | não medido |
+
 Jev é estudado para decisões estruturadas, sem geração de texto. MiniMax exige
 conferência de modelo e acesso próprios para vídeo; conexão ao chat não os comprova.

@@ -120,6 +120,7 @@ Nada depende do que ela toca — folha do grafo.
 
 - **10/12/2026** — a etapa 3 desta US é o par medido da [US-112](../../../time/roteamento/US-112-par-medido-haiku-vs-sonnet/Sobre.md) (aceito pelo dono): roda duas vezes, Haiku · alto e Sonnet · alto, cada braço no seu worktree do mesmo commit; só o braço aceito entra. Não implemente a etapa 3 uma vez só sem passar pela US-112.
 - **21/12/2026** — pausada: o dono medir o custo do Understand-Anything pelo /context
+- **23/12/2026** — a etapa 3 deixou de ser o par da US-112, que passou para a US-155. O Josué perguntou para que serve a ferramenta; decide depois da resposta.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

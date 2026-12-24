@@ -18,6 +18,7 @@ pai: ../Sobre.md
 - [US-99-nota-velha-no-status](US-99-nota-velha-no-status/Sobre.md)
 - [US-102-numero-de-us-sem-colisao](US-102-numero-de-us-sem-colisao/Sobre.md)
 - [US-103-fechar-tira-o-ponteiro-da-nota](US-103-fechar-tira-o-ponteiro-da-nota/Sobre.md)
+- [US-153-particionar-documento-grande](US-153-particionar-documento-grande/Sobre.md)
 
 ## Rumo
 - **15/10/2026** — aberta, com a primeira US.

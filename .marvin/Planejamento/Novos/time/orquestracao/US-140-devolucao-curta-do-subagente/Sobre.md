@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: anotada
+estado: cancelada
 pai: ../Sobre.md
 ---
 # US-140-devolucao-curta-do-subagente
@@ -29,6 +29,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 - **19/12/2026** — aberta.
 
 - **21/12/2026** — crivo `tl`+`po`: fica anotada. Antes de refinar, medir o tamanho do relato em 2–3 sessões reais. Se der número: estender o "Ao entregar" do "Escopo mínimo" (cópia do ECC, README dos agentes e agentes daqui), com marca em `UPDATES`; toca o invariante 4, então o dono confirma e o `AGENTS.md` muda junto.
+- **23/12/2026** — **cancelada por fusão**, com o sim do Josué: o que o agente recebe e o que ele devolve viram uma US só, a [US-154](../US-154-pacote-de-contexto-por-atividade/Sobre.md), que herda este texto.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

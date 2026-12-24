@@ -1,1 +1,2 @@
 - [onde_paramos](onde_paramos.md) — ÚNICA porta de entrada do Marvin. Só ponteiros para as US em andamento — sempre sobrescrita.
+- [referencia-antes-de-desenhar](referencia-antes-de-desenhar.md) — tela nova parte de referência visual escolhida antes; nunca desenhar de cabeça
