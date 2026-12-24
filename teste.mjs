@@ -6891,6 +6891,71 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   }
 }
 
+// ── US-151, part H. What the QA found on the screens: text on the avatars, focus on live lists, the narrow header.
+{
+  const a = arena('painel-qa');
+  let s = null;
+  try {
+    base(a);
+    s = await serve(a);
+    const [css, js] = [(await req(s.port, '/painel.css')).body, (await req(s.port, '/painel.js')).body];
+    const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
+    const piece = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
+    const h = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat().filter(Boolean), style: {} });
+    const marked = (node) => typeof node !== 'object' ? [] : [...(node.attrs && node.attrs['data-f'] ? [[node.attrs['data-f'], node.attrs.text || JSON.stringify(node.kids)]] : []), ...(node.kids || []).flatMap(marked)];
+
+    // An avatar sits on a bar of another colour: its --p2 is its own, and a --pt it does not set comes from the bar.
+    const themes = { claro: {}, escuro: {} };
+    for (const [, dark, name, body] of css.matchAll(/(?<=^|\}|\n)(\[data-tema=escuro\] )?\.c-([a-z]+)\{([^}]*)\}/g)) {
+      const own = themes[dark ? 'escuro' : 'claro'][name] ||= {};
+      for (const [, key, value] of body.matchAll(/--(p2|pt):(#[0-9a-f]+)/g)) own[key] = value;
+    }
+    const lum = (hex) => [0, 1, 2].map(i => parseInt(hex.length === 4 ? hex[i + 1].repeat(2) : hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255)
+      .map(u => u <= .03928 ? u / 12.92 : ((u + .055) / 1.055) ** 2.4).reduce((n, u, i) => n + u * [.2126, .7152, .0722][i], 0);
+    const ratio = (x, y) => (Math.max(lum(x), lum(y)) + .05) / (Math.min(lum(x), lum(y)) + .05);
+    const names = Object.keys(themes.claro).filter(n => themes.claro[n].p2), low = [];
+    for (const theme of ['claro', 'escuro']) {
+      const of = (n) => ({ ...themes.claro[n], ...(theme === 'escuro' ? themes.escuro[n] : {}) });
+      for (const bar of names) for (const ava of names) {
+        const on = of(ava), v = ratio(on.pt || of(bar).pt || '#fff', on.p2);
+        if (v < 4.5) low.push([theme, bar, ava, v.toFixed(2)].join(' '));
+      }
+    }
+    check('US-151: as iniciais do avatar têm pelo menos 4,5:1 sobre a barra de qualquer cor, no claro e no escuro',
+      names.length > 10 && !low.length && /\.ava\{[^}]*background:var\(--p2\);color:var\(--pt,#fff\)/.test(css), names.length + ': ' + low.slice(0, 6).join(' | '));
+
+    const { stagesAhead, loadOf } = vm.runInNewContext(pure + ';({ stagesAhead, loadOf })');
+    const loadRow = vm.runInNewContext(pure + piece('function loadRow(', 'function loadItem(') + ';loadRow',
+      { h, ui: { team: { ab: 'qa' } }, data: { epicos: [] }, EPIC_COLORS: [], DEGREES: {}, badge: () => null, effortDots: () => null, plural: String, cap: (t) => t, clean: (t) => t, usHref: (k) => '#/us/' + k });
+    const stage = (etapa, estado = 'pendente') => ({ etapa, papel: 'qa', estado, modelo: '' });
+    const keys = (etapas) => {
+      const us = [{ chave: 'a', id: 'US-1', epico: null, estado: 'ativa', etapas }, { chave: 'b', id: 'US-2', epico: null, estado: 'ativa', etapas: [stage('revisar')] }];
+      return marked(loadRow('qa', loadOf(us, 'falta').get('qa'), { papeis: [], fichas: [] }, { end: 10, step: 2 }, 'falta').make()).map(m => m[0]).filter(k => k !== 'linha');
+    };
+    const before = keys([stage('um'), stage('revisar'), stage('revisar'), stage('fim')]);
+    const done = keys([stage('um', 'feito'), stage('revisar', 'feito'), stage('revisar'), stage('fim')]);
+    const cut = keys([stage('revisar'), stage('revisar'), stage('fim')]);
+    check('US-151: na Carga a chave de foco é da US e da etapa: feita ou apagada uma etapa anterior, as que ficam mantêm a chave',
+      before.length === 5 && new Set(before).size === 5 && JSON.stringify(done) === JSON.stringify(before.slice(2)) && JSON.stringify(cut) === JSON.stringify(before.slice(1)), JSON.stringify([before, done, cut]));
+
+    const footBox = vm.runInNewContext(piece('function footBox(', 'function paintRoad(') + ';footBox', { h });
+    const chips = (list) => marked(footBox({ us: true, name: 'n', line: '', needs: list.map(k => ({ key: k, id: k, color: 'azul' })), frees: list.map(k => ({ key: k, id: k, color: 'azul' })), href: '#' })).map(m => m[0]);
+    const usRow = vm.runInNewContext(piece('const usRow = ', 'function drawerUs(') + ';usRow', { h, data: { us: [] }, STATE_COLORS: {}, STATE_TITLES: {}, usHref: (k) => '#/us/' + k, usName: (t) => t, stateName: (t) => t });
+    check('US-151: as outras listas que mudam ao vivo (Precisa de, Libera, Depende de e a gaveta) também marcam o foco pela US, não pela posição',
+      JSON.stringify(chips(['x', 'y'])) === '["p:x","p:y","l:x","l:y","abrir"]' && JSON.stringify(chips(['y'])) === '["p:y","l:y","abrir"]'
+      && usRow('y', 'US-9', 'ativa').attrs['data-f'] === 'u:y' && js.includes("'data-f': 'd:' + (x.chave || x.id)"), JSON.stringify([chips(['x', 'y']), usRow('y', 'US-9', 'ativa').attrs]));
+
+    // The width itself only shows in a browser; this holds the rule that gives the name a line of its own on a phone.
+    const phone = (css.split('@media (max-width:719px){').find(t => t.includes('.gl{grid-template-columns:150px')) || '').split(/^\}/m)[0];
+    check('US-151: no telefone o cabeçalho do épico põe o nome numa linha e a contagem embaixo, os dois com reticências',
+      ['.gantt .gg .gn{display:grid;grid-template-columns:auto minmax(0,1fr) auto;', '.gg strong{grid-column:2;grid-row:1}', '.gg .mudo{grid-column:2;grid-row:2;', 'overflow:hidden;text-overflow:ellipsis}'].every(t => phone.includes(t))
+      && js.includes("h('strong', { class: 'uma', text: name })"), phone.slice(-600));
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
+  }
+}
+
 // ── LAST. The number of checks claimed in the READMEs matches the real one.
 //
 // It has drifted THREE times in this repository: 26 when there were 28, 48 when there

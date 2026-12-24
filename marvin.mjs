@@ -7734,9 +7734,9 @@ function panelCss() {
 --s0:#030306;--tinta:#fff;--vidro:rgba(9,9,15,.78);--vb:rgba(255,255,255,.14);--on-accent:#0e0e15}
 /* before the script resolves the theme */
 @media (prefers-color-scheme:dark){:root:not([data-tema]){color-scheme:dark;--bg:#050508;--card:#0e0e15;--soft:#16161f;--line:#262633;--text:#f3f3f8;--muted:#a6a6b8}}
-/* colour classes: --c line, --f wash, --t text, --p2 solid, --pt text on solid */
-.c-azul{--c:var(--azul);--f:var(--azul-f);--t:var(--azul-t);--p2:#2f54e0}.c-roxo{--c:var(--roxo);--f:var(--roxo-f);--t:var(--roxo-t);--p2:#6a48dc}.c-ambar{--c:var(--ambar);--f:var(--ambar-f);--t:var(--ambar-t);--p2:#ffc53d;--pt:#2a1f00}.c-rosa{--c:var(--rosa);--f:var(--rosa-f);--t:var(--rosa-t);--p2:#ff9445;--pt:#2a1400}.c-erro{--c:var(--erro);--f:var(--erro-f);--t:var(--erro-t);--p2:#a91f35}.c-verde{--c:var(--verde);--f:var(--verde-f);--t:var(--verde-t);--p2:#0b7a52}.c-ceu{--c:var(--ceu);--f:var(--ceu-f);--t:var(--ceu-t);--p2:#0f6ca3}.c-cinza{--c:var(--cinza);--f:var(--cinza-f);--t:var(--cinza-t);--p2:#4d5574}
-.c-coral{--c:#e2703a;--f:#ffeadf;--t:#96400f;--p2:#b34a14}.c-oliva{--c:#8a9a1e;--f:#f0f4d3;--t:#55610a;--p2:#5f6c0c}.c-petro{--c:#2a8f96;--f:#dcf3f4;--t:#0f5f65;--p2:#136970}.c-magenta{--c:#d6488f;--f:#ffe6f2;--t:#a01f63;--p2:#b02e72}.c-orquidea{--c:#b061c9;--f:#f8e8fc;--t:#84369c;--p2:#9442ac}.c-ardosia{--c:#64749c;--f:#e8ecf6;--t:#445072;--p2:#55638a}
+/* colour classes: --c line, --f wash, --t text, --p2 solid, --pt text on solid (every class sets it: inside another one it would inherit) */
+.c-azul{--c:var(--azul);--f:var(--azul-f);--t:var(--azul-t);--p2:#2f54e0;--pt:#fff}.c-roxo{--c:var(--roxo);--f:var(--roxo-f);--t:var(--roxo-t);--p2:#6a48dc;--pt:#fff}.c-ambar{--c:var(--ambar);--f:var(--ambar-f);--t:var(--ambar-t);--p2:#ffc53d;--pt:#2a1f00}.c-rosa{--c:var(--rosa);--f:var(--rosa-f);--t:var(--rosa-t);--p2:#ff9445;--pt:#2a1400}.c-erro{--c:var(--erro);--f:var(--erro-f);--t:var(--erro-t);--p2:#a91f35;--pt:#fff}.c-verde{--c:var(--verde);--f:var(--verde-f);--t:var(--verde-t);--p2:#0b7a52;--pt:#fff}.c-ceu{--c:var(--ceu);--f:var(--ceu-f);--t:var(--ceu-t);--p2:#0f6ca3;--pt:#fff}.c-cinza{--c:var(--cinza);--f:var(--cinza-f);--t:var(--cinza-t);--p2:#4d5574;--pt:#fff}
+.c-coral{--c:#e2703a;--f:#ffeadf;--t:#96400f;--p2:#b34a14;--pt:#fff}.c-oliva{--c:#8a9a1e;--f:#f0f4d3;--t:#55610a;--p2:#5f6c0c;--pt:#fff}.c-petro{--c:#2a8f96;--f:#dcf3f4;--t:#0f5f65;--p2:#136970;--pt:#fff}.c-magenta{--c:#d6488f;--f:#ffe6f2;--t:#a01f63;--p2:#b02e72;--pt:#fff}.c-orquidea{--c:#b061c9;--f:#f8e8fc;--t:#84369c;--p2:#9442ac;--pt:#fff}.c-ardosia{--c:#64749c;--f:#e8ecf6;--t:#445072;--p2:#55638a;--pt:#fff}
 [data-tema=escuro] .c-azul{--p2:#3f5bdc}[data-tema=escuro] .c-roxo{--p2:#6a4bd0}[data-tema=escuro] .c-rosa{--p2:#ff9a52;--pt:#241000}[data-tema=escuro] .c-verde{--p2:#1d7a5a}[data-tema=escuro] .c-ceu{--p2:#22709f}[data-tema=escuro] .c-ambar{--p2:#ffc53d;--pt:#241a00}[data-tema=escuro] .c-cinza{--p2:#5b5b70}
 [data-tema=escuro] .c-coral{--c:#ff9a78;--f:color-mix(in srgb,#ff9a78 13%,#0e0e15);--t:#ffc2ac;--p2:#a4502f}[data-tema=escuro] .c-oliva{--c:#c5d36a;--f:color-mix(in srgb,#c5d36a 12%,#0e0e15);--t:#dbe5a0;--p2:#626b2a}[data-tema=escuro] .c-petro{--c:#5cc9cf;--f:color-mix(in srgb,#5cc9cf 13%,#0e0e15);--t:#a3e3e6;--p2:#27737a}
 [data-tema=escuro] .c-magenta{--c:#ff9cc9;--f:color-mix(in srgb,#ff9cc9 13%,#0e0e15);--t:#ffcbe2;--p2:#a34476}[data-tema=escuro] .c-orquidea{--c:#dda3ee;--f:color-mix(in srgb,#dda3ee 13%,#0e0e15);--t:#efd0f8;--p2:#8a4c9e}[data-tema=escuro] .c-ardosia{--c:#a9b7da;--f:color-mix(in srgb,#a9b7da 13%,#0e0e15);--t:#d1dbf3;--p2:#5c6990}
@@ -8512,6 +8512,8 @@ html:has(.v-roadmap){scrollbar-gutter:stable}
   .gantt .gn{padding:0 8px;position:sticky;left:0;z-index:4}
   .grade{min-width:820px}
   .gu .gn .id,.gantt .gh .gn .mudo{display:none}
+  .gantt .gg .gn{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-content:center;gap:0 6px;line-height:15px}
+  .gg .ponto{grid-row:1/3}.gg strong{grid-column:2;grid-row:1}.gg .mudo{grid-column:2;grid-row:2;font-size:11px;overflow:hidden;text-overflow:ellipsis}.gg .dobra{grid-column:3;grid-row:1/3}
   .nave button,.chave{min-height:44px}
   .gantt>.foco-pe{bottom:84px}
   .larga>.tit>div:first-child{flex:1 1 100%}
@@ -9972,7 +9974,7 @@ function panelClient() {
           ], live);
           sync(grid.lastElementChild, [
             section('depende', 'Depende de', d.dependeDe, () => d.dependeDe && d.dependeDe.length
-              ? h('ul', null, d.dependeDe.map((x, i) => h('li', { class: 'item' }, h(x.chave ? 'a' : 'div', { class: 'm', href: x.chave ? usHref(x.chave) : null, 'data-f': 'd' + i },
+              ? h('ul', null, d.dependeDe.map(x => h('li', { class: 'item' }, h(x.chave ? 'a' : 'div', { class: 'm', href: x.chave ? usHref(x.chave) : null, 'data-f': 'd:' + (x.chave || x.id) },
                 h('strong', { text: x.id || x.chave }), h('p', { text: x.chave ? STATE_TITLES[x.estado] || stateName(x.estado) : 'não encontrada' })))))
               : note('Nada declarado'), 'ambar', 'pausa'),
             section('codigo', 'Código tocado', d.codigo, () => d.codigo && d.codigo.length
@@ -10265,7 +10267,8 @@ function panelClient() {
     const local = new Set(equipe.locais && equipe.locais.agentes);
     return [...new Set([...(equipe.papeis || []).map(x => x.papel), ...(equipe.agentes || []).filter(a => !local.has(a))])];
   }
-  const stageOf = (u, e) => ({ chave: u.chave, id: u.id, epico: u.epico, estado: u.estado, etapa: e.etapa, papeis: roleParts(e.papel), i: (u.etapas || []).indexOf(e) });
+  const stageOf = (u, e) => ({ chave: u.chave, id: u.id, epico: u.epico, estado: u.estado, etapa: e.etapa, papeis: roleParts(e.papel), i: (u.etapas || []).indexOf(e),
+    n: (u.etapas || []).slice(0, (u.etapas || []).indexOf(e)).filter(x => x.etapa === e.etapa).length });   // tells two stages of one name apart
   // Stages of the open USs that are neither done nor rejected, one per stage.
   function stagesAhead(us) {
     return us.filter(isOpen).flatMap(u => (u.etapas || []).filter(e => !/^(feit|reprovad)[oa]$/.test(e.estado)).map(e => stageOf(u, e)));
@@ -11655,7 +11658,7 @@ function panelClient() {
           h('span', { class: 'trk' }, parts.map(([name, color, k]) => { const i = h('i', { class: 'c-' + color, title: name + ': ' + plural(k, 'etapa', 'etapas') }); i.style.width = 100 * k / ruler.end + '%'; return i; })),
           h('span', { class: 'num' }, h('b', { text: String(n) }), h('small', { text: n ? 'em ' + uses + ' US' : modo === 'falta' ? 'livre' : 'nenhuma' }))),
         open ? h('div', { class: 'abre2' }, about.length ? h('dl', null, about.map(([label, text]) => h('div', null, h('dt', { text: label }), h('dd', { text: cap(text) })))) : null,
-          modo === 'falta' && n ? h('ul', { class: 'etl' }, stages.map((s, i) => h('li', null, h('a', { href: usHref(s.chave), 'data-f': 'e' + i },
+          modo === 'falta' && n ? h('ul', { class: 'etl' }, stages.map(s => h('li', null, h('a', { href: usHref(s.chave), 'data-f': 'e:' + s.chave + ':' + s.n + ':' + s.etapa },
             h('span', { class: 'id', text: s.id || '' }), ' ' + cap(clean(s.etapa).replace(/^\d+\s+/, '')))))) : null) : null)
     };
   }
@@ -12273,7 +12276,7 @@ function panelClient() {
       if (button) button.focus({ preventScroll: true });
     };
     const list = (label, items, f) => h('div', null, h('span', { class: 'mudo', text: label + ' ' }),
-      items.length ? items.map((x, i) => h('button', { type: 'button', class: 'pil c-' + x.color, 'data-f': f + i, text: x.id, onclick: () => pick(x.key) })) : 'nada');
+      items.length ? items.map(x => h('button', { type: 'button', class: 'pil c-' + x.color, 'data-f': f + ':' + x.key, text: x.id, onclick: () => pick(x.key) })) : 'nada');
     return h('div', { class: 'pe-sel' }, h('div', { class: 'm' }, h('strong', { text: m.name }), h('p', { class: 'mudo', text: m.line })),
       list('Precisa de', m.needs, 'p'), list('Libera', m.frees, 'l'), h('a', { class: 'volta', href: m.href, 'data-f': 'abrir', text: 'Abrir →' }));
   }
@@ -12403,10 +12406,10 @@ function panelClient() {
   const part = (k, title, sig, body, cls) => ({ k, sig, make: () => h('section', { class: 'gvs' + (cls ? ' ' + cls : '') }, h('h3', { text: title }), body()) });
   const titleItem = text => ({ k: 'g-titulo', sig: text, make: () => h('h2', { id: 'gav-titulo', tabindex: '-1', 'data-f': 'titulo', text }) });
   const personButton = (p, at) => h('button', { type: 'button', 'data-f': 'p:' + at + ':' + p, 'aria-label': 'Ver ' + personName(p), onclick: e => openDrawer('pessoa', p, e.currentTarget) }, badge(p));
-  const usRow = (key, id, state, n) => {
+  const usRow = (key, id, state) => {
     const u = key && data.us.find(x => x.chave === key);
     const shown = u ? u.estado : state;
-    return h(key ? 'a' : 'div', { class: 'gvu', href: key ? usHref(key) : null, 'data-f': 'u' + n },
+    return h(key ? 'a' : 'div', { class: 'gvu', href: key ? usHref(key) : null, 'data-f': 'u:' + (key || id) },
       h('span', { class: 'id', text: (u ? u.id : id) || '' }), h('span', { text: u ? usName(u.titulo) : '' }),
       h('span', { class: 'pil c-' + (STATE_COLORS[shown] || 'cinza'), text: key ? STATE_TITLES[shown] || stateName(shown) : 'não encontrada' }));
   };
@@ -12447,10 +12450,10 @@ function panelClient() {
       items.push(
         d.porqueHtml ? part('g-porque', 'Por quê', d.porqueHtml, () => markdown(d.porqueHtml, 'Por quê')) : null,
         d.prontoHtml ? part('g-pronto', 'Pronto quando', d.prontoHtml, () => markdown(d.prontoHtml, 'Pronto quando')) : null,
-        d.dependeDe.length ? part('g-depende', 'Depende de', [d.dependeDe, d.dependeDe.map(x => data.us.find(y => y.chave === x.chave)?.titulo)], () => h('div', null, d.dependeDe.map((x, i) => usRow(x.chave, x.id, x.estado, 'd' + i)))) : null);
+        d.dependeDe.length ? part('g-depende', 'Depende de', [d.dependeDe, d.dependeDe.map(x => data.us.find(y => y.chave === x.chave)?.titulo)], () => h('div', null, d.dependeDe.map(x => usRow(x.chave, x.id, x.estado)))) : null);
     }
     items.push(
-      freed.length ? part('g-destrava', 'Quando terminar, destrava', freed.map(x => [x.chave, x.titulo, x.estado]), () => h('div', null, freed.map((x, i) => usRow(x.chave, x.id, x.estado, 'l' + i)))) : null,
+      freed.length ? part('g-destrava', 'Quando terminar, destrava', freed.map(x => [x.chave, x.titulo, x.estado]), () => h('div', null, freed.map(x => usRow(x.chave, x.id, x.estado)))) : null,
       d && d.codigo.length ? part('g-codigo', 'Código tocado', d.codigo, () => h('ul', { class: 'gvk' }, d.codigo.map(c => h('li', { text: c.caminho + (c.existe ? '' : ' (não existe no disco)') })))) : null);
     // on the page of this very US the link would lead nowhere: no hash change, the drawer would just stay
     return { label: u.id || 'US', href: route.view === 'us' && route.key === key ? null : usHref(key), items };

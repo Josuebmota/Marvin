@@ -47,7 +47,7 @@ Pedido de 23/12/2026: a direção agradou; faltam roadmap, IAs, custo e o céreb
 | Equipe e IAs | quantas IAs há, qual papel usa qual modelo e esforço | *Time* das US, `Equipe.md`, `.claude/agents/`, `mapa-capacidades.md`, `.local/disponibilidade.json` | aceito pelo Josué |
 | Custos | quanto custou, por dia, modelo, papel e US | `computeSpend` e `ladderOf`, que o `--status` já usa | aceito pelo Josué, com valor de exemplo |
 | Escritório | quem está trabalhando agora, em que e quem espera o dono | transcrições locais da sessão e dos subagentes; etapa atual do *Time* | **protótipo em alinhamento**, com simulação |
-| Cérebro | a rede do graphify, como no HTML do `--status` | a rede de `writeStatusHtml` | a prototipar |
+| Cérebro | a rede do graphify, como no HTML do `--status` | o grafo do graphify e os links das notas | aceito pelo Josué (24/12/2026): [cerebro.html](cerebro.html) |
 | Alertas e página da US | saúde da base; a US inteira | como na US-144 | protótipo pronto, a alinhar |
 
 - A tela **Épicos** sai do trilho: a lista vive no Roadmap, e a página de cada épico continua.
@@ -186,8 +186,12 @@ Antes da fatia 1, a correção da US-77 (branches no Linux e no macOS), já pron
 | D3. Contexto, Equipe e IAs | dev-front | Sonnet · alto | idem | feito |
 | D4. Roadmap | dev-front | Sonnet · alto | idem | feito |
 | D5. Custos | dev-front | Sonnet · alto | idem | feito |
-| Cérebro: referência e protótipo | design | Sonnet · médio | é a única sem desenho | pendente |
-| conferir ao vivo, 453 US, 1366 e 375 | qa | Sonnet · médio | matriz de navegador | pendente |
+| Cérebro: referência e protótipo | sessão principal | — | decide a direção com o dono, como nas outras telas | feito |
+| aprovar o Cérebro | dono | — | nenhuma tela vai para o painel sem o sim dele | feito |
+| especificar o porte do Cérebro | tl | Opus · alto | dado novo no servidor, canvas e as travas da US-144 | pendente |
+| E. Cérebro no painel | dev-back | Sonnet · alto | mesmo motivo da C; não há agente dev-front | pendente |
+| conferir o Cérebro ao vivo | qa | Sonnet · médio | matriz de navegador | pendente |
+| conferir ao vivo, 453 US, 1366 e 375 | qa | Sonnet · médio | matriz de navegador; falta o Cérebro | feito |
 | ler o diff | tl | Opus · médio | quem decide não executa | pendente |
 
 Grafo (23/12/2026, posterior ao último commit): `panelHtml`, `panelCss`, `panelState`, `panelUs` → `startPanel`; `panelClient` sem dependente no grafo, mas `startPanel` o usa por `toString()` (visto pela leitura).
@@ -221,6 +225,10 @@ Nenhuma proposta ainda.
 - **Limites conhecidos:** com 4 semanas, o texto "espera a US-n" de barra perto da borda sai cortado; o total de 90 dias só bate com o `--status` se não houver gasto mais antigo; só conferido no Edge, no Windows.
 - **Falta:** o Josué ver as telas; escolher a direção do Cérebro entre as três anotadas em *Telas*; a matriz do `qa`.
 - Grafo (24/12/2026, posterior ao `ed1ea11`, não cobre o que está sem commit): `roadmapData` e `releaseDates` → `startPanel`; `forecast`, `roadHead`, `epicSpans`, `spendView` e `viewCosts` sem nó; usados Grep e leitura.
+- **24/12/2026** — Roadmap e Custos no commit `5712b98`, sem push, depois da suíte direta verde. **O `qa` conferiu as 12 telas** (claro, escuro, 1366, 375, teclado, 453 US) e achou 3 defeitos, já corrigidos e **sem commit**: contraste das iniciais na barra âmbar do Roadmap; foco que pulava para outra US na Carga quando a lista mudava ao vivo; nome do épico que sumia no celular. Nada da US-144 se perdeu.
+- **24/12/2026** — o Josué escolheu a **Constelação** para o Cérebro, em 2D, com épicos como núcleos e a vizinhança ao clicar. Protótipo com dado real em [cerebro.html](cerebro.html): 584 estrelas (uma por US, nota ou função) e 1.433 ligações. Três níveis: tudo, épico, item. No item, à esquerda quem aponta para ele e à direita para onde ele aponta. O painel ao lado traz o mesmo em lista, para o teclado.
+- **Achado:** boa parte das citações do grafo vem da lista "Outras US no mesmo código", que o Marvin gera. O protótipo a deixa de fora; no painel real o servidor tem de fazer o mesmo, senão toda US parece ligada a dezenas.
+- **24/12/2026** — o Josué aprovou a Constelação para o painel real. **Falta:** especificar e portar o Cérebro; ele ver as telas reais.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
