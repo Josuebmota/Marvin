@@ -401,7 +401,8 @@ const fsw = !DRY ? fs : {
   // Only the LINK, never the content — the distinction AGENTS.md repeats and the plan
   // has to show in those words, otherwise whoever reads the dry-run gets scared.
   rmdirSync:      (p) => plan.push('REMOVE        ' + rel(p) + '  (empty dir)'),
-  unlinkSync:     (p) => plan.push('remove link   ' + p + '  (only the link)'),
+  unlinkSync:     (p) => plan.push(isJunction(p) ? 'remove link   ' + p + '  (only the link)' : 'remove file   ' + p),
+  renameSync:     (a, b) => plan.push('rename        ' + a + '  →  ' + b),
   symlinkSync:    (target, link) => plan.push('junction      ' + link + '  →  ' + rel(target)),
   copyFileSync:   (a, b) => plan.push('copy          ' + rel(a) + '  →  ' + rel(b)),
 };
@@ -422,11 +423,14 @@ const treeOf = (dir, rel = '', follow = false) => fs.readdirSync(path.join(dir, 
 // US-160: a copy goes to a temporary name beside the destination and is published at the end, so an interrupted run never
 // leaves a cut file under the real name. No name is special on the source side: a file called like this is copied as any.
 const COPY_TMP = '.marvin-tmp';
+// A name holds 255 bytes on Linux (UTF-8), and no system gives fewer units than that: the base is cut, never the suffix.
+const fitName = (base, suffix) => { const c = [...base]; while (c.length && Buffer.byteLength(c.join('') + suffix) > 255) c.pop(); return c.join('') + suffix; };
+const dropped = new Set();   // leftovers redone: a dry run only plans their removal
 // A temporary name already there is reused only when it is an interrupted copy of this file: a regular file holding the first
 // bytes of the source. Anything else, or a name the source folder also has, is left alone and the next one is taken.
 const tempFor = (src, dst) => {
   for (let n = 1; n <= 9; n++) {
-    const tmp = dst + COPY_TMP + (n > 1 ? '-' + n : '');
+    const tmp = path.join(path.dirname(dst), fitName(path.basename(dst), COPY_TMP + (n > 1 ? '-' + n : '')));
     if (fs.lstatSync(path.join(path.dirname(src), path.basename(tmp)), { throwIfNoEntry: false })) continue;
     const there = fs.lstatSync(tmp, { throwIfNoEntry: false });
     if (!there) return tmp;
@@ -435,14 +439,15 @@ const tempFor = (src, dst) => {
       const left = fs.readFileSync(tmp);
       if (!left.equals(fs.readFileSync(src).subarray(0, left.length))) continue;
     } catch { continue; /* cannot tell what it is: not ours to remove */ }
+    dropped.add(tmp);
     fsw.unlinkSync(tmp);
     return tmp;
   }
   throw new Error('no free temporary name beside ' + dst);
 };
 const copyNew = (src, dst) => {
+  const tmp = tempFor(src, dst);   // in a dry run too: same refusals, and a redone leftover is in the plan
   if (DRY) return fsw.copyFileSync(src, dst);   // the plan names the final file
-  const tmp = tempFor(src, dst);
   fsw.copyFileSync(src, tmp, fs.constants.COPYFILE_EXCL);
   // A hard link is never made over anything: it fails by itself when the destination exists.
   try { fsw.linkSync(tmp, dst); } catch (e) {
@@ -457,7 +462,7 @@ const copyNew = (src, dst) => {
 // Files under a temporary name left in the repository memory: told, never removed (they may be someone's own).
 const warnLeftCopies = () => {
   let left = []; try { left = treeOf(DEST).filter(e => e.file && /\.marvin-tmp(-\d+)?$/.test(e.rel)); } catch { /* no memory yet */ }
-  for (const { rel } of left) warn('named like a temporary copy, not removed: ' + path.join(path.relative(ROOT, DEST), rel) + ' — compare it and delete it yourself if it is a leftover');
+  for (const { rel } of left.filter(e => !(DRY && dropped.has(path.join(DEST, e.rel))))) warn('named like a temporary copy, not removed: ' + path.join(path.relative(ROOT, DEST), rel) + ' — compare it and delete it yourself if it is a leftover');
 };
 // Copies only what `to` lacks, never over anything. What is neither file nor folder is named and skipped: with `follow`, a
 // link to nothing in the ECC catalog; the memory migration aborts on one before getting here.
@@ -571,6 +576,10 @@ const DEST = path.join(DOCS, OLD_LAYOUT ? '08_Memoria' : 'Memoria');
 // real, empty directory at the new path and memory vanishes silently. The --status --curto hook flags it.
 const WORKTREE = (() => { try { return fs.statSync(path.join(ROOT, '.git')).isFile(); } catch { return false; } })();
 const isJunction = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+// US-159: the profile folder is renamed to one of these before it is removed. A real folder found under one is what a
+// stopped run left: it is still a profile folder.
+const ASIDE = Array.from({ length: 9 }, (_, i) => MEM + '-saindo' + (i ? '-' + (i + 1) : ''));
+const asideFolders = () => ASIDE.filter(d => { try { return fs.lstatSync(d).isDirectory(); } catch { return false; } });
 // US-159: the link at the old name is marvin's to remove only if it reaches this memory, or it is dead and pointed into the vault.
 const oldLinkIsOurs = (target) => fs.existsSync(target) ? samePath(target, DEST) : [DOCS, realOf(DOCS)].some(d => d && inside(d, target));
 // What every link made here points at: the real folder, so a project opened through a link does not wire its memory to the
@@ -845,6 +854,7 @@ if (CHECK) {
       ok('notes      ' + countNotes(MEM) + ' visible through the agent path');
     }
   }
+  for (const d of asideFolders()) fail('notes      a migration stopped halfway, run marvin to finish it (' + countNotes(d) + ' note(s) there): ' + d);
   // US-159: leftovers at the old name. They warn and never change the exit code.
   if (oldLink && !oldLinkIsOurs(oldLink) && fs.existsSync(oldLink)) warn('junction   the old folder name links elsewhere, left alone: ' + OLD_MEM + ' → ' + oldLink);
   else if (oldLink && oldLinkIsOurs(oldLink) && isJunction(MEM) && samePath(fs.readlinkSync(MEM), DEST))
@@ -6030,10 +6040,10 @@ if (WORKTREE) info('git worktree — this checkout gets its own junction; notes 
 let mounted = false;
 const neighbors = isJunction(MEM) ? [] : foreignCwds(path.dirname(MEM));
 // `MEMORY.md` → `MEMORY.perfil.md`, `MEMORY.perfil-2.md`…
-const variantName = (rel, n) => { const ext = path.extname(rel); return rel.slice(0, rel.length - ext.length) + '.perfil' + (n > 1 ? '-' + n : '') + ext; };
-// The first name — the file's own, then its variants — that holds the bytes of MEM/rel or is still free, as `fileAt` sees it.
-const slotFor = (rel, fileAt) => {
-  const bytes = fs.readFileSync(path.join(MEM, rel));
+const variantName = (rel, n) => { const ext = path.extname(rel); return path.join(path.dirname(rel), fitName(path.basename(rel, ext), '.perfil' + (n > 1 ? '-' + n : '') + ext)); };
+// The first name — the file's own, then its variants — that holds the bytes of from/rel or is still free, as `fileAt` sees it.
+const slotFor = (rel, fileAt, from) => {
+  const bytes = fs.readFileSync(path.join(from, rel));
   for (let n = 0; ; n++) {
     const name = n ? variantName(rel, n) : rel, file = fileAt(name);
     if (!file) return { name, held: false };
@@ -6048,15 +6058,99 @@ const abortCopy = (why) => {
   why.forEach(w => info(w));
   process.exit(1);
 };
-// Called only once the notes are safe: what can still fail is emptying the profile folder, held open by someone.
-const removeProfileFolder = (remove = () => fsw.rmSync(MEM, { recursive: true, force: true })) => {
+// Called only once the notes are safe: what can still fail is moving or emptying the profile folder, held open by someone.
+const removeProfileFolder = (dir, remove) => {
   try { remove(); } catch (e) {
-    err('could not remove the profile memory folder (' + e.code + '): ' + MEM);
+    err('could not remove the profile memory folder (' + e.code + '): ' + dir);
     info(e.code === 'ENOTEMPTY' ? 'something was written there while marvin ran, and it was left there: run marvin again to bring it in.'
+      : e.code === 'ENOENT' ? 'it was moved while marvin ran (another run?): run marvin again.'
       : 'the notes are already in ' + path.relative(ROOT, DEST) + '. Something keeps that folder open: close it (a session, an editor, a terminal inside it) and run marvin again.');
     process.exit(1);
   }
 };
+// `dir` is a profile folder: MEM, or one a stopped run left aside.
+const stopAt = (dir, why) => abortCopy(dir === MEM ? why : [...why, 'the profile folder is at ' + dir + ' — nothing was removed']);
+// US-159: something in the repository that resolves back into the profile memory is not a copy of it.
+const inDest = (n, dir) => {
+  const at = path.join(DEST, n), real = realOf(at);
+  return fs.existsSync(at) && !(real !== null && [MEM, dir].some(d => !isJunction(d) && inside(realOf(d) || d, real))) ? at : null;
+};
+// Copy without losing. Only what is missing is copied; a note on both sides with other bytes keeps both, the profile's as
+// `<name>.perfil<ext>`. The script does not merge. Returns what the folder holds.
+const bringIn = (dir) => {
+  // US-160: an unreadable folder ends in a message, not in a stack trace.
+  let entries = [];
+  try { entries = treeOf(dir); } catch (e) { stopAt(dir, [e.message]); }
+  const odd = entries.filter(e => !e.file && !e.dir);
+  if (odd.length) stopAt(dir, odd.map(e => 'neither a file nor a folder: ' + e.rel));
+  // Refused before anything is written, so a dry run refuses it too. `''` is the memory folder itself.
+  const refused = [{ rel: '', dir: true }, ...entries].flatMap(({ rel, dir: folder }) => {
+    const at = path.join(DEST, rel);
+    let there; try { there = fs.statSync(at); } catch {
+      // US-160: a dead link is there all the same: the real run fails on it, so the dry run refuses it too
+      let dead = false; try { dead = fs.lstatSync(at).isSymbolicLink(); } catch { /* nothing there */ }
+      return dead ? ['a dead link in the repository: ' + path.join(path.relative(ROOT, DEST), rel)] : [];
+    }
+    if (!inDest(rel, dir)) return ['the repository copy is a link into the profile memory: ' + path.join(path.relative(ROOT, DEST), rel)];
+    return there.isDirectory() === folder ? [] : ['a folder on one side and a file on the other: ' + rel];
+  });
+  if (refused.length) stopAt(dir, refused);
+  if (!entries.length) return entries;
+  try { copyMissing(dir, DEST); } catch (e) { stopAt(dir, [e.message]); }
+  // in a dry run nothing was copied: a name only the profile has is as good as copied
+  const planned = (n) => inDest(n, dir) || (fs.existsSync(path.join(dir, n)) ? path.join(dir, n) : null);
+  for (const { rel } of entries.filter(e => e.file)) try {
+    const { name, held } = slotFor(rel, planned, dir);
+    if (name === rel) continue;
+    if (!held) copyNew(path.join(dir, rel), path.join(DEST, name));
+    warn(rel + ' differs from the one in the repository — the profile copy is kept as ' + name + '; not merged, join them by hand');
+  } catch (e) { stopAt(dir, [rel + ': ' + e.message]); }
+  return entries;
+};
+// The source is walked AGAIN: deleting what did not reach the destination is exactly what invariant 1 forbids. A dry run
+// copied nothing, so there is nothing to check.
+const notThere = (dir) => {
+  if (DRY) return [];
+  let at = '';
+  try { return treeOf(dir).filter(e => { at = e.rel + ': '; return e.dir ? !inDest(e.rel, dir) : !e.file || !slotFor(e.rel, n => inDest(n, dir), dir).held; }); }
+  catch (e) { stopAt(dir, [at + e.message]); }
+};
+// Brings one profile folder into the repository and removes it. It is never removed under its own name: another run can
+// put a junction to the repository there midway, and a removal by path would go through it. So it is renamed aside,
+// checked AGAIN there (a note written since the first check is brought in), and only then removed.
+const migrate = (dir) => {
+  const linked = (d) => d + ' became a link while marvin ran: run marvin again';
+  if (isJunction(dir)) abortCopy([linked(dir)]);
+  const entries = bringIn(dir);
+  if (!entries.length) {
+    // Empty: nothing to check and nothing to lose. Only an empty folder is removed (US-160): a note written since it was
+    // listed stays.
+    removeProfileFolder(dir, () => fsw.rmdirSync(dir));
+    ok('empty directory removed from the profile — it was blocking the junction');
+    return;
+  }
+  const missing = notThere(dir);
+  if (missing.length) stopAt(dir, missing.map(e => 'missing at the destination: ' + e.rel));
+  const aside = ASIDE.find(d => !fs.lstatSync(d, { throwIfNoEntry: false }));
+  if (!aside) stopAt(dir, ['no free name to move it to, beside: ' + MEM]);
+  removeProfileFolder(dir, () => fsw.renameSync(dir, aside));
+  if (!DRY && isJunction(aside)) { fsw.renameSync(aside, dir); abortCopy([linked(dir)]); }
+  for (let n = 0, left; (left = notThere(aside)).length; n++) {
+    if (n === 3) stopAt(aside, left.map(e => 'missing at the destination: ' + e.rel));
+    bringIn(aside);
+  }
+  ok(`${entries.filter(e => !e.rel.includes(path.sep) && e.rel.endsWith('.md')).length} notes copied to ${path.relative(ROOT, DEST)} (verified)`);
+  removeProfileFolder(aside, () => fsw.rmSync(aside, { recursive: true, force: true }));
+};
+
+// What a stopped run left aside comes first. Not when this Claude Code folder is wired elsewhere or records another
+// project: it may not be this one's.
+const stray = asideFolders();
+if (stray.length) {
+  const target = isJunction(MEM) ? fs.readlinkSync(MEM) : null;
+  if (neighbors.length || target && fs.existsSync(target) && !samePath(target, DEST)) stray.forEach(d => warn('a migration stopped halfway, left alone: ' + d));
+  else stray.forEach(migrate);
+}
 
 if (isJunction(MEM)) {
   const target = fs.readlinkSync(MEM);
@@ -6110,53 +6204,7 @@ if (isJunction(MEM)) {
   // the junction creation with EEXIST — the script warned and exited 0, leaving the
   // memory disconnected from the repository. Silence that looks like success is the
   // worst way to fail this project knows.
-  // US-160: an unreadable folder ends in a message, not in a stack trace.
-  let items = [], entries = [];
-  try { if (fs.existsSync(MEM)) { items = fs.readdirSync(MEM); entries = treeOf(MEM); } } catch (e) { abortCopy([e.message]); }
-  const odd = entries.filter(e => !e.file && !e.dir);
-  if (odd.length) abortCopy(odd.map(e => 'neither a file nor a folder: ' + e.rel));
-  // US-159: something in the repository that resolves back into the profile memory is not a copy of it.
-  const inProfile = (n) => { const r = realOf(path.join(DEST, n)); return r !== null && inside(realOf(MEM) || MEM, r); };
-  const inDest = (n) => fs.existsSync(path.join(DEST, n)) && !inProfile(n) ? path.join(DEST, n) : null;
-  // Refused before anything is written, so a dry run refuses it too. `''` is the memory folder itself.
-  const refused = !fs.existsSync(MEM) ? [] : [{ rel: '', dir: true }, ...entries].flatMap(({ rel, dir }) => {
-    const at = path.join(DEST, rel);
-    let there; try { there = fs.statSync(at); } catch {
-      // US-160: a dead link is there all the same: the real run fails on it, so the dry run refuses it too
-      let dead = false; try { dead = fs.lstatSync(at).isSymbolicLink(); } catch { /* nothing there */ }
-      return dead ? ['a dead link in the repository: ' + path.join(path.relative(ROOT, DEST), rel)] : [];
-    }
-    if (inProfile(rel)) return ['the repository copy is a link into the profile memory: ' + path.join(path.relative(ROOT, DEST), rel)];
-    return there.isDirectory() === dir ? [] : ['a folder on one side and a file on the other: ' + rel];
-  });
-  if (refused.length) abortCopy(refused);
-  if (items.length) {
-    const origin = countNotes(MEM);
-    // US-159: copy without losing. Only what is missing is copied; a note on both sides with other bytes keeps both, the
-    // profile's as `<name>.perfil<ext>`. The script does not merge.
-    try { copyMissing(MEM, DEST); } catch (e) { abortCopy([e.message]); }
-    // in a dry run nothing was copied: a name only the profile has is as good as copied
-    const planned = (n) => inDest(n) || (fs.existsSync(path.join(MEM, n)) ? path.join(MEM, n) : null);
-    for (const { rel } of entries.filter(e => e.file)) try {
-      const { name, held } = slotFor(rel, planned);
-      if (name === rel) continue;
-      if (!held) copyNew(path.join(MEM, rel), path.join(DEST, name));
-      warn(rel + ' differs from the one in the repository — the profile copy is kept as ' + name + '; not merged, join them by hand');
-    } catch (e) { abortCopy([rel + ': ' + e.message]); }
-    // The source is walked AGAIN: deleting what did not reach the destination is exactly what invariant 1 forbids. A dry
-    // run copied nothing, so there is nothing to check.
-    let missing = [], at = '';
-    try { if (!DRY) missing = treeOf(MEM).filter(e => { at = e.rel + ': '; return e.dir ? !inDest(e.rel) : !e.file || !slotFor(e.rel, inDest).held; }); }
-    catch (e) { abortCopy([at + e.message]); }
-    if (missing.length) abortCopy(missing.map(e => 'missing at the destination: ' + e.rel));
-    ok(`${origin} notes copied to ${path.relative(ROOT, DEST)} (verified)`);
-    removeProfileFolder();
-  } else if (fs.existsSync(MEM)) {
-    // Empty: nothing to check and nothing to lose — and it is what blocks the junction. Only an empty folder is removed
-    // (US-160): a note written since it was listed stays.
-    removeProfileFolder(() => fsw.rmdirSync(MEM));
-    ok('empty directory removed from the profile — it was blocking the junction');
-  }
+  if (fs.existsSync(MEM)) migrate(MEM);
   fsw.mkdirSync(path.dirname(MEM), { recursive: true });
   try {
     fsw.symlinkSync(realDest(), MEM, 'junction');
@@ -6164,11 +6212,14 @@ if (isJunction(MEM)) {
     ok('junction created: profile → ' + path.relative(ROOT, DEST));
     ok('check: ' + countNotes(MEM) + ' notes visible through the agent path');
   } catch (e) {
-    err('junction failed: ' + e.message);
-    warn('the notes are saved in ' + DEST + ' — nothing was lost');
-    warn('but the memory is NOT wired to the repository. Diagnose with:  marvin --check');
-    // Exiting 0 here is how the memory ends up disconnected without anyone noticing.
-    process.exitCode = 1;
+    if (isJunction(MEM) && samePath(MEM, DEST)) { mounted = true; ok('junction already there, made by another run: profile → ' + path.relative(ROOT, DEST)); }
+    else {
+      err('junction failed: ' + e.message);
+      warn('the notes are saved in ' + DEST + ' — nothing was lost');
+      warn('but the memory is NOT wired to the repository. Diagnose with:  marvin --check');
+      // Exiting 0 here is how the memory ends up disconnected without anyone noticing.
+      process.exitCode = 1;
+    }
   }
 }
 

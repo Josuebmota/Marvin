@@ -35,7 +35,8 @@ _(uma linha por etapa. Papéis: base tl · po · dev-front · dev-back · qa · 
 | repetir os casos com HOME falso e com o Claude Code real | qa | Sonnet · médio | única prova da regra | feito |
 | ler o diff e tentar perder uma nota, em duas rodadas | tl | Opus · médio e alto | invariantes 1 e 2, `UPDATES` | feito |
 | seis ajustes sem perda de nota, junto com a US-160 | dev-back | Sonnet · alto | uma suíte só para os dois | feito |
-| tirar a pasta do caminho antes de apagar; nome temporário curto | dev-back | Sonnet · alto | duas execuções juntas podem apagar nota já copiada | pendente |
+| tirar a pasta do caminho antes de apagar; nome temporário curto | dev-back | Sonnet · alto | duas execuções juntas podiam apagar nota já copiada | feito |
+| nome próprio por execução na pasta que sai | dev-back | Sonnet · alto | três execuções juntas | pendente |
 
 Grafo (25/12/2026): `MEM` sem dependente (é constante; usos achados por busca); `logDirs` ← `activityReader`, `spendReader`.
 
@@ -89,9 +90,11 @@ Nada depende do que ela toca — folha do grafo.
 - **Segunda conferência: aceita.** 17 pontos de interrupção, execuções simultâneas e arquivos presos, nenhuma nota perdida. Sete pontos menores: seis entram com a [US-160](../../../../Novos/painel/vivo/US-160-concha-e-abas-do-escritorio/Sobre.md). O sétimo fica registrado: com o painel aberto, se a pasta de um projeto vizinho some, a tela Custos só a soma depois de reiniciar.
 - **Defeito antigo achado na última conferência:** duas execuções simultâneas no mesmo projeto podem apagar notas já copiadas. Uma cria a ligação enquanto a outra ainda apaga a pasta por caminho, e o apagar passa pela ligação. Reproduzido também no código anterior; sem pausa forçada, 9 vezes em 264 num teste e nenhuma em 421 no outro. Correção: renomear a pasta do perfil antes de apagar.
 - **Regressão sem perda:** nota com nome acima de 244 caracteres não migra, por causa do sufixo temporário.
+- **Corrigido:** a pasta do perfil é renomeada, conferida de novo e só então apagada. Duas execuções juntas: nenhuma perda. Com três, e pausa forçada em pontos exatos, o nome fixo da pasta ainda podia ser reaproveitado; sem pausa, 70 rodadas sem perda. Correção provada em cópia: nome próprio por execução.
+- **Limites registrados, sem perda:** programa com uma nota aberta impede a migração até fechar; o `--dry-run` não soma a sobra de uma queda com a pasta nova; nome com extensão gigante em conflito aborta.
 - **Limite aceito:** nota gravada no milissegundo entre a conferência e a remoção pode se perder; já era assim, e só apareceu com pausa artificial.
 - **Falta provar:** macOS, Linux e o job novo só rodam no CI, depois do push. Worktree e subpasta: [US-163](../US-163-memoria-em-worktree-e-subpasta/Sobre.md).
 
 ## Evidência
-- 25/12/2026: `node teste.mjs` inteiro no repositório: 1279 passaram, 0 falhas, 5 pulados (total 1284). O nome da pasta bateu com o do Claude Code 2.1.332 em todos os casos testados.
+- 25/12/2026: `node teste.mjs` inteiro no repositório: 1279 passaram, 0 falhas, 5 pulados (total 1284). Depois das correções da última conferência: 1315 passaram, 0 falhas, 5 pulados (total 1320). O nome da pasta bateu com o do Claude Code 2.1.332 em todos os casos testados.
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

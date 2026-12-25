@@ -8245,8 +8245,8 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   {
     const x = proj159('us159-erro-remover');
     put(path.join(x.mem, 'nova.md'), 'N\n');
-    const r = run(preloaded(x, ['const rm = fs.rmSync;',
-      "fs.rmSync = (p, o) => { if (String(p).endsWith('memory')) throw Object.assign(new Error('EBUSY simulado'), { code: 'EBUSY' }); return rm(p, o); };"]), '--no-git');
+    const r = run(preloaded(x, ['const move = fs.renameSync;',
+      "fs.renameSync = (a, b) => { if (String(a).endsWith('memory')) throw Object.assign(new Error('EBUSY simulado'), { code: 'EBUSY' }); return move(a, b); };"]), '--no-git');
     check('US-159: pasta do perfil presa sai 1, diz que as notas já estão no repositório e que é para fechar e rodar de novo',
       r.status === 1 && /already in [^\n]*Memoria/.test(r.stdout) && /run marvin again/.test(r.stdout) && noTrace(r) && note(x, 'nova.md') === 'N\n' && read(path.join(x.mem, 'nova.md')) === 'N\n', output(r));
     cleanup(x);
@@ -8317,8 +8317,8 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     const taken = Array.from({ length: 9 }, (_, i) => 'nova.md.marvin-tmp' + (i ? '-' + (i + 1) : ''));
     for (const n of taken) put(path.join(x.dest, n), 'X\n');
     const before = tree(x.mem);
-    const r = run(x, '--no-git');
-    check('US-160: sem nome temporário livre a migração aborta, sem apagar nada', r.status === 1 && /no free temporary name/.test(r.stdout) && noTrace(r) && tree(x.mem) === before && taken.every(n => note(x, n) === 'X\n') && note(x, 'nova.md') === null, output(r));
+    const d = run(x, '--dry-run', '--no-git'), r = run(x, '--no-git');
+    check('US-160: sem nome temporário livre a migração aborta, sem apagar nada, também no --dry-run', [d, r].every(o => o.status === 1 && /no free temporary name/.test(o.stdout) && noTrace(o)) && tree(x.mem) === before && taken.every(n => note(x, n) === 'X\n') && note(x, 'nova.md') === null, output(r));
     cleanup(x);
   }
   // ── US-160: publishing never goes over a file that got there first; a disk without hard links still migrates
@@ -8374,6 +8374,109 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('US-160: link morto no repositório com o nome de uma entrada do perfil é recusado, também no --dry-run',
       [d, r].every(o => o.status === 1 && /a dead link in the repository: [^\n]*sub/.test(o.stdout) && noTrace(o)) && !isLink(x.mem) && tree(x.mem) === before, output(d) + ' || ' + output(r));
     unlink(path.join(x.dest, 'sub'));
+    cleanup(x);
+  }
+  // ── US-159: the profile folder is renamed aside, checked there and only then removed
+  const asides = (x) => names(path.dirname(x.mem)).filter(n => n.startsWith('memory-saindo'));
+  {
+    const x = proj159('us159-duas');
+    for (const n of ['a', 'b', 'c']) put(path.join(x.mem, n + '.md'), n + '\n');
+    // the other run happens whole in the middle of this one's removal, which lists and then removes by path
+    const r = run(preloaded(x, ["import path from 'node:path';", "import { spawnSync } from 'node:child_process';",
+      'const rm = fs.rmSync; let done = false;',
+      'fs.rmSync = (p, o) => {',
+      '  if (!done && /[\\\\/]memory(-saindo)?$/.test(String(p))) {',
+      '    done = true;',
+      '    const listed = fs.readdirSync(p).sort();',
+      '    fs.unlinkSync(path.join(String(p), listed[0]));',
+      "    spawnSync(process.execPath, [process.argv[1], '--no-git'], { stdio: 'ignore', timeout: 90000 });",
+      '    for (const n of listed.slice(1)) rm(path.join(String(p), n), { force: true });',
+      '  }',
+      '  return rm(p, o);',
+      '};']), '--no-git');
+    check('US-159: outra rodada no meio da remoção não leva nota do repositório, e as duas terminam ligadas',
+      r.status === 0 && wired(x) && ['a', 'b', 'c'].every(n => note(x, n + '.md') === n + '\n') && !asides(x).length, output(r) + ' ' + names(x.dest).join());
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-tarde');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const r = run(preloaded(x, ['let done = false;',
+      "const late = (p) => { if (done || !/[\\\\/]memory$/.test(String(p))) return; done = true; fs.writeFileSync(p + '/tarde.md', 'T\\n'); fs.writeFileSync(p + '/nova.md', 'DEPOIS\\n'); };",
+      'const rm = fs.rmSync, move = fs.renameSync;',
+      'fs.rmSync = (p, o) => { late(p); return rm(p, o); };', 'fs.renameSync = (a, b) => { late(a); return move(a, b); };']), '--no-git');
+    check('US-159: nota nascida ou mudada depois da conferência chega ao repositório antes de a pasta sair',
+      r.status === 0 && wired(x) && note(x, 'tarde.md') === 'T\n' && note(x, 'nova.md') === 'N\n' && note(x, 'nova.perfil.md') === 'DEPOIS\n' && !asides(x).length, output(r) + ' ' + names(x.dest).join());
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-difere');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const r = run(preloaded(x, ['const copy = fs.copyFileSync, move = fs.renameSync;',
+      "fs.renameSync = (a, b) => { move(a, b); if (String(b).includes('memory-saindo')) fs.writeFileSync(b + '/tarde.md', 'T\\n'); };",
+      "fs.copyFileSync = (a, b, m) => String(a).includes('memory-saindo') ? fs.writeFileSync(b, 'ruim') : copy(a, b, m);"]), '--no-git');
+    const aside = path.join(path.dirname(x.mem), 'memory-saindo');
+    const kept = read(path.join(aside, 'nova.md')) === 'N\n' && read(path.join(aside, 'tarde.md')) === 'T\n' && !isLink(x.mem);
+    const again = run(x, '--no-git');
+    check('US-159: se a segunda conferência não fecha, a migração aborta sem apagar e diz onde a pasta ficou; a rodada seguinte completa',
+      r.status === 1 && /missing at the destination: tarde\.md/.test(r.stdout) && /the profile folder is at [^\n]*memory-saindo/.test(r.stdout) && noTrace(r) && kept
+      && again.status === 0 && wired(x) && !asides(x).length && names(x.dest).some(n => n.startsWith('tarde') && note(x, n) === 'T\n'), output(r) + ' || ' + output(again));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-queda');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const stopped = run(preloaded(x, ['const rm = fs.rmSync;',
+      "fs.rmSync = (p, o) => { if (String(p).includes('memory-saindo')) process.exit(9); return rm(p, o); };"]), '--no-git');
+    const left = asides(x).join(), before = tree(x.base), c = run(x, '--check'), untouched = tree(x.base) === before;
+    put(path.join(x.mem, 'depois.md'), 'D\n');   // Claude Code made a new memory folder meanwhile
+    const r = run(x, '--no-git');
+    check('US-159: queda entre o rename e a remoção: o --check acusa, e a rodada seguinte trata a pasta renomeada e a nova',
+      stopped.status === 9 && left === 'memory-saindo' && c.status !== 0 && /a migration stopped halfway[^\n]*memory-saindo/.test(c.stdout) && untouched
+      && r.status === 0 && wired(x) && note(x, 'nova.md') === 'N\n' && note(x, 'depois.md') === 'D\n' && !asides(x).length, output(c) + ' || ' + output(r));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-ligada');
+    put(path.join(x.mem + '-saindo', 'velha.md'), 'V\n'); link(x.dest, x.mem);
+    const r = run(x, '--no-git');
+    check('US-159: com a memória já ligada, a pasta renomeada que sobrou entra no repositório e sai',
+      r.status === 0 && wired(x) && note(x, 'velha.md') === 'V\n' && !asides(x).length, output(r));
+    cleanup(x);
+  }
+  for (const [label, elsewhere] of [['ligada em outro lugar', true], ['gravando sessão de outro projeto', false]]) {
+    const x = proj159('us159-alheia');
+    put(path.join(x.mem + '-saindo', 'velha.md'), 'V\n');
+    const other = path.join(x.base, 'outro'); fs.mkdirSync(other);
+    if (elsewhere) link(other, x.mem); else session(x, other);
+    const r = run(x, '--no-git');
+    check(`US-159: pasta renomeada numa pasta do Claude Code ${label} fica onde está, com aviso`,
+      /a migration stopped halfway, left alone: [^\n]*memory-saindo/.test(r.stdout) && read(path.join(x.mem + '-saindo', 'velha.md')) === 'V\n' && note(x, 'velha.md') === null, output(r));
+    if (elsewhere) unlink(x.mem);
+    cleanup(x);
+  }
+  {
+    const x = proj159('us160-plano');
+    put(path.join(x.mem, 'nova.md'), 'N\n'); put(path.join(x.dest, 'nova.md.marvin-tmp'), 'N');
+    const before = tree(x.base), d = run(x, '--dry-run', '--no-git');
+    check('US-160: o --dry-run mostra a sobra que seria removida, o rename e a remoção, sem escrever nada',
+      d.status === 0 && /remove file +[^\n]*nova\.md\.marvin-tmp/.test(d.stdout) && !/not removed/.test(d.stdout) && /rename +[^\n]*memory-saindo/.test(d.stdout)
+      && /REMOVE +[^\n]*memory-saindo/.test(d.stdout) && tree(x.base) === before, output(d));
+    cleanup(x);
+  }
+  // ── US-160: names close to 255: the temporary name is cut, never refused
+  {
+    const x = proj159('us160-longo');
+    const [y, z, c] = ['y'.repeat(247), 'z'.repeat(247), 'ç'.repeat(124)].map(n => n + '.md');
+    put(path.join(x.mem, y), 'Y\n'); put(path.join(x.mem, z), 'Z\n'); put(path.join(x.mem, c), 'C\n'); put(path.join(x.dest, y), 'R\n');
+    const half = run({ ...preloaded(x, cut), env: { CUT: 'zzzz' } }, '--no-git');
+    const r = run(preloaded(x, ["import path from 'node:path';", 'const hard = fs.linkSync;',
+      "fs.linkSync = (a, b) => { console.log('TMP ' + Buffer.byteLength(path.basename(String(a)))); return hard(a, b); };"]), '--no-git');
+    const sizes = [...r.stdout.matchAll(/^TMP (\d+)$/gm)].map(m => +m[1]);
+    check('US-160: nome perto de 255 migra, com a variante, a sobra cortada reconhecida e o temporário dentro de 255 bytes',
+      half.status === 9 && r.status === 0 && wired(x) && note(x, z) === 'Z\n' && note(x, c) === 'C\n' && note(x, y) === 'R\n'
+      && names(x.dest).some(n => n.endsWith('.perfil.md') && note(x, n) === 'Y\n') && !leftovers(x).length && sizes.length >= 3 && sizes.every(s => s <= 255),
+      half.status + ' ' + sizes.join() + output(r));
     cleanup(x);
   }
   // ── US-160: the ECC catalog with a folder link inside a skill: the content arrives; a failed copy names the folder
