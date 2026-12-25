@@ -34,7 +34,8 @@ _(uma linha por etapa. Papéis: base tl · po · dev-front · dev-back · qa · 
 | implementar com testes | dev-back | Sonnet · alto | 11 casos de migração, e 11 correções da conferência | feito |
 | repetir os casos com HOME falso e com o Claude Code real | qa | Sonnet · médio | única prova da regra | feito |
 | ler o diff e tentar perder uma nota, em duas rodadas | tl | Opus · médio e alto | invariantes 1 e 2, `UPDATES` | feito |
-| seis ajustes sem perda de nota, junto com a US-160 | dev-back | Sonnet · alto | uma suíte só para os dois | pendente |
+| seis ajustes sem perda de nota, junto com a US-160 | dev-back | Sonnet · alto | uma suíte só para os dois | feito |
+| tirar a pasta do caminho antes de apagar; nome temporário curto | dev-back | Sonnet · alto | duas execuções juntas podem apagar nota já copiada | pendente |
 
 Grafo (25/12/2026): `MEM` sem dependente (é constante; usos achados por busca); `logDirs` ← `activityReader`, `spendReader`.
 
@@ -86,6 +87,8 @@ Nada depende do que ela toca — folha do grafo.
 - **25/12/2026** — **a primeira conferência bloqueou.** No Windows com Node 22, o `fs.cpSync` corrompe caminho com acento: copiava as notas para uma pasta vizinha de nome errado, ou derrubava o processo sem mensagem. O defeito é do Node e a versão publicada também o tem; o CI não pegava porque só usa Node 18. Trocado por cópia própria, também no `--ecc`, e o CI ganhou um job Windows com Node 22.
 - Corrigidos junto: projeto aberto por link ligava a memória ao link, e não ao projeto; subpasta do projeto era tratada como outro projeto (erro da especificação); a tela Custos passa a usar a mesma regra do `--status` e soma sessão de pasta renomeada.
 - **Segunda conferência: aceita.** 17 pontos de interrupção, execuções simultâneas e arquivos presos, nenhuma nota perdida. Sete pontos menores: seis entram com a [US-160](../../../../Novos/painel/vivo/US-160-concha-e-abas-do-escritorio/Sobre.md). O sétimo fica registrado: com o painel aberto, se a pasta de um projeto vizinho some, a tela Custos só a soma depois de reiniciar.
+- **Defeito antigo achado na última conferência:** duas execuções simultâneas no mesmo projeto podem apagar notas já copiadas. Uma cria a ligação enquanto a outra ainda apaga a pasta por caminho, e o apagar passa pela ligação. Reproduzido também no código anterior; sem pausa forçada, 9 vezes em 264 num teste e nenhuma em 421 no outro. Correção: renomear a pasta do perfil antes de apagar.
+- **Regressão sem perda:** nota com nome acima de 244 caracteres não migra, por causa do sufixo temporário.
 - **Limite aceito:** nota gravada no milissegundo entre a conferência e a remoção pode se perder; já era assim, e só apareceu com pausa artificial.
 - **Falta provar:** macOS, Linux e o job novo só rodam no CI, depois do push. Worktree e subpasta: [US-163](../US-163-memoria-em-worktree-e-subpasta/Sobre.md).
 

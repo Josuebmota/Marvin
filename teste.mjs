@@ -33,7 +33,7 @@
  * whoever ran it — exactly the damage marvin takes care not to cause.
  *
  * KNOWN GAP: the aborts of `--migrar` and of the regenerate step are not tested. Forcing a
- * partial copy there needs more than the `fs.cpSync` preload used for the memory migration
+ * partial copy there needs more than the `fs.copyFileSync` preload used for the memory migration
  * (case 5b). It is noted here instead of faked — a test that pretends to cover is worse than
  * a declared gap.
  */
@@ -330,9 +330,10 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   fs.writeFileSync(preload, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
-    'const copy = fs.copyFileSync, mkdir = fs.mkdirSync;',
-    'const skipped = (p) => String(p).split(path.sep).includes(process.env.MARVIN_TESTE_SKIP);',
+    'const copy = fs.copyFileSync, mkdir = fs.mkdirSync, rename = fs.renameSync;',
+    'const skipped = (p) => String(p).replace(/\\.marvin-tmp$/, "").split(path.sep).includes(process.env.MARVIN_TESTE_SKIP);',
     'fs.copyFileSync = (a, b, m) => skipped(b) ? undefined : copy(a, b, m);',
+    'fs.renameSync = (a, b) => skipped(b) ? undefined : rename(a, b);',
     'fs.mkdirSync = (p, o) => skipped(p) ? undefined : mkdir(p, o);',
     '',
   ].join(NLQ));
@@ -1985,7 +1986,9 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   const order = ['<div class="cards">', 'id="andamento"', 'id="tendencia"', 'id="tokens"', '<details class="rede"'].map(s => html.indexOf(s));
   check('HTML: Corrigir/ok antes dos cards, cards antes de tudo, rede colapsada por último', (html.indexOf('class="tudo-ok"') >= 0 || html.indexOf('class="corrigir"') >= 0) && Math.min(html.indexOf('class="tudo-ok"') < 0 ? Infinity : html.indexOf('class="tudo-ok"'), html.indexOf('class="corrigir"') < 0 ? Infinity : html.indexOf('class="corrigir"')) < order[0] && order.every((p, i) => p >= 0 && (i === 0 || p > order[i - 1])) && !/<details class="rede"[^>]*\sopen/.test(html));
   check('HTML: os cards trazem o delta desde o commit anterior', /class="delta (up|down|)/.test(html) && /desde o último commit/.test(html));
-  check('HTML: tema claro e escuro por prefers-color-scheme, sem asset externo', html.includes(':root{color-scheme:light dark') && html.includes('@media(prefers-color-scheme:dark){:root:not([data-theme=light]){') && html.includes(':root[data-theme=dark]{') && html.includes('id="tema"') && !/<link(?![^>]*fonts\.(googleapis|gstatic)\.com)/.test(html) && !/@import/.test(html));   // US-76: Google Fonts is the one allowed exception
+  check('HTML: tema claro e escuro por prefers-color-scheme, sem asset externo', html.includes(':root{color-scheme:light dark') && html.includes('@media(prefers-color-scheme:dark){:root:not([data-theme=light]){') && html.includes(':root[data-theme=dark]{') && html.includes('id="tema"') && !/<link(?![^>]*(fonts\.(googleapis|gstatic)\.com|rel="icon" href="data:))/.test(html) && !/@import/.test(html));   // US-76: Google Fonts is the one allowed exception
+  const icon = (html.match(/<link rel="icon" href="data:image\/svg\+xml,([^"]+)">/) || [])[1] || '';
+  check('US-160: a página de status leva a concha de 16 px no ícone, em data:', /^<svg [^>]*viewBox="0 0 64 64">/.test(decodeURIComponent(icon)) && decodeURIComponent(icon).includes('r="5.2"'), icon.slice(0, 120));
   // and with a real problem: a concluded US still in the note → enters Corrigir, with a link relative to the page
   run(a, '--us', 'Novos/P/F/US-01-x');
   const usX = path.join(a.proj, '.marvin', 'Planejamento', 'Novos', 'P', 'F', 'US-01-x', 'Sobre.md');
@@ -5195,7 +5198,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('US-144: 32 clientes de evento; o 33º é 503 e a vaga volta ao fechar', full.status === 503 && freed === true, full.status + ' ' + freed);
     for (const e of [...open, full]) e.close();
 
-    const routes = [await req(port, '/'), await req(port, '/api/estado'), await get(encodeURIComponent(US('US-01-um'))), evilHost, await req(port, '/nada'), await req(port, '/painel.js'), post, await req(port, '/img/fundo.png')];
+    const routes = [await req(port, '/'), await req(port, '/api/estado'), await get(encodeURIComponent(US('US-01-um'))), evilHost, await req(port, '/nada'), await req(port, '/painel.js'), post, await req(port, '/img/fundo.png'), await req(port, '/favicon.ico')];
     const e2 = await sse(port); routes.push(e2); e2.close();
     const naked = routes.filter(r => !(/default-src 'none'/.test(r.headers['content-security-policy']) && r.headers['x-content-type-options'] === 'nosniff' && r.headers['referrer-policy'] === 'no-referrer'
       && r.headers['cross-origin-resource-policy'] === 'same-origin' && r.headers['cache-control'] && !Object.keys(r.headers).some(h => h.startsWith('access-control'))));
@@ -5896,6 +5899,18 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check("US-151: todo $('id') do script existe no HTML", asked.length > 8 && asked.every(id => html.includes('id="' + id + '"')), JSON.stringify(asked.filter(id => !html.includes('id="' + id + '"'))));
     check('US-151: um só innerHTML no script e nenhum outro jeito de escrever HTML ou estilo em atributo',
       (js.match(/innerHTML\s*=/g) || []).length === 1 && !/insertAdjacentHTML|outerHTML|setAttribute\('style'/.test(js));
+    const tab = await req(s.port, '/favicon.ico'), headOnly = await req(s.port, '/favicon.ico', { method: 'HEAD' });
+    check('US-160: /favicon.ico devolve a concha de 16 px como image/svg+xml, com a CSP do painel, e o HTML aponta para ela',
+      tab.status === 200 && tab.headers['content-type'] === 'image/svg+xml' && /default-src 'none'/.test(tab.headers['content-security-policy']) && tab.headers['x-content-type-options'] === 'nosniff'
+      && tab.body.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">') && tab.body.includes('r="5.2"') && headOnly.status === 200 && headOnly.body === ''
+      && html.includes('<link rel="icon" type="image/svg+xml" href="/favicon.ico">'), tab.status + ' ' + tab.body.slice(0, 120));
+    const mark = (html.match(/<span class="marca" aria-hidden="true">(.*?)<\/span>/) || [])[1] || '';
+    const mask = (mark.match(/<mask id="([^"]+)">/) || [])[1];
+    check('US-160: a marca do trilho é a concha de uma cor, 30 px, em currentColor, sem style= e com id de máscara que não se repete',
+      mark.startsWith('<svg viewBox="0 0 64 64" width="30" height="30">') && !!mask && mark.includes('mask="url(#' + mask + ')"') && mark.includes('fill="currentColor"')
+      && !/style=|href=/.test(mark) && html.split('id="' + mask + '"').length === 2 && !js.includes("'" + mask + "'"), mark.slice(0, 200));
+    const logo = fs.readFileSync(path.join(HERE, 'docs', 'logo.svg'), 'utf8');
+    check('US-160: docs/logo.svg é a concha', logo.includes('viewBox="0 0 64 64"') && logo.includes('r="4.5"') && logo.includes('#2f52e0') && !logo.includes('width="128"'), logo.slice(0, 120));
     check('US-151: o script não leva sobra de simulação nem sorteio', js.length > 1000 && !['Simular', 'EXD2', 'dia real', '22 de dezembro', 'Math.random'].some(t => js.includes(t)));
 
     const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
@@ -6164,10 +6179,10 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
 
     const usOf = (chave, more = {}) => ({ chave, id: chave, titulo: chave, estado: 'ativa', espera: null, perguntas: 0, depende: [], pausadaHa: null, etapas: [], etapaAtual: null, junto: 'ilha', nucleo: [], ...more });
     const board = { ilhas: [], us: [usOf('US-1', { perguntas: 1, etapaAtual: { etapa: 'um', papel: 'tl' } }), usOf('US-2', { etapaAtual: { etapa: 'dois', papel: 'dev-back' } }), usOf('US-3', { estado: 'pausada', etapaAtual: { etapa: 'três', papel: 'qa' } })] };
-    const still = ['parou', 'voce'].flatMap(tab => officeRows(tab, board, { itens: three }, cast, now, false));
+    const still = officeRows('voce', board, { itens: three }, cast, now, false);
     const raised = officeRows('voce', board, { itens: three }, cast, now, false).filter(r => r.hand).map(r => r.papel).join();
-    check('US-151: nas abas Onde parou e Esperando você ninguém digita, lê, espera nem conversa, fora o dono',
-      still.length === 14 && still.every(r => r.papel === 'dono' || !/^(type|read|wait|talk)$/.test(r.pose)) && raised === 'tl', JSON.stringify([raised, still.map(r => r.pose)]));
+    check('US-151: na aba Esperando você ninguém digita, lê, espera nem conversa, fora o dono',
+      still.length === 7 && still.every(r => r.papel === 'dono' || !/^(type|read|wait|talk)$/.test(r.pose)) && raised === 'tl', JSON.stringify([raised, still.map(r => r.pose)]));
 
     const many = { us: [], equipe: { agentes: Array.from({ length: 40 }, (_, i) => 'agente-' + String(i).padStart(2, '0')) } };
     const busy = [item('agente-39', 'trabalhando'), item('ajudante sem papel', 'trabalhando')];
@@ -6219,12 +6234,43 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('US-151: a ficha só diz "Livre" quando a atividade foi lida',
       free.slice(0, 4).every(t => t.startsWith('Nenhuma etapa atual')) && free[4].startsWith('Livre: nenhuma etapa atual'), JSON.stringify(free));
 
-    const stageUs = (chave, estado, etapa) => usOf(chave, { estado, etapaAtual: { etapa, papel: 'dev-back' } });
-    const mixed = screen({ data: { us: [stageUs('US-1', 'refinada', 'um'), stageUs('US-2', 'ativa', 'dois'), stageUs('US-3', 'pausada', 'três')], ilhas: [], projeto: 'p' } });
-    const perUs = listOf(mixed.presenceItems('parou', officeRows('parou', mixed.ctx.data, { itens: [] }, ['dev-back'], now, false), now)).filter(i => i.k.startsWith('li:dev-back'));
-    check('US-151: em Onde parou cada US do papel tem a sua linha, com a etapa e o estado dela',
-      perUs.map(i => i.sig[0] + ' | ' + i.sig[1]).join('; ') === 'Etapa: dois · US-2 | etapa; Etapa: um · US-1 | etapa; Pausada na etapa três · US-3 | pausada' && new Set(perUs.map(i => i.k)).size === 3,
+    const stageUs = (chave, estado, etapa, perguntas) => usOf(chave, { estado, perguntas, etapaAtual: { etapa, papel: 'dev-back' }, etapas: [{ etapa, papel: 'dev-back', estado: '' }] });
+    const mixed = screen({ data: { us: [stageUs('US-1', 'refinada', 'um', 1), stageUs('US-2', 'ativa', 'dois', 0), stageUs('US-3', 'pausada', 'três', 1)], ilhas: [], projeto: 'p' } });
+    const perUs = listOf(mixed.presenceItems('voce', officeRows('voce', mixed.ctx.data, { itens: [] }, ['dev-back'], now, false), now)).filter(i => i.k.startsWith('li:dev-back'));
+    check('US-160: em Esperando você cada US que espera o dono tem a sua linha, com a etapa em que parou',
+      perUs.map(i => i.sig[0] + ' | ' + i.sig[1]).join('; ') === 'Precisa de você · etapa: um · US-1 | ver pedido; Precisa de você · pausada na etapa três · US-3 | ver pedido' && new Set(perUs.map(i => i.k)).size === 2,
       JSON.stringify(perUs.map(i => [i.k, i.sig])));
+
+    const rest = (tab) => words(listOf(mixed.presenceItems(tab, officeRows(tab, mixed.ctx.data, { itens: [] }, ['dev-back', 'po'], now, false), now)).find(i => i.k === 'li-copa').make());
+    check('US-160: na aba Esperando você quem não tem pedido aparece como "Sem pedido para você"; na Agora continua "Sem atividade agora"',
+      rest('voce') === 'Sem pedido para você po' && rest('agora') === 'Sem atividade agora dev-back, po', JSON.stringify([rest('voce'), rest('agora')]));
+
+    const tabs = vm.runInNewContext((js.match(/const TABS = .*;/) || [''])[0] + ';TABS');
+    const route = (hash) => vm.runInNewContext(piece('function parseRoute()', '// Scroll and focus after a navigation') + ';parseRoute()', { location: { hash } });
+    check('US-160: o Escritório tem duas abas, e o endereço salvo de Onde parou abre Esperando você',
+      tabs.map(t => t.join('=')).join() === 'voce=Esperando você,agora=Agora' && route('#/escritorio/parou').key === 'voce' && route('#/escritorio/parou').view === 'escritorio'
+      && route('#/escritorio/agora').key === 'agora' && !js.includes('Onde parou'), JSON.stringify([tabs, route('#/escritorio/parou')]));
+
+    const fake = (more) => ({ h, STATES: ['anotada', 'refinada', 'ativa', 'pausada', 'concluida', 'cancelada'], STATE_COLORS: {}, clean: (t) => String(t || '').replace(/\*\*/g, ''), usName: (t) => t, usHref: (k) => k, when: () => '', stateName: (t) => t,
+      plural: (n, one, many) => n + ' ' + (n === 1 ? one : many), epicTag: () => ['cinza', 'x', 'x'], segments: () => null, ...more });
+    const card = vm.runInNewContext(piece('function steps(u)', 'function segments(') + piece('function cardItem(', 'function closedRow(') + ';cardItem', fake({}))(
+      usOf('US-3', { estado: 'pausada', pausadaHa: 4, etapaAtual: { etapa: 'três', papel: 'qa' }, etapas: [{ etapa: 'um', papel: 'tl', estado: 'feito' }, { etapa: 'três', papel: 'qa', estado: '' }] }), 0);
+    check('US-160: no Quadro a US pausada continua com a etapa atual, o papel e há quanto tempo parou',
+      words(card.make()).includes('2 de 2 · qa · três') && words(card.make()).includes('pausada há 4 d'), words(card.make()));
+
+    const boardItems = [];
+    const boardData = { us: [usOf('US-1', { nucleo: ['src/a.js'] }), usOf('US-2', { estado: 'pausada' })], ilhas: [{ arquivo: 'a', us: ['US-1'] }], contagem: { total: 2, cancelada: 0 } };
+    vm.runInNewContext(piece('function viewBoard(', '// ---------- epics ----------') + ';viewBoard(false)', fake({ data: boardData, OPEN: ['ativa', 'refinada', 'pausada', 'anotada'], h,
+      twoCols: (name, items) => boardItems.push(...items.filter(Boolean)), pageHead: () => null, activityItem: () => null, noUsItem: () => null, column: () => null, stack: () => null,
+      sync: (el, items) => { el.items = items; }, togetherItems: () => ['junto-aqui'] }));
+    const under = boardItems.map(i => i.k).join(), slot = {};
+    boardItems.find(i => i.k === 'junto')?.update(slot);
+    const together = screen({ data: { ...boardData, projeto: 'p' } });
+    const groupsOf = {};
+    together.togetherItems().find(i => i && i.k === 'grs').update(groupsOf);
+    const links = groupsOf.items[0].make().kids.filter(n => n.attrs.class === 'jt c-azul').map(n => n.attrs.href);
+    check('US-160: "O que pode andar junto" fica no Quadro, abaixo das colunas, com os estilos fora do Escritório e o cartão abrindo a US',
+      under === 'quadro,junto' && slot.items[0] === 'junto-aqui' && css.includes('\n.jt{') && !/\.escritorio \.(jt|grs|gr)\b/.test(css) && links.join() === 'US-1', JSON.stringify([under, links]));
 
     const cores = screen({ data: { us: [1, 2, 3, 4].map(n => usOf('US-' + n, { nucleo: [n < 3 ? 'src/a.js' : 'src/b.js'] })), ilhas: [1, 2, 3, 4].map(n => ({ arquivo: 'f' + n, us: ['US-' + n] })) } });
     const groups = {};
@@ -7964,8 +8010,10 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     const x = proj159('us159-parcial');
     link(x.dest, x.old); put(path.join(x.mem, 'nota.md'), 'N\n'); put(path.join(x.mem, 'MEMORY.md'), 'PERFIL\n');
     const preload = path.join(x.base, 'preload-cp.mjs');
-    fs.writeFileSync(preload, ["import fs from 'node:fs';", "import path from 'node:path';", 'const copy = fs.copyFileSync;',
-      "fs.copyFileSync = (a, b, m) => path.basename(String(b)) === 'nota.md' ? undefined : copy(a, b, m);", ''].join(NLQ));
+    fs.writeFileSync(preload, ["import fs from 'node:fs';", "import path from 'node:path';", 'const copy = fs.copyFileSync, rename = fs.renameSync;',
+      "const skipped = (p) => path.basename(String(p)).replace('.marvin-tmp', '') === 'nota.md';",
+      'fs.copyFileSync = (a, b, m) => skipped(b) ? undefined : copy(a, b, m);',
+      'fs.renameSync = (a, b) => skipped(b) ? undefined : rename(a, b);', ''].join(NLQ));
     const before = tree(x.mem);
     const r = run({ ...x, nodeArgs: ['--import', pathToFileURL(preload).href] }, '--no-git');
     check('US-159: cópia parcial no caso 3 sai 1, com a origem e o link antigo intactos',
@@ -8189,7 +8237,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     put(path.join(x.mem, 'n.md'), 'P\n'); put(path.join(x.dest, 'n.md'), 'R\n');
     const before = tree(x.mem);
     const r = run(preloaded(x, ['const copy = fs.copyFileSync;',
-      "fs.copyFileSync = (a, b, m) => { if (String(b).endsWith('.perfil.md')) throw new Error('ENOSPC simulado'); return copy(a, b, m); };"]), '--no-git');
+      "fs.copyFileSync = (a, b, m) => { if (String(b).includes('.perfil.md')) throw new Error('ENOSPC simulado'); return copy(a, b, m); };"]), '--no-git');
     check('US-159: falha ao gravar a variante aborta citando o arquivo, sem stack trace',
       r.status === 1 && /ABORTED/.test(r.stdout) && /n\.md: ENOSPC simulado/.test(r.stdout) && noTrace(r) && tree(x.mem) === before, output(r));
     cleanup(x);
@@ -8201,6 +8249,162 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
       "fs.rmSync = (p, o) => { if (String(p).endsWith('memory')) throw Object.assign(new Error('EBUSY simulado'), { code: 'EBUSY' }); return rm(p, o); };"]), '--no-git');
     check('US-159: pasta do perfil presa sai 1, diz que as notas já estão no repositório e que é para fechar e rodar de novo',
       r.status === 1 && /already in [^\n]*Memoria/.test(r.stdout) && /run marvin again/.test(r.stdout) && noTrace(r) && note(x, 'nova.md') === 'N\n' && read(path.join(x.mem, 'nova.md')) === 'N\n', output(r));
+    cleanup(x);
+  }
+
+  // ── US-160: the profile memory cannot be read: the abort message, at the first walk and at the final check
+  for (const [label, nth] of [['na primeira leitura', 1], ['na conferência final', 3]]) {
+    const x = proj159('us160-ilegivel');
+    filled(x);
+    const before = tree(x.mem);
+    const r = run(preloaded(x, ['const list = fs.readdirSync; let seen = 0;',
+      "fs.readdirSync = (p, o) => { if (/memory[\\\\/]sub$/.test(String(p)) && ++seen === " + nth + ") throw Object.assign(new Error('EPERM simulado'), { code: 'EPERM' }); return list(p, o); };"]), '--no-git');
+    check(`US-160: pasta ilegível do perfil (${label}) aborta com mensagem, sem stack trace e sem apagar`,
+      r.status === 1 && /ABORTED/.test(r.stdout) && /EPERM simulado/.test(r.stdout) && noTrace(r) && !isLink(x.mem) && tree(x.mem) === before, output(r));
+    cleanup(x);
+  }
+  // ── US-160: only a folder is "a taken name"; a file that cannot be read stops the migration
+  for (const [label, armed] of [['ao comparar', true], ['na conferência', false]]) {
+    const x = proj159('us160-preso');
+    put(path.join(x.mem, 'n.md'), 'P\n'); put(path.join(x.dest, 'n.md'), 'R\n');
+    const before = tree(x.mem);
+    const r = run(preloaded(x, ['const read = fs.readFileSync, copy = fs.copyFileSync; let armed = ' + armed + ';',
+      "fs.copyFileSync = (a, b, m) => { if (String(b).includes('n.perfil.md')) armed = true; return copy(a, b, m); };",
+      "fs.readFileSync = (p, o) => { if (armed && /Memoria[\\\\/]n\\.md$/.test(String(p))) throw Object.assign(new Error('EBUSY simulado'), { code: 'EBUSY' }); return read(p, o); };"]), '--no-git');
+    check(`US-160: nota do repositório que não se consegue ler (${label}) aborta citando o arquivo`,
+      r.status === 1 && /ABORTED/.test(r.stdout) && /cannot read n\.md: EBUSY simulado/.test(r.stdout) && noTrace(r) && !isLink(x.mem) && tree(x.mem) === before && (!armed || note(x, 'n.perfil.md') === null), output(r));
+    cleanup(x);
+  }
+  // ── US-160: a copy cut halfway never carries the real name, and the next run finishes it
+  const cut = ["const copy = fs.copyFileSync;",
+    "fs.copyFileSync = (a, b, m) => { if (String(b).includes(process.env.CUT)) { fs.writeFileSync(b, fs.readFileSync(a).subarray(0, 1)); process.exit(9); } return copy(a, b, m); };"];
+  const leftovers = (x) => names(x.dest).filter(n => /\.marvin-tmp(-\d+)?$/.test(n));
+  for (const [label, name, at, text] of [['nota', 'nova.md', 'nova.md', 'completa\n'], ['variante .perfil', '.perfil.md', 'n.perfil.md', 'P\n']]) {
+    const x = proj159('us160-corte');
+    put(path.join(x.mem, 'nova.md'), 'completa\n'); put(path.join(x.mem, 'n.md'), 'P\n'); put(path.join(x.dest, 'n.md'), 'R\n');
+    const stopped = run({ ...preloaded(x, cut), env: { CUT: name } }, '--no-git');
+    const half = note(x, at), left = leftovers(x).join();
+    const r = run(x, '--no-git');
+    check(`US-160: cópia de ${label} interrompida não deixa arquivo cortado com o nome verdadeiro, e a rodada seguinte completa e limpa a sobra`,
+      stopped.status === 9 && half === null && left === at + '.marvin-tmp' && r.status === 0 && wired(x) && note(x, at) === text && !leftovers(x).length && note(x, 'n.perfil-2.md') === null && note(x, 'nova.perfil.md') === null,
+      stopped.status + ' ' + JSON.stringify([half, left, names(x.dest)]) + output(r));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us160-nome');
+    const mine = { 'nova.md': 'N\n', 'velha.md.marvin-tmp': 'cortad', 'par.md': 'paragrafo inteiro\n', 'par.md.marvin-tmp': 'parag' };
+    for (const [n, t] of Object.entries(mine)) put(path.join(x.mem, n), t);
+    const d = run(x, '--dry-run', '--no-git'), r = run(x, '--no-git');
+    check('US-160: arquivo do perfil com nome de temporário é copiado como os outros, aparece no --dry-run e é avisado no fim',
+      d.status === 0 && ['velha.md.marvin-tmp', 'par.md.marvin-tmp'].every(n => d.stdout.includes(n)) && r.status === 0 && wired(x) && Object.entries(mine).every(([n, t]) => note(x, n) === t)
+      && /named like a temporary copy, not removed: [^\n]*velha\.md\.marvin-tmp/.test(r.stdout), output(d) + ' || ' + output(r) + names(x.dest).join());
+    cleanup(x);
+  }
+  {
+    const x = proj159('us160-alheio');
+    put(path.join(x.mem, 'nova.md'), 'N\n'); put(path.join(x.dest, 'nova.md.marvin-tmp'), 'NOTA MINHA\n'); put(path.join(x.dest, 'nova.md.marvin-tmp-2', 'x.md'), 'X\n');
+    const r = run(x, '--no-git');
+    check('US-160: temporário que não é o começo da origem, ou é pasta, fica intacto e a cópia usa o próximo nome',
+      r.status === 0 && wired(x) && note(x, 'nova.md') === 'N\n' && note(x, 'nova.md.marvin-tmp') === 'NOTA MINHA\n' && note(x, path.join('nova.md.marvin-tmp-2', 'x.md')) === 'X\n' && leftovers(x).length === 2, output(r) + names(x.dest).join());
+    const before = tree(x.base), again = run(x, '--no-git'), c = run(x, '--check');
+    check('US-160: o que sobrou com nome de temporário é avisado na rodada seguinte e no --check, que sai 0, sem apagar',
+      again.status === 0 && c.status === 0 && [again, c].every(o => /named like a temporary copy, not removed: [^\n]*nova\.md\.marvin-tmp /.test(o.stdout)) && tree(x.base) === before, output(again) + ' || ' + output(c));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us160-limite');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const taken = Array.from({ length: 9 }, (_, i) => 'nova.md.marvin-tmp' + (i ? '-' + (i + 1) : ''));
+    for (const n of taken) put(path.join(x.dest, n), 'X\n');
+    const before = tree(x.mem);
+    const r = run(x, '--no-git');
+    check('US-160: sem nome temporário livre a migração aborta, sem apagar nada', r.status === 1 && /no free temporary name/.test(r.stdout) && noTrace(r) && tree(x.mem) === before && taken.every(n => note(x, n) === 'X\n') && note(x, 'nova.md') === null, output(r));
+    cleanup(x);
+  }
+  // ── US-160: publishing never goes over a file that got there first; a disk without hard links still migrates
+  {
+    const x = proj159('us160-vaga');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const before = tree(x.mem);
+    const r = run(preloaded(x, ['const hard = fs.linkSync, move = fs.renameSync;',
+      "const sneak = (b) => { if (String(b).endsWith('nova.md')) fs.writeFileSync(b, 'de outro\\n'); };",
+      'fs.linkSync = (a, b) => { sneak(b); return hard(a, b); };', 'fs.renameSync = (a, b) => { sneak(b); return move(a, b); };']), '--no-git');
+    check('US-160: nota que chega entre a cópia e a publicação não é escrita por cima', r.status === 1 && /ABORTED/.test(r.stdout) && note(x, 'nova.md') === 'de outro\n' && !leftovers(x).length && tree(x.mem) === before, output(r));
+    cleanup(x);
+  }
+  for (const arrives of [false, true]) {
+    const x = proj159('us160-semlink');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const before = tree(x.mem);
+    const r = run(preloaded(x, ['const copy = fs.copyFileSync;',
+      "fs.linkSync = () => { throw Object.assign(new Error('EISDIR simulado'), { code: 'EISDIR' }); };",
+      "fs.copyFileSync = (a, b, m) => { if (" + arrives + " && String(b).includes('nova.md')) fs.writeFileSync(String(b).replace('.marvin-tmp', ''), 'de outro\\n'); return copy(a, b, m); };"]), '--no-git');
+    check(`US-160: em disco sem link físico ${arrives ? 'a nota que já chegou ao destino continua inteira' : 'a migração copia, confere e não deixa sobra'}`,
+      !leftovers(x).length && (arrives ? r.status === 1 && note(x, 'nova.md') === 'de outro\n' && tree(x.mem) === before : r.status === 0 && wired(x) && note(x, 'nova.md') === 'N\n'), output(r));
+    cleanup(x);
+  }
+  // ── US-160: the empty folder is removed only if it is still empty
+  {
+    const x = proj159('us160-vazia');
+    fs.mkdirSync(x.mem, { recursive: true });
+    const r = run(preloaded(x, ['const rm = fs.rmSync, rmdir = fs.rmdirSync;',
+      "let wrote = false;", "const late = (p) => { if (!wrote && (wrote = true) && /[\\\\/]memory$/.test(String(p))) fs.writeFileSync(String(p) + '/tarde.md', 'T\\n'); };",
+      'fs.rmSync = (p, o) => { late(p); return rm(p, o); };', 'fs.rmdirSync = (p, o) => { late(p); return rmdir(p, o); };']), '--no-git');
+    const kept = read(path.join(x.mem, 'tarde.md')), again = run(x, '--no-git');
+    check('US-160: nota que nasce na pasta vazia antes da remoção não é apagada, e a rodada seguinte a leva',
+      r.status === 1 && kept === 'T\n' && noTrace(r) && again.status === 0 && wired(x) && note(x, 'tarde.md') === 'T\n', output(r) + ' || ' + output(again));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us160-chegou');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const before = tree(x.mem);
+    const r = run(preloaded(x, ['const copy = fs.copyFileSync;',
+      "fs.copyFileSync = (a, b, m) => { if (String(b).includes('nova.md')) fs.writeFileSync(String(b).replace('.marvin-tmp', ''), 'de outro\\n'); return copy(a, b, m); };"]), '--no-git');
+    check('US-160: nota que aparece no destino durante a cópia não é escrita por cima', r.status === 1 && /ABORTED/.test(r.stdout) && note(x, 'nova.md') === 'de outro\n' && !leftovers(x).length && tree(x.mem) === before, output(r));
+    cleanup(x);
+  }
+  // ── US-160: a dead link in the repository under the name of a profile entry, refused by the dry run too
+  {
+    const x = proj159('us160-morto');
+    put(path.join(x.mem, 'sub', 'n.md'), 'N\n');
+    const gonner = path.join(x.base, 'some'); fs.mkdirSync(gonner); link(gonner, path.join(x.dest, 'sub')); fs.rmdirSync(gonner);
+    const before = tree(x.mem);
+    const d = run(x, '--dry-run', '--no-git'), r = run(x, '--no-git');
+    check('US-160: link morto no repositório com o nome de uma entrada do perfil é recusado, também no --dry-run',
+      [d, r].every(o => o.status === 1 && /a dead link in the repository: [^\n]*sub/.test(o.stdout) && noTrace(o)) && !isLink(x.mem) && tree(x.mem) === before, output(d) + ' || ' + output(r));
+    unlink(path.join(x.dest, 'sub'));
+    cleanup(x);
+  }
+  // ── US-160: the ECC catalog with a folder link inside a skill: the content arrives; a failed copy names the folder
+  for (const fails of [false, true]) {
+    const x = equipped(arena('us160-ecc'), { 'skills/minha/SKILL.md': 'S\n' }, false);
+    const catalog = path.join(x.lar, '.claude', 'plugins', 'marketplaces', 'ecc');
+    put(path.join(catalog, 'refs', 'a.md'), 'A\n'); link(path.join(catalog, 'refs'), path.join(catalog, 'skills', 'minha', 'lk'));
+    run(x, '--no-git');
+    const skill = path.join(x.proj, '.claude', 'skills', 'minha');
+    const r = run(fails ? preloaded(x, ['const copy = fs.copyFileSync;',
+      "fs.copyFileSync = (a, b, m) => { if (String(b).includes('a.md')) throw new Error('ENOSPC simulado'); return copy(a, b, m); };"]) : x, '--ecc', 'minha');
+    if (fails) check('US-160: cópia do --ecc que falha diz qual pasta ficou incompleta e sai 1, sem stack trace',
+      r.status === 1 && /\.claude\/skills\/minha\/ is INCOMPLETE[^\n]*ENOSPC simulado/.test(r.stdout + r.stderr) && !/← ecc/.test(r.stdout) && noTrace(r), output(r));
+    else check('US-160: link de pasta dentro da skill do catálogo chega como conteúdo, não como link',
+      r.status === 0 && !isLink(path.join(skill, 'lk')) && read(path.join(skill, 'lk', 'a.md')) === 'A\n' && read(path.join(skill, 'SKILL.md')) === 'S\n', output(r));
+    unlink(path.join(catalog, 'skills', 'minha', 'lk'));
+    if (isLink(path.join(skill, 'lk'))) unlink(path.join(skill, 'lk'));
+    cleanup(x);
+  }
+
+  // ── US-160: a link to nothing in the catalog is named and skipped, by the dry run too
+  {
+    const x = equipped(arena('us160-ecc-morto'), { 'skills/minha/SKILL.md': 'S\n' }, false);
+    const catalog = path.join(x.lar, '.claude', 'plugins', 'marketplaces', 'ecc');
+    const gonner = path.join(catalog, 'some'); fs.mkdirSync(gonner); link(gonner, path.join(catalog, 'skills', 'minha', 'lk')); fs.rmdirSync(gonner);
+    run(x, '--no-git');
+    const skill = path.join(x.proj, '.claude', 'skills', 'minha');
+    const d = run(x, '--ecc', 'minha', '--dry-run'), dry = fs.existsSync(skill), r = run(x, '--ecc', 'minha');
+    check('US-160: link morto no catálogo é pulado com o nome e a skill é copiada; o --dry-run diz o mesmo',
+      !dry && [d, r].every(o => o.status === 0 && /link to nothing, not copied: [^\n]*lk/.test(o.stdout)) && read(path.join(skill, 'SKILL.md')) === 'S\n' && !names(skill).includes('lk'), output(d) + ' || ' + output(r));
+    unlink(path.join(catalog, 'skills', 'minha', 'lk'));
     cleanup(x);
   }
 

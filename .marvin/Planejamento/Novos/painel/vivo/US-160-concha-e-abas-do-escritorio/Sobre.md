@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: refinada
+estado: ativa
 pai: ../Sobre.md
 ---
 # US-160 — A concha no painel e as abas do Escritório
@@ -27,9 +27,9 @@ _(uma linha por etapa. Papéis: base tl · po · dev-front · dev-back · qa · 
 | etapa | papel | modelo · esforço | motivo | estado |
 |---|---|---|---|---|
 | símbolo: referência, busca de parecidos, desenho | sessão principal | Opus · médio | decisão visual do dono | feito |
-| painel, aba e testes | dev-back | Sonnet · alto | rota antiga e CSP | pendente |
-| conferir as telas | qa | Sonnet · médio | claro, escuro e celular | pendente |
-| ler o diff | tl | Opus · médio | CSP e rota | pendente |
+| painel, aba e testes | dev-back | Sonnet · alto | rota antiga e CSP | feito |
+| conferir as telas | qa | Sonnet · médio | claro, escuro e celular | feito |
+| ler o diff | tl | Opus · médio | CSP e rota | feito |
 
 ## Skills
 _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
@@ -40,6 +40,10 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 - **Busca de parecidos (na internet, não em registro de marca):** nenhuma ferramenta de programação com concha de olhos. Concha azul com olhos é comum em banco de imagens; a pose é o que separa a nossa.
 - **Proposto ao dono, sem objeção até agora:** ficar com duas abas no Escritório.
 - Começa depois da US-159, que mexe no mesmo arquivo.
+- **25/12/2026** — no painel de verdade: concha no trilho e na aba do navegador, duas abas, etapa na linha de quem espera, "O que pode andar junto" no Quadro. Em "Esperando você", quem não tem pedido aparece como "Sem pedido para você" (antes "Na copa", que parecia parado).
+- No celular o trilho já escondia a marca: lá a concha só aparece no ícone da aba.
+- **Falta:** o dono aprovar as telas.
 
 ## Evidência
+- 25/12/2026: `node teste.mjs` inteiro no repositório: 1306 passaram, 0 falhas, 5 pulados (total 1311). O `qa` conferiu clique, teclado, rota antiga e CSP em 1440, 768 e 390 px.
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

@@ -412,20 +412,63 @@ const exec = (cmd, opts) => {
 
 // US-159: no `fs.cpSync` — Node 22's native one, on Windows, writes accented, CJK or emoji destinations into a garbled
 // sibling folder, or kills the process without a word. Every tree is read and copied here, entry by entry.
-// A link or junction is neither file nor folder: it is never followed.
-const treeOf = (dir, rel = '') => fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap(e => {
+// A link or junction is neither file nor folder and is never followed, unless `follow` (US-160: the ECC catalog), where it
+// counts as what it points to.
+const treeOf = (dir, rel = '', follow = false) => fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap(e => {
   const r = path.join(rel, e.name);
-  return [{ rel: r, file: e.isFile(), dir: e.isDirectory() }, ...(e.isDirectory() ? treeOf(dir, r) : [])];
+  const t = follow && e.isSymbolicLink() && fs.statSync(path.join(dir, r), { throwIfNoEntry: false }) || e;
+  return [{ rel: r, file: t.isFile(), dir: t.isDirectory() }, ...(t.isDirectory() ? treeOf(dir, r, follow) : [])];
 });
-// Copies only what `to` lacks, never over anything; a link arrives as a link.
-const copyMissing = (from, to) => {
+// US-160: a copy goes to a temporary name beside the destination and is published at the end, so an interrupted run never
+// leaves a cut file under the real name. No name is special on the source side: a file called like this is copied as any.
+const COPY_TMP = '.marvin-tmp';
+// A temporary name already there is reused only when it is an interrupted copy of this file: a regular file holding the first
+// bytes of the source. Anything else, or a name the source folder also has, is left alone and the next one is taken.
+const tempFor = (src, dst) => {
+  for (let n = 1; n <= 9; n++) {
+    const tmp = dst + COPY_TMP + (n > 1 ? '-' + n : '');
+    if (fs.lstatSync(path.join(path.dirname(src), path.basename(tmp)), { throwIfNoEntry: false })) continue;
+    const there = fs.lstatSync(tmp, { throwIfNoEntry: false });
+    if (!there) return tmp;
+    if (!there.isFile()) continue;
+    try {
+      const left = fs.readFileSync(tmp);
+      if (!left.equals(fs.readFileSync(src).subarray(0, left.length))) continue;
+    } catch { continue; /* cannot tell what it is: not ours to remove */ }
+    fsw.unlinkSync(tmp);
+    return tmp;
+  }
+  throw new Error('no free temporary name beside ' + dst);
+};
+const copyNew = (src, dst) => {
+  if (DRY) return fsw.copyFileSync(src, dst);   // the plan names the final file
+  const tmp = tempFor(src, dst);
+  fsw.copyFileSync(src, tmp, fs.constants.COPYFILE_EXCL);
+  // A hard link is never made over anything: it fails by itself when the destination exists.
+  try { fsw.linkSync(tmp, dst); } catch (e) {
+    if (e.code === 'EEXIST' || fs.lstatSync(dst, { throwIfNoEntry: false })) { fsw.unlinkSync(tmp); throw new Error('already there, not overwritten: ' + dst); }
+    // A disk without hard links (exFAT, some shares): look, then rename. A window stays here: a file that appears at the
+    // destination between the look above and this rename is replaced.
+    fsw.renameSync(tmp, dst);
+    return;
+  }
+  fsw.unlinkSync(tmp);
+};
+// Files under a temporary name left in the repository memory: told, never removed (they may be someone's own).
+const warnLeftCopies = () => {
+  let left = []; try { left = treeOf(DEST).filter(e => e.file && /\.marvin-tmp(-\d+)?$/.test(e.rel)); } catch { /* no memory yet */ }
+  for (const { rel } of left) warn('named like a temporary copy, not removed: ' + path.join(path.relative(ROOT, DEST), rel) + ' — compare it and delete it yourself if it is a leftover');
+};
+// Copies only what `to` lacks, never over anything. What is neither file nor folder is named and skipped: with `follow`, a
+// link to nothing in the ECC catalog; the memory migration aborts on one before getting here.
+const copyMissing = (from, to, follow = false) => {
   fsw.mkdirSync(to, { recursive: true });
-  for (const { rel, file, dir } of treeOf(from)) {
+  for (const { rel, file, dir } of treeOf(from, '', follow)) {
     const src = path.join(from, rel), dst = path.join(to, rel);
     if (fs.existsSync(dst)) continue;
     if (dir) fsw.mkdirSync(dst, { recursive: true });
-    else if (file) fsw.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
-    else fsw.symlinkSync(path.resolve(path.dirname(src), fs.readlinkSync(src)), dst);
+    else if (file) copyNew(src, dst);
+    else warn('link to nothing, not copied: ' + src);
   }
 };
 
@@ -807,6 +850,8 @@ if (CHECK) {
   else if (oldLink && oldLinkIsOurs(oldLink) && isJunction(MEM) && samePath(fs.readlinkSync(MEM), DEST))
     warn('junction   a leftover link at the old folder name, run marvin to remove it: ' + OLD_MEM);
   if (MOVED && !isJunction(OLD_MEM) && hasEntries(OLD_MEM)) warn('notes      Claude Code does not read these, under the old folder name: ' + OLD_MEM);
+
+  warnLeftCopies();   // US-160: warns, never changes the exit code
 
   // US-63: a skill the instructions cite and the project lacks ends in `Unknown skill` at run time.
   // warn, not fail: the exit code of --check is the memory wiring's (tl, US-63).
@@ -1820,6 +1865,7 @@ const writeStatusHtml = (st, quiet = false) => {
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@500;600&display=swap">
 <script>(function(){try{var t=localStorage.getItem('marvin-tema');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <title>${esc(path.basename(ROOT))} — marvin status</title>
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(conchaMini())}">
 <style>
 :root{color-scheme:light dark;--s1:.25rem;--s2:.5rem;--s3:.75rem;--s4:1rem;--s5:1.5rem;--s6:2rem;--s7:3rem;--f0:.75rem;--f1:.875rem;--f2:1rem;--f3:1.25rem;--f5:2.5rem;--r:.25rem;--mono:ui-monospace,"Cascadia Mono","JetBrains Mono",Menlo,Consolas,monospace;
 --fg:#1c1b1a;--fg2:#484543;--dim:#615e5b;--bg:#f6f4f2;--bg2:#ffffff;--bg3:#edeae6;--line:#d5d3d1;--ok:#1a7f37;--warn:#9a6700;--err:#cf222e;--acc:#1a7f37;--acc2:#bfe3c6;--s0:#0969da;--s1c:#c2571a;--s2c:#1a7f37;--grade:rgba(0,0,0,.05);--c-epic:#5b63d6;--c-feature:#0969da;--c-us:#c2571a;--c-fluxo:#0f8b8d;--c-arq:#8a6d3b;--c-release:#3f8f2a}
@@ -3910,7 +3956,7 @@ const startPanel = async (port) => {
     if (route === '/') return send(res, 200, 'text/html; charset=utf-8', panelHtml());
     if (route === '/painel.css') return send(res, 200, 'text/css; charset=utf-8', panelCss());
     if (route === '/painel.js') return send(res, 200, 'text/javascript; charset=utf-8', '(' + panelClient.toString() + ')();');
-    if (route === '/favicon.ico') return send(res, 204, null);
+    if (route === '/favicon.ico') return send(res, 200, 'image/svg+xml', conchaMini());
     // A closed list, compared whole: no path is ever built from the URL.
     const image = route === '/img/fundo.png' ? 'fundo' : route === '/img/moveis.png' ? 'moveis' : route === '/img/gente.png' ? 'gente' : null;
     if (image) return send(res, 200, 'image/png', (images ||= panelImages())[image]);
@@ -4692,7 +4738,16 @@ const eccPut = (kind, id) => {
   if (fs.existsSync(dest)) { info(rel + ' already exists'); return false; }
   fsw.mkdirSync(outDir, { recursive: true });
   if (agent) { fsw.writeFileSync(dest, eccAgent(fs.readFileSync(src, 'utf8'), id)); ok(rel + ' ← ecc (' + eccCost(id).join(' · ') + ')'); }
-  else { copyMissing(src, dest); ok(rel + ' ← ecc'); }
+  else {
+    // US-160: a link inside the catalog skill arrives as its content, as it did before US-159.
+    try { copyMissing(src, dest, true); } catch (e) {
+      err(rel + '/ is INCOMPLETE — the copy failed: ' + e.message);
+      info('delete that folder and run  marvin --ecc ' + id + '  again.');
+      process.exitCode = 1;
+      return false;
+    }
+    ok(rel + ' ← ecc');
+  }
   return true;
 };
 
@@ -4841,7 +4896,7 @@ if (process.argv.some(a => a === '--ecc' || a.startsWith('--ecc='))) {
     if (inAgents) eccPut('agent', id);
     if (inSkills) eccPut('skill', id);
   }
-  process.exit(0);
+  process.exit();   // 1 when a copy stopped halfway
 }
 
 // ── US-134. Install only (every subcommand has exited above): a folder with no base under one that has a base is
@@ -5982,7 +6037,10 @@ const slotFor = (rel, fileAt) => {
   for (let n = 0; ; n++) {
     const name = n ? variantName(rel, n) : rel, file = fileAt(name);
     if (!file) return { name, held: false };
-    try { if (fs.readFileSync(file).equals(bytes)) return { name, held: true }; } catch { /* a folder by that name: taken */ }
+    try { if (fs.readFileSync(file).equals(bytes)) return { name, held: true }; } catch (e) {
+      // US-160: only a folder by that name is "taken"; a file that cannot be read stops the migration
+      if (e.code !== 'EISDIR') { e.message = 'cannot read ' + name + ': ' + e.message; throw e; }
+    }
   }
 };
 const abortCopy = (why) => {
@@ -5991,10 +6049,11 @@ const abortCopy = (why) => {
   process.exit(1);
 };
 // Called only once the notes are safe: what can still fail is emptying the profile folder, held open by someone.
-const removeProfileFolder = () => {
-  try { fsw.rmSync(MEM, { recursive: true, force: true }); } catch (e) {
+const removeProfileFolder = (remove = () => fsw.rmSync(MEM, { recursive: true, force: true })) => {
+  try { remove(); } catch (e) {
     err('could not remove the profile memory folder (' + e.code + '): ' + MEM);
-    info('the notes are already in ' + path.relative(ROOT, DEST) + '. Something keeps that folder open: close it (a session, an editor, a terminal inside it) and run marvin again.');
+    info(e.code === 'ENOTEMPTY' ? 'something was written there while marvin ran, and it was left there: run marvin again to bring it in.'
+      : 'the notes are already in ' + path.relative(ROOT, DEST) + '. Something keeps that folder open: close it (a session, an editor, a terminal inside it) and run marvin again.');
     process.exit(1);
   }
 };
@@ -6051,8 +6110,9 @@ if (isJunction(MEM)) {
   // the junction creation with EEXIST — the script warned and exited 0, leaving the
   // memory disconnected from the repository. Silence that looks like success is the
   // worst way to fail this project knows.
-  const items = fs.existsSync(MEM) ? fs.readdirSync(MEM) : [];
-  const entries = fs.existsSync(MEM) ? treeOf(MEM) : [];
+  // US-160: an unreadable folder ends in a message, not in a stack trace.
+  let items = [], entries = [];
+  try { if (fs.existsSync(MEM)) { items = fs.readdirSync(MEM); entries = treeOf(MEM); } } catch (e) { abortCopy([e.message]); }
   const odd = entries.filter(e => !e.file && !e.dir);
   if (odd.length) abortCopy(odd.map(e => 'neither a file nor a folder: ' + e.rel));
   // US-159: something in the repository that resolves back into the profile memory is not a copy of it.
@@ -6060,7 +6120,12 @@ if (isJunction(MEM)) {
   const inDest = (n) => fs.existsSync(path.join(DEST, n)) && !inProfile(n) ? path.join(DEST, n) : null;
   // Refused before anything is written, so a dry run refuses it too. `''` is the memory folder itself.
   const refused = !fs.existsSync(MEM) ? [] : [{ rel: '', dir: true }, ...entries].flatMap(({ rel, dir }) => {
-    let there; try { there = fs.statSync(path.join(DEST, rel)); } catch { return []; }
+    const at = path.join(DEST, rel);
+    let there; try { there = fs.statSync(at); } catch {
+      // US-160: a dead link is there all the same: the real run fails on it, so the dry run refuses it too
+      let dead = false; try { dead = fs.lstatSync(at).isSymbolicLink(); } catch { /* nothing there */ }
+      return dead ? ['a dead link in the repository: ' + path.join(path.relative(ROOT, DEST), rel)] : [];
+    }
     if (inProfile(rel)) return ['the repository copy is a link into the profile memory: ' + path.join(path.relative(ROOT, DEST), rel)];
     return there.isDirectory() === dir ? [] : ['a folder on one side and a file on the other: ' + rel];
   });
@@ -6075,18 +6140,21 @@ if (isJunction(MEM)) {
     for (const { rel } of entries.filter(e => e.file)) try {
       const { name, held } = slotFor(rel, planned);
       if (name === rel) continue;
-      if (!held) fsw.copyFileSync(path.join(MEM, rel), path.join(DEST, name), fs.constants.COPYFILE_EXCL);
+      if (!held) copyNew(path.join(MEM, rel), path.join(DEST, name));
       warn(rel + ' differs from the one in the repository — the profile copy is kept as ' + name + '; not merged, join them by hand');
     } catch (e) { abortCopy([rel + ': ' + e.message]); }
     // The source is walked AGAIN: deleting what did not reach the destination is exactly what invariant 1 forbids. A dry
     // run copied nothing, so there is nothing to check.
-    const missing = DRY ? [] : treeOf(MEM).filter(e => e.dir ? !inDest(e.rel) : !e.file || !slotFor(e.rel, inDest).held);
+    let missing = [], at = '';
+    try { if (!DRY) missing = treeOf(MEM).filter(e => { at = e.rel + ': '; return e.dir ? !inDest(e.rel) : !e.file || !slotFor(e.rel, inDest).held; }); }
+    catch (e) { abortCopy([at + e.message]); }
     if (missing.length) abortCopy(missing.map(e => 'missing at the destination: ' + e.rel));
     ok(`${origin} notes copied to ${path.relative(ROOT, DEST)} (verified)`);
     removeProfileFolder();
   } else if (fs.existsSync(MEM)) {
-    // Empty: nothing to check and nothing to lose — and it is what blocks the junction.
-    removeProfileFolder();
+    // Empty: nothing to check and nothing to lose — and it is what blocks the junction. Only an empty folder is removed
+    // (US-160): a note written since it was listed stays.
+    removeProfileFolder(() => fsw.rmdirSync(MEM));
     ok('empty directory removed from the profile — it was blocking the junction');
   }
   fsw.mkdirSync(path.dirname(MEM), { recursive: true });
@@ -6122,6 +6190,7 @@ if (MOVED && !isJunction(OLD_MEM)) {
     ok('link at the old folder name removed (only the link): ' + OLD_MEM);
   }
 }
+warnLeftCopies();
 
 // 00_Inicio.md was the root node of the old layout. In the graph layout the root node is
 // Contexto/Sobre.md (step 5), and the junction setup is already in the CLAUDE.md.
@@ -8186,6 +8255,10 @@ log('  Companion prompt: https://github.com/Josuebmota/Marvin/blob/main/PROMPT.m
 
 // ── --painel assets (US-144): the screen. Function declarations, so the --painel block far above sees them.
 //    No backtick nor ${ in HTML/CSS; panelClient is served as its own source and must not use anything from outside itself.
+// US-160: the shell, in the drawing approved for 16 px (the browser tab of the panel and of the status page).
+function conchaMini() {
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M12 34L49 27l1.500 20c-10 5-28 5-38.500 1z" fill="#14163a"/><circle cx="25.5" cy="41" r="4.5" fill="#ffb27a"/><circle cx="41.5" cy="38.2" r="5.2" fill="#ffb27a"/><g transform="translate(3.4 2.2) scale(.95) rotate(-9 8 36)"><path d="M4 32A13 13 0 0 1 18 12.9A15.4 15.4 0 0 1 46 12.9A13 13 0 0 1 60 32C60 36.5 57.5 38.2 54.5 37.2C40 33 24 33 9.5 37.2C6.5 38.2 4 36.5 4 32z" fill="#2f52e0"/><path d="M27.1 25.7L21.1 16.8M36.9 25.7L42.9 16.8" fill="none" stroke="#a9bcff" stroke-width="5" stroke-linecap="round"/></g><path transform="translate(1.6 2) scale(.95)" d="M7 46.5c-.4-2.3 1.7-3.8 3.9-3.1 13.6 4.2 28.6 4.2 42.2 0 2.2-.7 4.3.8 3.9 3.1C55.5 55.5 45 60 32 60S8.5 55.5 7 46.5z" fill="#2f52e0"/></svg>';
+}
 function panelHtml() {
   return String.raw`<!doctype html>
 <html lang="pt-BR">
@@ -8193,6 +8266,7 @@ function panelHtml() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel · Marvin</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.ico">
 <link rel="stylesheet" href="/painel.css">
 </head>
 <body>
@@ -8200,7 +8274,7 @@ function panelHtml() {
 <div id="conexao" class="faixa warn fixa" hidden></div>
 <div class="app v-inicio">
 <header class="trilho">
-  <span class="marca" aria-hidden="true">M</span>
+  <span class="marca" aria-hidden="true"><svg viewBox="0 0 64 64" width="30" height="30"><mask id="concha-m"><g fill="#fff"><circle cx="27" cy="40.7" r="3.8" fill="#fff"/><circle cx="41.5" cy="38.4" r="4.5" fill="#fff"/><g transform="translate(3.4 2.2) scale(.95) rotate(-9 8 36)"><path d="M4 32A7.8 7.8 0 0 1 9.3 18.2A8.7 8.7 0 0 1 23.3 9.7A9.2 9.2 0 0 1 40.7 9.7A8.7 8.7 0 0 1 54.7 18.2A7.8 7.8 0 0 1 60 32C60 36.5 57.5 38.2 54.5 37.2C40 33 24 33 9.5 37.2C6.5 38.2 4 36.5 4 32z"/><path d="M22.9 27.4L13.9 21.7M28.5 23.9L25.1 14.7M35.5 23.9L38.9 14.7M41.1 27.4L50.1 21.7" fill="none" stroke="#000" stroke-width="3.6" stroke-linecap="round"/></g><path transform="translate(1.6 2) scale(.95)" d="M7 46.5c-.4-2.3 1.7-3.8 3.9-3.1 13.6 4.2 28.6 4.2 42.2 0 2.2-.7 4.3.8 3.9 3.1C55.5 55.5 45 60 32 60S8.5 55.5 7 46.5z"/></g></mask><path d="M0 0h64v64H0z" fill="currentColor" mask="url(#concha-m)"/></svg></span>
   <nav aria-label="Visões">
     <a class="nav" href="#/inicio" data-aba="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg><span class="dica">Início</span></a>
     <a class="nav" href="#/roadmap" data-aba="roadmap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h7a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h10M5 6h.01M19 18h.01"/></svg><span class="dica">Roadmap</span></a>
@@ -8402,7 +8476,8 @@ a.us:hover{border-color:var(--c)}
 .uma{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* rail */
-.marca{width:44px;height:44px;border-radius:50%;background:var(--azul);color:#fff;display:grid;place-items:center;font:400 23px/1 var(--serifa);margin-bottom:10px;flex:none}
+.marca{width:44px;height:44px;border-radius:50%;background:var(--azul);color:#fff;display:grid;place-items:center;margin-bottom:10px;flex:none}
+.marca svg{display:block}
 [data-tema=escuro] .marca{background:#3f5bdc}
 .nav{position:relative;width:44px;height:44px;padding:0;border-radius:14px;display:grid;place-items:center;color:var(--muted);flex:none}
 .nav:hover{background:var(--soft)}
@@ -8744,7 +8819,7 @@ a.bloco:hover,.ep:hover{border-color:var(--c)}
 .gr h3{font-size:14px;font-weight:650;margin-bottom:9px}
 .gr>p{margin:-5px 0 9px}
 .esp2{border:1.5px dashed var(--line);background:none}
-.escritorio .jt{display:block;background:var(--card);border-radius:13px;border-left:4px solid var(--c);padding:9px 12px;margin-bottom:8px}
+.jt{display:block;background:var(--card);border-radius:13px;border-left:4px solid var(--c);padding:9px 12px;margin-bottom:8px}
 .jt strong{display:block;font-weight:600;line-height:1.3}
 .jt small{font-size:12px;color:var(--muted)}
 .jt:hover strong{text-decoration:underline}
@@ -10245,7 +10320,9 @@ function panelClient() {
             }
           }
         ], false)
-      } : null
+      } : null,
+      // US-160: what can go side by side, under the columns
+      total ? { k: 'junto', make: () => h('section', { class: 'cartao paral' }), update: p => sync(p, togetherItems(), live) } : null
     ], live);
   }
 
@@ -10656,17 +10733,9 @@ function panelClient() {
     };
     const waiting = p => {
       const raised = queue.filter(u => u.etapaAtual && roleParts(u.etapaAtual.papel).includes(p));
-      return raised.length ? desk(p, { pose: 'raise_hand', hand: true, balloon: line('✋', 'Precisa de você', raised[0].id), count: raised.length, us: ids(raised.map(u => u.id)) }) : row(p);
+      return raised.length ? desk(p, { pose: 'raise_hand', hand: true, balloon: line('✋', 'Precisa de você', raised[0].id), count: raised.length, us: ids(raised.map(u => u.id)), stages: raised }) : row(p);
     };
-    const stopped = p => {
-      const here = data.us.filter(u => isOpen(u) && u.etapaAtual && roleParts(u.etapaAtual.papel).includes(p));
-      if (!here.length) return row(p);
-      const asked = queue.filter(u => here.includes(u)), u = asked[0] || here.find(x => x.estado === 'ativa') || here[0];
-      const stage = String(u.etapaAtual.etapa).replace(/\*\*|`/g, '').replace(/^\d+\s+/, ''), short = stage.length > 22 ? stage.slice(0, 21).trimEnd() + '…' : stage;
-      return desk(p, { pose: asked.length ? 'raise_hand' : 'stand', still: !asked.length, hand: asked.length > 0, count: here.length, us: ids([u, ...here].map(x => x.id)), stages: [u, ...here.filter(x => x !== u)],
-        balloon: line(asked.length ? '✋' : '', (u.estado === 'pausada' ? 'Pausada na etapa ' : 'Etapa: ') + short, u.id) });
-    };
-    const view = tab === 'agora' ? now1 : tab === 'parou' ? stopped : waiting;
+    const view = tab === 'agora' ? now1 : waiting;
     return cast.map(p => {
       if (p === 'dono') return desk(p, { pose: 'read', still: offline, balloon: queue.length ? '📋 Suas decisões' : '' });
       const r = view(p);
@@ -11481,8 +11550,8 @@ function panelClient() {
   }
 
   // ---------- the office (US-151) ----------
-  const TABS = [['voce', 'Esperando você'], ['agora', 'Agora'], ['parou', 'Onde parou']];
-  const TAB_LINE = { voce: 'Quem está de mão levantada espera uma decisão sua', agora: 'Quem o Claude Code registrou trabalhando neste projeto', parou: 'Em que etapa está cada US, e com quem' };
+  const TABS = [['voce', 'Esperando você'], ['agora', 'Agora']];
+  const TAB_LINE = { voce: 'Quem está de mão levantada espera uma decisão sua', agora: 'Quem o Claude Code registrou trabalhando neste projeto' };
   const ROOM_NAMES = { comando: 'Comando', oficina: 'Oficina', lab: 'Laboratório', copa: 'Copa' };
   const RIVALS = [['dev-back', 'qa', 'quem faz contra quem quebra'], ['tl', 'dev-back', 'a regra contra o atalho'], ['po', 'design', 'o motivo contra a beleza']];
   const FRAME_MS = { stand: 650, walk: 140, type: 130, wait: 480, raise_hand: 320, drink: 700, read: 1100, sit: 800, talk: 300 };
@@ -12055,13 +12124,9 @@ function panelClient() {
       for (const r of rows) {
         if (r.papel === 'dono') continue;
         if (r.place !== 'mesa') { idle.push(personName(r.papel)); continue; }
-        if (tab === 'voce') { list.push(row('li:' + r.papel, r.papel, 'Precisa de você · ' + r.us.join(', '), 'ver pedido', 'rosa')); continue; }
-        // one line per US: the stage and the state belong to that US only
-        for (const u of r.stages) {
-          const paused = u.estado === 'pausada', raised = waitOf(u).own;
-          const text = (paused ? 'Pausada na etapa ' : 'Etapa: ') + clean(u.etapaAtual.etapa) + ' · ' + usLabel(u);
-          list.push(row('li:' + r.papel + '#' + u.chave, r.papel, text, raised ? 'ver pedido' : paused ? 'pausada' : 'etapa', raised ? 'rosa' : paused ? 'ambar' : 'cinza'));
-        }
+        // one line per US that waits on you, with the stage it stopped at
+        for (const u of r.stages) list.push(row('li:' + r.papel + '#' + u.chave, r.papel,
+          'Precisa de você · ' + (u.estado === 'pausada' ? 'pausada na etapa ' : 'etapa: ') + clean(u.etapaAtual.etapa) + ' · ' + usLabel(u), 'ver pedido', 'rosa'));
       }
     }
     list.push(row('li:dono', 'dono', queue ? 'Suas decisões · ' + queue + ' US' : 'Nada espera por você.', queue ? 'ver' : '', 'rosa'));
@@ -12070,7 +12135,7 @@ function panelClient() {
       tab === 'agora' && note.note ? line('pres-nota', note.note, 'mudo', note.note) : null,
       { k: 'pres', make: () => h('ul', { class: 'pres', 'data-c': 'pres' }), update: ul => sync(ul, [
         ...list,
-        idle.length ? { k: 'li-copa', sig: [tab, idle], make: () => h('li', { class: 'copa' }, h('span', { class: 'm' }, h('strong', { text: tab === 'agora' ? 'Sem atividade agora' : 'Na copa' }), h('small', { text: idle.join(', ') }))) } : null
+        idle.length ? { k: 'li-copa', sig: [tab, idle], make: () => h('li', { class: 'copa' }, h('span', { class: 'm' }, h('strong', { text: tab === 'agora' ? 'Sem atividade agora' : 'Sem pedido para você' }), h('small', { text: idle.join(', ') }))) } : null
       ], false) },
       tab === 'agora' ? line('pres-limite', note.limit, 'mudo mini', note.limit) : null
     ];
@@ -12144,7 +12209,7 @@ function panelClient() {
     const idle = officeRows('agora', data, { itens: items }, everyone, now, false).filter(r => r.papel !== 'dono' && r.place === 'copa').length;
     const numbers = [['verde', 'play', 'Trabalhando agora', why ? null : items.filter(x => x.estado === 'trabalhando').length],
       ['rosa', 'voce', 'Esperando você', ownerQueue(data.us).length], ['cinza', 'pausa', 'Sem atividade agora', why ? null : idle]];
-    const panel = () => tab === 'agora' ? timelineItems(items, now) : tab === 'parou' ? togetherItems() : decisionsItems(live);
+    const panel = () => tab === 'agora' ? timelineItems(items, now) : decisionsItems(live);
     sync(main, [{ k: 'escritorio', make: () => h('section', { class: 'escritorio' }), update: el => sync(el, [
       { k: 'tit', sig: [data.projeto, numbers, why], make: () => h('header', { class: 'tit' },
         h('div', null, h('p', { class: 'olho', text: 'Escritório' }), h('h1', { tabindex: '-1', 'data-f': 'titulo' }, 'O escritório do ', h('em', { text: data.projeto }))),
@@ -14114,7 +14179,7 @@ function panelClient() {
     if (!m || (m[1] === 'us' && !m[2])) return { view: 'inicio', key: null };
     let key = null;
     if (m[2]) { try { key = decodeURIComponent(m[2]); } catch (e) { key = m[2]; } }
-    if (m[1] === 'escritorio' && !['voce', 'agora', 'parou'].includes(key)) key = 'voce';
+    if (m[1] === 'escritorio' && !['voce', 'agora'].includes(key)) key = 'voce';   // a saved #/escritorio/parou opens here
     return { view: m[1], key };
   }
   // Scroll and focus after a navigation (never after a live update).

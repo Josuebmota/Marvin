@@ -23,7 +23,7 @@ metadata:
 
 ## Em andamento
 
-- [US-160-concha-e-abas-do-escritorio](../Planejamento/Novos/painel/vivo/US-160-concha-e-abas-do-escritorio/Sobre.md) — aberta 25/12/2026; próximo passo: pôr a concha no painel e juntar as abas, depois da US-159
+- [US-160-concha-e-abas-do-escritorio](../Planejamento/Novos/painel/vivo/US-160-concha-e-abas-do-escritorio/Sobre.md) — aberta 25/12/2026; próximo passo: o dono aprova as telas
 - [US-161-readme-curto](../Planejamento/Novos/painel/vivo/US-161-readme-curto/Sobre.md) — aberta 25/12/2026; próximo passo: o dono aprova o rascunho em português
 - [US-162-atualizar-facil](../Planejamento/Manutencao/diagnostico/atualizacoes/US-162-atualizar-facil/Sobre.md) — aberta 25/12/2026; próximo passo: `/refinar`, começando pelo caso que deu trabalho ao dono
 - [US-163-memoria-em-worktree-e-subpasta](../Planejamento/Manutencao/memoria/junction/US-163-memoria-em-worktree-e-subpasta/Sobre.md) — aberta 25/12/2026; próximo passo: `/refinar`, depois da US-159
