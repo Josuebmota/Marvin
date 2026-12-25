@@ -72,11 +72,11 @@ function check(description, condition, detail = '') {
  * and the test failing for looking in the wrong place. Linux (`/tmp`) and Windows have
  * no such indirection, which is why only macOS flagged it.
  */
-function arena(name) {
+function arena(name, dir = 'projeto') {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'marvin-teste-' + name + '-')));
   const home = path.join(base, 'lar');
   // US-134: inside the fake home, so the install's climb stops there and never reads the real one.
-  const proj = path.join(home, 'projeto');
+  const proj = path.join(home, dir);
   fs.mkdirSync(proj, { recursive: true });
   fs.writeFileSync(path.join(proj, 'package.json'), '{"name":"cobaia"}\n');
   return { base, proj: proj, lar: home };
@@ -110,13 +110,16 @@ const pathWith = (dir) => ({ [PATH_KEY]: dir + path.delimiter + process.env[PATH
 // Git config from outside the arena (system, XDG, global override) must not change a test's core.hooksPath.
 const hermeticEnv = () => { const e = { ...process.env, GIT_CONFIG_NOSYSTEM: '1' }; delete e.XDG_CONFIG_HOME; delete e.GIT_CONFIG_GLOBAL; return e; };
 
-/** Runs marvin with HOME/USERPROFILE redirected. */
+/** Runs marvin with HOME/USERPROFILE redirected. A hang (an endless loop) throws instead of passing as `status !== 0`. */
 function run({ proj: proj, lar: home, real, bin, nodeArgs = [], env = {} }, ...flags) {
-  return spawnSync(process.execPath, [...nodeArgs, SCRIPT, ...flags], {
+  const r = spawnSync(process.execPath, [...nodeArgs, SCRIPT, ...flags], {
     cwd: proj,
     encoding: 'utf8',
+    timeout: 120000,
     env: { ...hermeticEnv(), HOME: home, USERPROFILE: home, ...pathWith(bin || (real ? NO_INSTALL : NO_GRAPHIFY)), ...env },
   });
+  if (r.error && r.error.code === 'ETIMEDOUT') throw new Error('marvin ' + flags.join(' ') + ' passou de 120 s');
+  return r;
 }
 
 /** US-59: a machine that already has the mandatory tools (graphify on PATH, ponytail at user scope, ECC catalog),
@@ -184,8 +187,11 @@ function files(dir) {
   return found.filter(f => f !== 'package.json');
 }
 
-/** The memory path marvin would derive for this project. */
+/** The memory path marvin would derive for this project (US-159: every non-alphanumeric of the path is '-'). */
 const memoryPath = (home, proj) =>
+  path.join(home, '.claude', 'projects', proj.replace(/[^a-zA-Z0-9]/g, '-'), 'memory');
+/** The one marvin used up to 3.6.0: only : \ / became '-'. */
+const oldMemoryPath = (home, proj) =>
   path.join(home, '.claude', 'projects', proj.replace(/[:\\/]/g, '-'), 'memory');
 
 /**
@@ -194,8 +200,7 @@ const memoryPath = (home, proj) =>
  * would be a ridiculous way to discover it.
  */
 function cleanup({ base, lar: home, proj: proj }) {
-  const mem = memoryPath(home, proj);
-  try {
+  for (const mem of [memoryPath(home, proj), oldMemoryPath(home, proj)]) try {
     if (fs.lstatSync(mem).isSymbolicLink()) {
       try { fs.unlinkSync(mem); } catch { fs.rmdirSync(mem); }
     }
@@ -313,8 +318,8 @@ console.log('node ' + process.version + ' · ' + process.platform + '\n');
 }
 
 // ── 5b. the ABORT branch of the migration (invariant 1). A preload (`node --import`, written inside the
-// arena, never in the repo) swaps `fs.cpSync` for a copy that skips the entry named in MARVIN_TESTE_SKIP.
-// It works because marvin imports the default `fs` and `fsw === fs` in a real run.
+// arena, never in the repo) makes the copy skip the entry named in MARVIN_TESTE_SKIP: its folder is not created and
+// its files are not copied. It works because marvin imports the default `fs` and `fsw === fs` in a real run.
 for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md sem copiar', 'anexos']]) {
   const a = arena('aborta');
   const mem = memoryPath(a.lar, a.proj);
@@ -325,8 +330,10 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   fs.writeFileSync(preload, [
     "import fs from 'node:fs';",
     "import path from 'node:path';",
-    'const real = fs.cpSync;',
-    'fs.cpSync = (src, dst, opts) => real(src, dst, { ...opts, filter: (s) => path.basename(s) !== process.env.MARVIN_TESTE_SKIP });',
+    'const copy = fs.copyFileSync, mkdir = fs.mkdirSync;',
+    'const skipped = (p) => String(p).split(path.sep).includes(process.env.MARVIN_TESTE_SKIP);',
+    'fs.copyFileSync = (a, b, m) => skipped(b) ? undefined : copy(a, b, m);',
+    'fs.mkdirSync = (p, o) => skipped(p) ? undefined : mkdir(p, o);',
     '',
   ].join(NLQ));
   const before = files(mem).sort().map(f => f + '=' + fs.readFileSync(path.join(mem, f), 'utf8'));
@@ -2401,7 +2408,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('o hook acusa memória desligada na worktree e ainda sai 0', before.status === 0 && /DESLIGADA.*git worktree/.test(before.stdout), before.stdout.slice(-300));
     const r = run(w, '--no-questions');
     check('marvin na worktree diz que é worktree e monta a junction DELA', /git worktree/.test(r.stdout) && /junction created/.test(r.stdout));
-    const memWt = path.join(a.lar, '.claude', 'projects', wt.replace(/[:\\/]/g, '-'), 'memory');
+    const memWt = memoryPath(a.lar, wt);
     check('a junction aponta para o .marvin/Memoria da worktree, não do principal',
           fs.lstatSync(memWt).isSymbolicLink() && path.resolve(fs.readlinkSync(memWt)) === path.resolve(wt, '.marvin', 'Memoria'));
     const after = run(w, '--status', '--curto');
@@ -6480,13 +6487,13 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
       check('US-151: /api/ias sem arquivos ou com disponibilidade inválida responde vazio',
         [empty, bad, broken].every(nothing), JSON.stringify([empty, bad, broken]));
       file(x, local, JSON.stringify({ schema: 1, executor: 'claude', source: 'flags', providers: [{ id: 'codex', access: 'subscription', configured: 'yes', tested: 'not-confirmed' }] }));
-      file(x, '.marvin/Contexto/mapa-capacidades.md', '| Capacidade descrita | Modelo concreto (slug) | Ferramenta |\n|---|---|---|\n| julga | `claude-opus-9` | Claude Code |\n| — não medido | `gemini-9-x-{low,high}` | Antigravity (`agy`) |\n| 2 pares medidos (US-1) | `gemini-9-y-{low,high}` | `agy` |\n');
+      file(x, '.marvin/Contexto/mapa-capacidades.md', '| Capacidade descrita | Modelo concreto (slug) | Ferramenta |\n|---|---|---|\n| julga | `claude-opus-9` | Claude Code |\n| — não medido | `gemini-9-x-{low,high}` | Antigravity (`agy`) |\n| 2 pares medidos (US-1) | `gemini-9-y-{low,high}` | `agy` |\n| 1 par medido (US-2) | `claude-haiku-9` | Claude Code |\n');
       file(x, '.marvin/Contexto/IA.md', '| Situação | Papel | Comando | Auxiliar |\n|---|---|---|---|\n| não medido | revisa | `codex exec` | Codex |\n\n| Degrau | Codex | Claude |\n|---|---|---|\n| Julgar | Sol | Opus |\n| Achar | – | Haiku |\n| Outro | x | y |\n');
       const full = await ai();
       check('US-151: /api/ias lê disponibilidade, mapa, auxiliares e matriz pelo nome da coluna, em qualquer ordem',
         full.pai === 'claude' && JSON.stringify(full.provedores) === '[{"id":"codex","acesso":"subscription","configurado":"yes"}]'
         && JSON.stringify(full.modelos) === JSON.stringify([{ provedor: 'claude', modelo: 'claude-opus-9', bom: 'julga', medido: true, pares: 0 }, { provedor: 'gemini', modelo: 'gemini-9-x', bom: '— não medido', medido: false, pares: 0 },
-          { provedor: 'gemini', modelo: 'gemini-9-y', bom: '2 pares medidos (US-1)', medido: true, pares: 2 }])
+          { provedor: 'gemini', modelo: 'gemini-9-y', bom: '2 pares medidos (US-1)', medido: true, pares: 2 }, { provedor: 'claude', modelo: 'claude-haiku-9', bom: '1 par medido (US-2)', medido: true, pares: 1 }])
         && JSON.stringify(full.auxiliares) === JSON.stringify([{ nome: 'Codex', provedor: 'codex', comando: 'codex exec', papel: 'revisa', situacao: 'não medido' }])
         && JSON.stringify(full.matriz) === JSON.stringify({ colunas: ['codex', 'claude'], linhas: [{ degrau: 'julgar', modelos: { codex: 'Sol', claude: 'Opus' } }, { degrau: 'achar', modelos: { claude: 'Haiku' } }] }),
         JSON.stringify(full));
@@ -6543,10 +6550,12 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
       record(x, 's/subagents/agent-1.jsonl', [turn(x, 's1', { input_tokens: M }, { content: [{ type: 'tool_use', id: 'g2', name: 'Agent', input: {} }] })], { agentType: 'CANARIO-papel' });
       record(x, 's/subagents/agent-2.jsonl', [turn(x, 's2', { input_tokens: M })], { agentType: 'meu-papel' });
       // another folder whose name flattens to the same log folder: its session, its agent, and a session that says nowhere
+      // US-159: the panel follows --status: another project's folder is one that EXISTS; a record that says nowhere is ours.
       const other = path.join(x.base, 'CANARIO-outro');
+      fs.mkdirSync(other);
       record(x, 'o.jsonl', [turn(x, 'o1', { input_tokens: 100 * M }, { cwd: other }), typed('c3', 'meu')]);
       record(x, 'o/subagents/agent-3.jsonl', [turn(x, 'o2', { input_tokens: 100 * M })], { agentType: 'meu-papel' });
-      record(x, 'n.jsonl', [turn(x, 'n1', { input_tokens: 100 * M }, { cwd: null })]);
+      record(x, 'n.jsonl', [turn(x, 'n1', { input_tokens: M }, { cwd: null })]);
       const s = await up();
       const got = await costs(s.port);
       const bodies = [];
@@ -6555,8 +6564,8 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
         !/CANARIO/i.test(bodies.join('') + s.out) && JSON.stringify([...new Set(got.linhas.map(l => l.papel))].sort()) === JSON.stringify(['meu-papel', 'outro', 'sessão principal'])
         && got.linhas.some(l => l.modelo === 'outro') && JSON.stringify(got.uso) === '{"meu":2}' && got.chamadas.principal === 1 && got.chamadas.equipe === 1,
         JSON.stringify([got, s.out, bodies.join('').match(/.{40}CANARIO.{40}/gi)]));
-      check('US-151: sessão de outra pasta, ou sem cwd, não soma, nem os agentes dela',
-        turns(got) === 3 && money(got) === 15, JSON.stringify([turns(got), money(got), got.linhas]));
+      check('US-151: sessão de outra pasta que existe não soma, nem os agentes dela; sem cwd soma, como no --status',
+        turns(got) === 4 && money(got) === 20, JSON.stringify([turns(got), money(got), got.linhas]));
     });
 
     await inArena('custo-grande', async (x, up) => {
@@ -7829,6 +7838,474 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
   } finally {
     if (s) await stop(s);
     cleanup(a);
+  }
+}
+
+// ── US-159. Claude Code names the memory folder with every non-alphanumeric of the path as '-'; marvin used to turn only
+// : \ / . The expected names here are LITERAL, not a copy of the function. Links are removed only as links.
+{
+  const src = fs.readFileSync(SCRIPT, 'utf8').replace(/\r\n/g, '\n');
+  const dirName = vm.runInNewContext(src.slice(src.indexOf('const claudeDirName ='), src.indexOf('// Claude Code takes the real destination')) + 'claudeDirName');
+  const named = [['C:\\t\\a.b c_d+e@f(1)', 'C--t-a-b-c-d-e-f-1-'], ['C:\\t\\a\u00e7\u00e3o\u65e5', 'C--t-a--o-'], ['C:\\t\\x\u{1F600}y', 'C--t-x--y'], ['C:\\t\\cafe\u0301', 'C--t-cafe-']];
+  check('US-159: ponto, espaço, _, acento, CJK, emoji (2) e acento decomposto viram um - por unidade UTF-16',
+    named.every(([p, n]) => dirName(p) === n), JSON.stringify(named.map(([p]) => dirName(p))));
+  const long = dirName('C:\\t\\' + 'x'.repeat(120) + '.y\\' + 'z'.repeat(100));
+  check('US-159: acima de 200, corta e junta o hash do caminho original', long === 'C--t-' + 'x'.repeat(120) + '-y-' + 'z'.repeat(72) + '-ergr24', long);
+
+  const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+  const gone = (p) => { try { fs.lstatSync(p); return false; } catch { return true; } };
+  const to = (p) => { try { return fs.realpathSync.native(p); } catch { return ''; } };
+  const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
+  const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  const link = (target, at) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.symlinkSync(target, at, 'junction'); };
+  const unlink = (p) => { try { fs.unlinkSync(p); } catch { fs.rmdirSync(p); } };
+  // every entry under a folder, with its bytes or its link target; links are not followed
+  const tree = (dir, rel = '') => {
+    let entries = []; try { entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch {}
+    return JSON.stringify(entries.map(e => {
+      const r = path.join(rel, e.name), p = path.join(dir, r);
+      return e.isSymbolicLink() ? [r, '->', fs.readlinkSync(p)] : e.isDirectory() ? [r, tree(dir, r)] : [r, fs.readFileSync(p).toString('base64')];
+    }).sort());
+  };
+  // a project the two rules name differently, with a vault and one note in it
+  const proj159 = (name, dir = 'a.b') => {
+    const x = arena(name, dir);
+    x.dest = path.join(x.proj, '.marvin', 'Memoria');
+    x.mem = memoryPath(x.lar, x.proj); x.old = oldMemoryPath(x.lar, x.proj);
+    put(path.join(x.dest, 'MEMORY.md'), 'REPO\n');
+    return x;
+  };
+  const wired = (x) => isLink(x.mem) && to(x.mem) === to(x.dest);
+  const note = (x, n) => read(path.join(x.dest, n));
+  const session = (x, cwd) => put(path.join(path.dirname(x.mem), 'viz.jsonl'), JSON.stringify({ type: 'user', cwd, message: { content: 'oi' } }) + NLQ);
+
+  // ── mount
+  {
+    const x = arena('us159-monta', 'a.b c_d a\u00e7\u00e3o');
+    const r = run(x, '--no-git');
+    let folders = []; try { folders = fs.readdirSync(path.join(x.lar, '.claude', 'projects')); } catch {}
+    check('US-159: monta só na pasta que o Claude Code lê, nada na de nome antigo',
+      r.status === 0 && folders.length === 1 && folders[0].endsWith('-lar-a-b-c-d-a--o'), r.status + ' ' + folders.join(' | '));
+    const mem = memoryPath(x.lar, x.proj);
+    try { fs.writeFileSync(path.join(mem, 'pela-certa.md'), '# x\n'); } catch {}
+    check('US-159: nota escrita pela pasta certa chega ao repositório, e o --check sai 0',
+      isLink(mem) && fs.existsSync(path.join(x.proj, '.marvin', 'Memoria', 'pela-certa.md')) && run(x, '--check').status === 0);
+    check('US-159: o CLAUDE.md gerado cita a pasta certa e o passo 10 não reclama na 2ª rodada',
+      (read(path.join(x.proj, 'CLAUDE.md')) || '').includes(folders[0] + '/memory') && !/old folder name/.test(run(x, '--no-git').stdout));
+    cleanup(x);
+  }
+  // ── a path with none of those characters keeps the name it had
+  {
+    const x = arena('us159-simples');
+    run(x, '--no-git');
+    const plain = !/[^a-zA-Z0-9:\\/-]/.test(x.proj);
+    const expected = path.basename(path.dirname(plain ? oldMemoryPath(x.lar, x.proj) : memoryPath(x.lar, x.proj)));
+    check('US-159: caminho só com letras, números e - mantém a pasta e o texto de antes',
+      (read(path.join(x.proj, 'CLAUDE.md')) || '').includes('~/.claude/projects/' + expected + '/memory'));
+    cleanup(x);
+  }
+  // ── opened through a link
+  {
+    const x = arena('us159-link', 'real.dir');
+    const via = path.join(x.lar, 'link.dir');
+    link(x.proj, via);
+    const y = { ...x, proj: via };
+    const r = run(y, '--no-git');
+    check('US-159: aberto por junction, monta na pasta do destino real e o --check sai 0',
+      r.status === 0 && isLink(memoryPath(x.lar, x.proj)) && run(y, '--check').status === 0, r.stdout.slice(-400));
+    const mem = memoryPath(x.lar, x.proj);
+    if (isLink(mem)) { unlink(mem); link(path.join(x.proj, '.marvin', 'Memoria'), mem); }
+    check('US-159: link gravado com o caminho real, projeto aberto pelo atalho: é o mesmo destino',
+      run(y, '--check').status === 0 && /already inverted/.test(run(y, '--no-git').stdout));
+    unlink(via);
+    cleanup(x);
+  }
+
+  // ── cases 1 to 4: the old link reaches this repository
+  const ours = {
+    1: () => {},
+    2: (x) => fs.mkdirSync(x.mem, { recursive: true }),
+    3: (x) => { put(path.join(x.mem, 'nota.md'), 'N\n'); put(path.join(x.mem, 'sub', 'x.txt'), 'X\n'); },
+    4: (x) => link(x.dest, x.mem),
+  };
+  for (const [n, setup] of Object.entries(ours)) {
+    const x = proj159('us159-caso' + n);
+    link(x.dest, x.old); setup(x);
+    const r = run(x, '--no-git');
+    check(`US-159 caso ${n}: fica ligada na certa e o link antigo sai, com a pasta vazia dele`,
+      r.status === 0 && wired(x) && gone(path.dirname(x.old)) && note(x, 'MEMORY.md') === 'REPO\n'
+      && (n !== '3' || note(x, 'nota.md') === 'N\n' && note(x, path.join('sub', 'x.txt')) === 'X\n'), r.stdout.slice(-700) + r.stderr.slice(0, 300));
+    const before = tree(x.base);
+    run(x, '--no-git');
+    check(`US-159 caso ${n}: a segunda rodada não muda um byte`, tree(x.base) === before);
+    cleanup(x);
+  }
+
+  // ── same name, other bytes: keep both
+  for (const [label, dir] of [['caso 3', 'a.b a\u00e7\u00e3o'], ['caminho simples', 'projeto']]) {
+    const x = proj159('us159-conflito', dir);
+    if (x.old !== x.mem) link(x.dest, x.old);
+    for (const [name, repo, profile] of [['n.md', 'R\n', 'P\n'], ['m.md', 'R\n', 'P\n'], ['igual.md', 'I\n', 'I\n']]) {
+      put(path.join(x.dest, name), repo); put(path.join(x.mem, name), profile);
+    }
+    put(path.join(x.dest, 'n.perfil.md'), 'OUTRA\n'); put(path.join(x.dest, 'm.perfil.md'), 'P\n');
+    put(path.join(x.mem, 'MEMORY.md'), 'PERFIL\n');
+    const r = run(x, '--no-git');
+    check(`US-159 (${label}): a nota do repositório não é sobrescrita e a do perfil vira .perfil`,
+      r.status === 0 && wired(x) && note(x, 'MEMORY.md') === 'REPO\n' && note(x, 'MEMORY.perfil.md') === 'PERFIL\n' && note(x, 'n.md') === 'R\n', r.stdout.slice(-700) + r.stderr.slice(0, 300));
+    check(`US-159 (${label}): .perfil ocupado vira -2, variante igual não repete, e o marvin diz quais são`,
+      note(x, 'n.perfil.md') === 'OUTRA\n' && note(x, 'n.perfil-2.md') === 'P\n' && note(x, 'm.perfil-2.md') === null && note(x, 'igual.perfil.md') === null
+      && /kept as MEMORY\.perfil\.md/.test(r.stdout) && /kept as n\.perfil-2\.md/.test(r.stdout) && !/igual/.test(r.stdout), r.stdout.slice(-900));
+    cleanup(x);
+  }
+
+  // ── nothing is removed before the copy is checked
+  {
+    const x = proj159('us159-parcial');
+    link(x.dest, x.old); put(path.join(x.mem, 'nota.md'), 'N\n'); put(path.join(x.mem, 'MEMORY.md'), 'PERFIL\n');
+    const preload = path.join(x.base, 'preload-cp.mjs');
+    fs.writeFileSync(preload, ["import fs from 'node:fs';", "import path from 'node:path';", 'const copy = fs.copyFileSync;',
+      "fs.copyFileSync = (a, b, m) => path.basename(String(b)) === 'nota.md' ? undefined : copy(a, b, m);", ''].join(NLQ));
+    const before = tree(x.mem);
+    const r = run({ ...x, nodeArgs: ['--import', pathToFileURL(preload).href] }, '--no-git');
+    check('US-159: cópia parcial no caso 3 sai 1, com a origem e o link antigo intactos',
+      r.status === 1 && /ABORTED/.test(r.stdout + r.stderr) && !isLink(x.mem) && tree(x.mem) === before && isLink(x.old), r.status + ' ' + (r.stdout + r.stderr).slice(-500));
+    const outside = path.join(x.base, 'fora');
+    put(path.join(outside, 'alheio.md'), 'A\n'); link(outside, path.join(x.mem, 'atalho'));
+    const r2 = run(x, '--no-git');
+    check('US-159: atalho dentro da memória do perfil aborta, sem segui-lo nem apagar nada',
+      r2.status === 1 && /ABORTED/.test(r2.stdout + r2.stderr) && read(path.join(outside, 'alheio.md')) === 'A\n' && isLink(path.join(x.mem, 'atalho'))
+      && !fs.existsSync(path.join(x.dest, 'atalho')), r2.status + ' ' + (r2.stdout + r2.stderr).slice(-500));
+    if (isLink(path.join(x.mem, 'atalho'))) unlink(path.join(x.mem, 'atalho'));
+    cleanup(x);
+  }
+
+  // ── cases 5 to 10: what is not ours stays byte for byte
+  {
+    const x = proj159('us159-caso5');
+    put(path.join(x.old, 'MEMORY.md'), 'VELHA\n');
+    const before = tree(path.dirname(x.old));
+    const r = run(x, '--no-git');
+    check('US-159 caso 5: pasta real no nome antigo não é tocada; monta a certa e avisa o caminho',
+      r.status === 0 && wired(x) && tree(path.dirname(x.old)) === before && note(x, 'MEMORY.md') === 'REPO\n' && r.stdout.includes(x.old), r.stdout.slice(-700));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-caso6');
+    const other = path.join(x.base, 'outro');
+    put(path.join(other, 'o.md'), 'O\n'); link(other, x.old);
+    const r = run(x, '--no-git');
+    check('US-159 caso 6: link antigo para outro lugar fica, com aviso',
+      r.status === 0 && wired(x) && isLink(x.old) && to(x.old) === to(other) && read(path.join(other, 'o.md')) === 'O\n' && /links elsewhere/.test(r.stdout), r.stdout.slice(-700));
+    cleanup(x);
+  }
+  for (const [label, inVault] of [['dentro', true], ['fora', false]]) {
+    const x = proj159('us159-caso7');
+    link(path.join(inVault ? path.join(x.proj, '.marvin') : x.base, '08_Memoria'), x.old);
+    const r = run(x, '--no-git');
+    check(`US-159 caso 7: link antigo morto que apontava para ${label} da base ${inVault ? 'sai' : 'fica'}`,
+      r.status === 0 && wired(x) && (inVault ? gone(x.old) : isLink(x.old)), r.stdout.slice(-500));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-caso8');
+    const other = path.join(x.base, 'outro');
+    put(path.join(other, 'o.md'), 'O\n'); link(other, x.mem); link(x.dest, x.old);
+    const r = run(x, '--no-git');
+    check('US-159 caso 8: a pasta certa ligada a outro lugar fica como está, e o link antigo também',
+      r.status === 0 && to(x.mem) === to(other) && to(x.old) === to(x.dest) && read(path.join(other, 'o.md')) === 'O\n' && /points elsewhere/.test(r.stdout), r.stdout.slice(-700));
+    unlink(x.mem);
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-caso10');
+    const neighbor = path.join(x.lar, 'a-b');
+    fs.mkdirSync(neighbor);
+    link(x.dest, x.old); put(path.join(x.mem, 'vizinho.md'), 'V\n'); session(x, neighbor);
+    const before = tree(path.dirname(x.mem));
+    const r = run(x, '--no-git');
+    check('US-159 caso 10: pasta com registro de outro projeto vivo não é copiada nem apagada, e sai 1',
+      r.status === 1 && tree(path.dirname(x.mem)) === before && note(x, 'vizinho.md') === null && isLink(x.old) && /another project/.test(r.stdout + r.stderr), r.status + ' ' + r.stdout.slice(-700));
+    const c = run(x, '--check');
+    check('US-159 caso 10: o --check sai 1, cita o outro projeto e não muda nada',
+      c.status === 1 && c.stdout.includes(neighbor) && tree(path.dirname(x.mem)) === before, c.stdout.slice(-700));
+    fs.rmSync(path.join(x.mem, 'vizinho.md')); fs.rmdirSync(x.mem);
+    check('US-159 caso 10: sem a pasta memory, também não cria o link', run(x, '--no-git').status === 1 && gone(x.mem));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-renomeada');
+    put(path.join(x.mem, 'minha.md'), 'M\n'); session(x, path.join(x.lar, 'nome-que-sumiu'));
+    const r = run(x, '--no-git');
+    check('US-159: registro com cwd que não existe mais é pasta renomeada: migra',
+      r.status === 0 && wired(x) && note(x, 'minha.md') === 'M\n' && fs.existsSync(path.join(path.dirname(x.mem), 'viz.jsonl')), r.status + ' ' + r.stdout.slice(-500));
+    cleanup(x);
+  }
+
+  // ── --dry-run and --check on cases 1, 3 and 4: nothing changes
+  for (const [n, code] of [['1', 1], ['3', 1], ['4', 0]]) {
+    const x = proj159('us159-modos' + n);
+    link(x.dest, x.old); ours[n](x);
+    if (n === '3') put(path.join(x.mem, 'MEMORY.md'), 'PERFIL\n');
+    const before = tree(x.base);
+    const c = run(x, '--check');
+    check(`US-159 caso ${n}: --check sai ${code}, manda rodar marvin e não escreve`,
+      c.status === code && /run marvin/.test(c.stdout) && tree(x.base) === before, c.status + ' ' + c.stdout.slice(-600));
+    const d = run(x, '--dry-run', '--no-git');
+    check(`US-159 caso ${n}: --dry-run anuncia a remoção do link antigo (e a cópia) sem mudar nada`,
+      d.status === 0 && d.stdout.includes('remove link   ' + x.old) && tree(x.base) === before
+      && (n !== '3' || /copy [^\n]*MEMORY\.perfil\.md/.test(d.stdout) && /REMOVE /.test(d.stdout) && /junction +/.test(d.stdout)), d.stdout.slice(-900));
+    if (n === '1') {
+      const h = run(x, '--status', '--curto');
+      check('US-159: o gancho de abertura avisa quem está ligado no nome antigo', h.status === 0 && /DESLIGADA/.test(h.stdout), h.stdout.slice(-300));
+    }
+    cleanup(x);
+  }
+
+  // ── cost: both folders, each turn once, the neighbor's sessions out
+  {
+    const x = proj159('us159-custo');
+    const rec = (id, cwd) => JSON.stringify({ type: 'assistant', timestamp: '2026-09-11T10:00:00Z', sessionId: id.split('_')[0], ...(cwd ? { cwd } : {}),
+      message: { id, model: 'claude-sonnet-5', usage: { input_tokens: 5, output_tokens: 10 } } }) + NLQ;
+    const now = path.dirname(x.mem), before = path.dirname(x.old), neighbor = path.join(x.lar, 'a-b');
+    fs.mkdirSync(neighbor);
+    put(path.join(now, 's1.jsonl'), rec('s1_a', x.proj) + rec('s1_b', x.proj));
+    put(path.join(before, 's1.jsonl'), rec('s1_a', x.proj));
+    put(path.join(before, 's0.jsonl'), rec('s0_a', x.proj));
+    link(x.dest, x.old);
+    const r = run(x, '--status');
+    check('US-159: o custo soma as duas pastas e não conta um turno duas vezes', /3 model turns/.test(r.stdout), r.stdout.slice(-700));
+    run(x, '--no-git');
+    check('US-159 caso 11: os registros .jsonl ficam onde estão, nas duas pastas',
+      wired(x) && gone(x.old) && fs.existsSync(path.join(before, 's0.jsonl')) && fs.existsSync(path.join(before, 's1.jsonl')) && fs.existsSync(path.join(now, 's1.jsonl')));
+    put(path.join(now, 'v.jsonl'), rec('v_a', neighbor));
+    put(path.join(now, 'v', 'subagents', 'agent-1.jsonl'), rec('v_b', x.proj));
+    put(path.join(now, 'n.jsonl'), rec('n_a'));
+    put(path.join(now, 'g.jsonl'), rec('g_a', path.join(x.lar, 'sumiu')));
+    const r2 = run(x, '--status');
+    check('US-159: a sessão de outro projeto e os ajudantes dela ficam fora; sem cwd ou com cwd que sumiu, conta', /5 model turns/.test(r2.stdout), r2.stdout.slice(-700));
+    cleanup(x);
+  }
+
+  // ── step 10: only who still cites the old folder is told
+  {
+    const x = proj159('us159-updates');
+    const claude = path.join(x.proj, 'CLAUDE.md');
+    const says = (name) => { fs.writeFileSync(claude, '# p\n\n`~/.claude/projects/' + name + '/memory`\n'); return /CLAUDE\.md — missing the memory path/.test(run(x, '--no-git').stdout); };
+    const told = [path.basename(path.dirname(x.old)), path.basename(path.dirname(x.mem)), '<raiz-com-hifens>'].map(says);
+    check('US-159: passo 10 avisa quem cita a pasta antiga; com o nome novo ou um marcador, cala', JSON.stringify(told) === '[true,false,false]', JSON.stringify(told));
+    cleanup(x);
+  }
+
+  const output = (r) => r.status + ' ' + (r.stdout + r.stderr).slice(-700);
+  const noTrace = (r) => !/\n\s+at /.test(r.stdout + r.stderr);
+  const names = (dir) => { try { return fs.readdirSync(dir).sort(); } catch { return []; } };
+  const preloaded = (x, lines) => {
+    const file = path.join(x.base, 'preload.mjs');
+    fs.writeFileSync(file, ["import fs from 'node:fs';", ...lines, ''].join(NLQ));
+    return { ...x, nodeArgs: ['--import', pathToFileURL(file).href] };
+  };
+  // a project with its own note, and a profile memory with a new note, a subfolder and a conflicting one
+  const filled = (x) => {
+    put(path.join(x.mem, 'nova.md'), 'N\n'); put(path.join(x.mem, 'sub', 'x.md'), 'X\n'); put(path.join(x.mem, 'MEMORY.md'), 'PERFIL\n');
+  };
+  const arrived = (x) => wired(x) && note(x, 'nova.md') === 'N\n' && note(x, path.join('sub', 'x.md')) === 'X\n' && note(x, 'MEMORY.md') === 'REPO\n' && note(x, 'MEMORY.perfil.md') === 'PERFIL\n';
+
+  // ── non-ASCII on the way: the native cpSync of Node 22 on Windows wrote into a garbled sibling, or died in silence
+  for (const [label, dir] of [['acento', 'a.b a\u00e7\u00e3o'], ['CJK e emoji', 'a.b \u65e5\u{1F600}']]) {
+    const x = proj159('us159-copia', dir);
+    link(x.dest, x.old); filled(x);
+    const r = run(x, '--no-git');
+    check(`US-159 (${label} no projeto): o caso 3 leva nota nova e subpasta, e nenhuma pasta irmã nasce`,
+      r.status === 0 && arrived(x) && names(x.base).join() === 'lar' && names(x.lar).every(n => n === '.claude' || n === dir), output(r) + ' | ' + names(x.lar).join());
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-home', 'projeto');
+    x.lar = path.join(x.base, 'Jo\u00e3o'); fs.mkdirSync(x.lar);
+    x.mem = memoryPath(x.lar, x.proj); x.old = oldMemoryPath(x.lar, x.proj);
+    filled(x);
+    const r = run(x, '--no-git');
+    check('US-159 (acento no HOME, projeto simples): migra as notas, e nenhuma pasta irmã nasce',
+      r.status === 0 && arrived(x) && names(x.base).join() === ['Jo\u00e3o', 'lar'].sort().join(), output(r) + ' | ' + names(x.base).join());
+    cleanup(x);
+  }
+  {
+    const x = equipped(arena('us159-ecc', 'a.b a\u00e7\u00e3o'), { 'skills/minha/SKILL.md': 'S\n', 'skills/minha/ref/a.md': 'A\n' }, false);
+    run(x, '--no-git');
+    const r = run(x, '--ecc', 'minha');
+    const skill = path.join(x.proj, '.claude', 'skills', 'minha');
+    check('US-159: `--ecc` copia a skill para projeto com acento, sem pasta irmã',
+      r.status === 0 && read(path.join(skill, 'SKILL.md')) === 'S\n' && read(path.join(skill, 'ref', 'a.md')) === 'A\n' && names(x.lar).every(n => n === '.claude' || n === 'a.b a\u00e7\u00e3o'), output(r) + ' | ' + names(x.lar).join());
+    cleanup(x);
+  }
+
+  // ── a folder on one side and a file on the other, both ways, refused before copying (the dry run too)
+  for (const [label, inProfile, inRepo, entry] of [['pasta sobre arquivo', 'x/n.md', 'x', 'x'], ['arquivo sobre pasta', 'y.md', 'y.md/n.md', 'y.md']]) {
+    const x = proj159('us159-tipo');
+    put(path.join(x.mem, inProfile), 'P\n'); put(path.join(x.mem, 'antes.md'), 'A\n'); put(path.join(x.dest, inRepo), 'R\n');
+    const before = tree(x.mem);
+    const d = run(x, '--dry-run', '--no-git'), r = run(x, '--no-git');
+    check(`US-159 (${label}): aborta antes de copiar, citando a entrada, também no --dry-run`,
+      [d, r].every(o => o.status === 1 && o.stdout.includes('on the other: ' + entry) && noTrace(o)) && tree(x.mem) === before && note(x, inRepo) === 'R\n' && note(x, 'antes.md') === null && !isLink(x.mem), output(d) + ' || ' + output(r));
+    cleanup(x);
+  }
+
+  // ── the repository must not reach back into the profile
+  for (const whole of [false, true]) {
+    const x = proj159('us159-volta');
+    const at = whole ? x.dest : path.join(x.dest, 'sub');
+    if (whole) { fs.rmSync(path.join(x.dest, 'MEMORY.md')); fs.rmdirSync(x.dest); fs.mkdirSync(x.mem, { recursive: true }); }
+    else put(path.join(x.mem, 'sub', 'unica.md'), 'U\n');
+    link(whole ? x.mem : path.join(x.mem, 'sub'), at);
+    const before = tree(path.dirname(x.mem));
+    const d = run(x, '--dry-run', '--no-git'), r = run(x, '--no-git');
+    check(`US-159: ${whole ? 'a memória do repositório inteira' : 'uma subpasta do repositório'} que é link para a do perfil aborta sem apagar`,
+      [d, r].every(o => o.status === 1 && /link into the profile memory/.test(o.stdout)) && !isLink(x.mem) && tree(path.dirname(x.mem)) === before, output(r));
+    if (isLink(at)) unlink(at);
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-volta-arquivo');
+    put(path.join(x.mem, 'unica.md'), 'U\n'); put(path.join(x.mem, 'n.md'), 'P\n'); put(path.join(x.dest, 'n.md'), 'R\n');
+    let linked = false;
+    try { fs.symlinkSync(path.join(x.mem, 'unica.md'), path.join(x.dest, 'unica.md'), 'file'); linked = true; } catch {}
+    if (linked) {
+      const before = tree(x.mem);
+      const r = run(x, '--no-git');
+      check('US-159: nota do repositório que é symlink para a do perfil não conta como copiada', r.status === 1 && !isLink(x.mem) && tree(x.mem) === before, output(r));
+      unlink(path.join(x.dest, 'unica.md'));
+      fs.symlinkSync(path.join(x.mem, 'n.md'), path.join(x.dest, 'n.perfil.md'), 'file');
+      const r2 = run(x, '--no-git');
+      check('US-159: nem a variante .perfil que é symlink para a do perfil', r2.status === 1 && !isLink(x.mem) && read(path.join(x.mem, 'n.md')) === 'P\n', output(r2));
+      unlink(path.join(x.dest, 'n.perfil.md'));
+    } else { console.log('  - US-159 nota como symlink pulado: sem permissão para criar symlink de arquivo (2 checks)'); skipped += 2; }
+    cleanup(x);
+  }
+
+  // ── failures of the file system end in a message, not in a stack trace
+  {
+    const x = proj159('us159-erro-variante');
+    put(path.join(x.mem, 'n.md'), 'P\n'); put(path.join(x.dest, 'n.md'), 'R\n');
+    const before = tree(x.mem);
+    const r = run(preloaded(x, ['const copy = fs.copyFileSync;',
+      "fs.copyFileSync = (a, b, m) => { if (String(b).endsWith('.perfil.md')) throw new Error('ENOSPC simulado'); return copy(a, b, m); };"]), '--no-git');
+    check('US-159: falha ao gravar a variante aborta citando o arquivo, sem stack trace',
+      r.status === 1 && /ABORTED/.test(r.stdout) && /n\.md: ENOSPC simulado/.test(r.stdout) && noTrace(r) && tree(x.mem) === before, output(r));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-erro-remover');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const r = run(preloaded(x, ['const rm = fs.rmSync;',
+      "fs.rmSync = (p, o) => { if (String(p).endsWith('memory')) throw Object.assign(new Error('EBUSY simulado'), { code: 'EBUSY' }); return rm(p, o); };"]), '--no-git');
+    check('US-159: pasta do perfil presa sai 1, diz que as notas já estão no repositório e que é para fechar e rodar de novo',
+      r.status === 1 && /already in [^\n]*Memoria/.test(r.stdout) && /run marvin again/.test(r.stdout) && noTrace(r) && note(x, 'nova.md') === 'N\n' && read(path.join(x.mem, 'nova.md')) === 'N\n', output(r));
+    cleanup(x);
+  }
+
+  // ── every link made points at the real folder, not through the link the project was opened by
+  {
+    const x = arena('us159-repont', 'real.dir');
+    const via = path.join(x.lar, 'link.dir'), other = path.join(x.lar, 'outro');
+    fs.mkdirSync(path.join(other, '.marvin', 'Memoria'), { recursive: true });
+    link(x.proj, via);
+    const mem = memoryPath(x.lar, x.proj), mine = path.join(x.proj, '.marvin', 'Memoria');
+    const lands = (name) => {
+      unlink(via); link(other, via);
+      try { fs.writeFileSync(path.join(mem, name), 'x'); } catch {}
+      const ok = fs.existsSync(path.join(mine, name));
+      unlink(via); link(x.proj, via);
+      return ok;
+    };
+    run({ ...x, proj: via }, '--no-git');
+    const born = lands('a.md');
+    unlink(mem); link(path.join(x.base, 'sumiu'), mem);
+    run({ ...x, proj: via }, '--no-git');
+    check('US-159: projeto aberto por link e o link reapontado: a ligação (nova ou refeita) continua no projeto real',
+      born && lands('b.md'), String(born) + ' ' + (isLink(mem) ? fs.readlinkSync(mem) : 'sem link'));
+    unlink(via);
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-pelo-antigo');
+    link(x.dest, x.old); link(x.old, x.mem);
+    const r = run(x, '--no-git');
+    check('US-159: a ligação certa feita ATRAVÉS da antiga é refeita quando a antiga sai', r.status === 0 && wired(x) && gone(x.old), output(r));
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-mesma-pasta');
+    link(x.dest, x.old); link(path.dirname(x.old), path.dirname(x.mem));
+    const r = run(x, '--no-git');
+    check('US-159: os dois nomes chegando à mesma pasta não removem a própria ligação', r.status === 0 && wired(x) && isLink(x.old), output(r));
+    unlink(path.dirname(x.mem));
+    cleanup(x);
+  }
+
+  // ── a folder inside the project is not a neighbor
+  {
+    const x = proj159('us159-dentro');
+    const sub = path.join(x.proj, 'pacote'), wt = path.join(x.proj, '.claude', 'worktrees', 'w');
+    fs.mkdirSync(sub); fs.mkdirSync(wt, { recursive: true });
+    const rec = (id, cwd) => JSON.stringify({ type: 'assistant', cwd, timestamp: '2026-09-11T10:00:00Z', sessionId: id, message: { id, model: 'claude-sonnet-5', usage: { input_tokens: 5, output_tokens: 10 } } }) + NLQ;
+    put(path.join(x.mem, 'nova.md'), 'N\n'); put(path.join(path.dirname(x.mem), 's.jsonl'), rec('s1', sub));
+    put(path.join(path.dirname(x.mem), 'orfa', 'subagents', 'agent-1.jsonl'), rec('a1', wt));
+    const r = run(x, '--no-git');
+    check('US-159: primeiro cwd numa subpasta do projeto não é vizinho: monta e sai 0', r.status === 0 && wired(x) && note(x, 'nova.md') === 'N\n', output(r));
+    const s = run(x, '--status');
+    check('US-159: a sessão da subpasta e o ajudante da worktree interna entram no custo', /2 model turns/.test(s.stdout), output(s));
+    cleanup(x);
+  }
+
+  // ── a first record bigger than 1 MB, and one that names no folder at all
+  {
+    const x = proj159('us159-grande');
+    const neighbor = path.join(x.lar, 'a-b');
+    fs.mkdirSync(neighbor); put(path.join(x.mem, 'v.md'), 'V\n');
+    put(path.join(path.dirname(x.mem), 'g.jsonl'), JSON.stringify({ type: 'user', message: { content: 'i'.repeat(1.5 * (1 << 20)) }, cwd: neighbor }) + NLQ);
+    const r = run(x, '--no-git');
+    check('US-159: registro de vizinho com a primeira linha maior que 1 MB: recusa', r.status === 1 && !isLink(x.mem) && note(x, 'v.md') === null && r.stdout.includes(neighbor), output(r));
+    put(path.join(path.dirname(x.mem), 'g.jsonl'), JSON.stringify({ type: 'summary', summary: 'x' }) + NLQ);
+    const r2 = run(x, '--no-git');
+    check('US-159: registro sem cwd legível é avisado e não impede', r2.status === 0 && wired(x) && /1 session record\(s\)[^\n]*no readable folder/.test(r2.stdout), output(r2));
+    cleanup(x);
+  }
+
+  // ── the old folder with something that is not a note
+  {
+    const x = proj159('us159-anexo');
+    put(path.join(x.old, 'anexos', 'foto.png'), 'F');
+    const r = run(x, '--no-git'), c = run(x, '--check');
+    check('US-159: pasta antiga real sem .md no primeiro nível é avisada pelo marvin e pelo --check',
+      r.status === 0 && r.stdout.includes(x.old) && c.status === 0 && c.stdout.includes(x.old), output(r) + ' || ' + output(c));
+    cleanup(x);
+  }
+
+  // ── the panel's cost follows the same rule as --status
+  {
+    const x = proj159('us159-painel');
+    const rec = (id, cwd) => JSON.stringify({ type: 'assistant', cwd, timestamp: new Date().toISOString(), sessionId: id, message: { id, model: 'claude-sonnet-5', usage: { input_tokens: 5, output_tokens: 10 } } }) + NLQ;
+    const neighbor = path.join(x.lar, 'a-b'), sub = path.join(x.proj, 'pacote');
+    fs.mkdirSync(neighbor); fs.mkdirSync(sub);
+    for (const [id, cwd] of [['aqui', x.proj], ['sub', sub], ['sumiu', path.join(x.lar, 'sumiu')], ['semcwd', undefined], ['vizinho', neighbor]])
+      put(path.join(path.dirname(x.mem), id + '.jsonl'), rec(id, cwd));
+    const status = run(x, '--status').stdout;
+    const server = spawn(process.execPath, [SCRIPT, '--painel', '--porta=0'], { cwd: x.proj, env: { ...hermeticEnv(), HOME: x.lar, USERPROFILE: x.lar, ...pathWith(NO_GRAPHIFY) } });
+    let out = '', costs = null;
+    server.stdout.on('data', d => { out += d; }); server.stderr.on('data', d => { out += d; });
+    for (const end = Date.now() + 90000; Date.now() < end && !(costs && costs.situacao !== 'calculando'); await new Promise(r => setTimeout(r, 100))) {
+      const port = (out.match(/marvin painel: http:\/\/[^:]+:(\d+)\//) || [])[1];
+      if (port) costs = await new Promise(done => http.get('http://127.0.0.1:' + port + '/api/custos', (res) => {
+        let body = ''; res.on('data', d => { body += d; }); res.on('end', () => { try { done(JSON.parse(body)); } catch { done(null); } });
+      }).on('error', () => done(null)));
+    }
+    server.kill();
+    const panel = ((costs && costs.linhas) || []).reduce((t, l) => t + l.turnos, 0);
+    check('US-159: /api/custos conta o mesmo que o --status: pasta sumida, subpasta e sem cwd entram, o vizinho não',
+      /4 model turns/.test(status) && panel === 4, panel + ' | ' + status.slice(-500) + out.slice(-300));
+    await new Promise(r => server.exitCode !== null || server.signalCode !== null ? r() : server.on('close', r));
+    cleanup(x);
   }
 }
 

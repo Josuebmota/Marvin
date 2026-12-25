@@ -12,6 +12,7 @@ pai: ../Sobre.md
 - [US-17-carimbo-de-versao](US-17-carimbo-de-versao/Sobre.md)
 - [US-27-atualizar-a-base-do-marvin](US-27-atualizar-a-base-do-marvin/Sobre.md)
 - [US-30-base-a-frente-nao-rebaixa](US-30-base-a-frente-nao-rebaixa/Sobre.md)
+- [US-162-atualizar-facil](US-162-atualizar-facil/Sobre.md)
 
 ## Rumo
 - **17/09/2026** — aberta, com a primeira US.

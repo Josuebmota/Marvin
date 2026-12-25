@@ -397,8 +397,7 @@ const fsw = !DRY ? fs : {
   // a file the user already has, and "create" there would read as data loss.
   writeFileSync:  (p) => plan.push((fs.existsSync(p) ? 'rewrite file  ' : 'create file   ') + rel(p)),
   appendFileSync: (p) => plan.push('append to     ' + rel(p)),
-  cpSync:         (a, b) => plan.push('copy          ' + a + '  →  ' + rel(b)),
-  rmSync:         (p) => plan.push('REMOVE        ' + p),
+  rmSync:        (p) => plan.push('REMOVE        ' + p),
   // Only the LINK, never the content — the distinction AGENTS.md repeats and the plan
   // has to show in those words, otherwise whoever reads the dry-run gets scared.
   rmdirSync:      (p) => plan.push('REMOVE        ' + rel(p) + '  (empty dir)'),
@@ -411,8 +410,96 @@ const exec = (cmd, opts) => {
   return execSync(cmd, opts);
 };
 
-// native memory: cwd with : \ / turned into -
-const MEM = path.join(os.homedir(), '.claude', 'projects', ROOT.replace(/[:\\/]/g, '-'), 'memory');
+// US-159: no `fs.cpSync` — Node 22's native one, on Windows, writes accented, CJK or emoji destinations into a garbled
+// sibling folder, or kills the process without a word. Every tree is read and copied here, entry by entry.
+// A link or junction is neither file nor folder: it is never followed.
+const treeOf = (dir, rel = '') => fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap(e => {
+  const r = path.join(rel, e.name);
+  return [{ rel: r, file: e.isFile(), dir: e.isDirectory() }, ...(e.isDirectory() ? treeOf(dir, r) : [])];
+});
+// Copies only what `to` lacks, never over anything; a link arrives as a link.
+const copyMissing = (from, to) => {
+  fsw.mkdirSync(to, { recursive: true });
+  for (const { rel, file, dir } of treeOf(from)) {
+    const src = path.join(from, rel), dst = path.join(to, rel);
+    if (fs.existsSync(dst)) continue;
+    if (dir) fsw.mkdirSync(dst, { recursive: true });
+    else if (file) fsw.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
+    else fsw.symlinkSync(path.resolve(path.dirname(src), fs.readlinkSync(src)), dst);
+  }
+};
+
+// US-159: the folder name Claude Code gives a path (seen in 2.1.332, Windows): every UTF-16 unit outside a-z A-Z 0-9 becomes
+// '-'; above 200, the first 200 plus a hash of the ORIGINAL path. Only claudeDirName, MEM and OLD_MEM know a naming rule.
+const claudeDirName = (p) => {
+  const name = p.replace(/[^a-zA-Z0-9]/g, '-');
+  if (name.length <= 200) return name;
+  let h = 0;
+  for (let i = 0; i < p.length; i++) h = ((h << 5) - h + p.charCodeAt(i)) | 0;
+  return name.slice(0, 200) + '-' + Math.abs(h).toString(36);
+};
+// Claude Code takes the real destination of a link and keeps the case as typed (hence not `.native`); NFC on macOS only.
+const REAL_ROOT = (() => { try { const r = fs.realpathSync(ROOT); return process.platform === 'darwin' ? r.normalize('NFC') : r; } catch { return ROOT; } })();
+const MEM = path.join(os.homedir(), '.claude', 'projects', claudeDirName(REAL_ROOT), 'memory');
+// The rule marvin used up to 3.6.0 (only : \ / became -): kept to migrate, diagnose and sum the cost.
+const OLD_MEM = path.join(os.homedir(), '.claude', 'projects', ROOT.replace(/[:\\/]/g, '-'), 'memory');
+// Two spellings of one folder (opened through a link, or another case) are the same link target.
+const samePath = (a, b) => {
+  const n = (p) => { let r = path.resolve(String(p)); try { r = fs.realpathSync.native(r); } catch {} return process.platform === 'win32' ? r.toLowerCase() : r; };
+  return n(a) === n(b);
+};
+// False too when both names reach one folder (only the case differs, or someone linked one to the other): nothing to move there.
+const MOVED = OLD_MEM !== MEM && !samePath(path.dirname(OLD_MEM), path.dirname(MEM));
+// Session records sit beside `memory`: in the right folder and, for whoever ran under the old rule, in the old one.
+const logDirs = () => [...new Set([path.dirname(MEM), path.dirname(OLD_MEM)])];
+
+const inside = (base, p) => { const r = path.relative(base, p); return r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r); };
+const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
+// Where a record's cwd is: 2 = ROOT, 1 = inside it, 0 = anywhere else.
+const cwdPlace = () => {
+  const places = new Map();
+  return (cwd) => {
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return 0;
+    let p = places.get(cwd);
+    if (p === undefined) {
+      const abs = realOf(cwd) || path.resolve(cwd), roots = [ROOT, realOf(ROOT)].filter(Boolean);
+      places.set(cwd, p = roots.some(r => !path.relative(r, abs)) ? 2 : roots.some(r => inside(r, abs)) ? 1 : 0);
+    }
+    return p;
+  };
+};
+// Another project's record: its cwd still exists and is neither ROOT nor inside it (two paths can share one Claude Code
+// folder, as `a.b` and `a-b`). A cwd that is gone is a renamed folder: ours.
+const isForeign = ((place) => (cwd) => typeof cwd === 'string' && path.isAbsolute(cwd) && fs.existsSync(cwd) && place(cwd) === 0)(cwdPlace());
+// The first `cwd` a session record names. The read widens once: a first record can carry a pasted screenshot.
+const recordCwd = (file) => {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const { size } = fs.fstatSync(fd);
+    for (const span of [1 << 20, 16 << 20]) {
+      const head = Buffer.allocUnsafe(Math.min(size, span));
+      for (const line of head.toString('utf8', 0, fs.readSync(fd, head, 0, head.length, 0)).split('\n')) {
+        if (!line.includes('"cwd"')) continue;
+        try { const { cwd } = JSON.parse(line); if (typeof cwd === 'string') return cwd; } catch { /* cut or broken line */ }
+      }
+      if (size <= span) break;
+    }
+  } finally { fs.closeSync(fd); }
+};
+// The other live projects recording in a log folder. A record that names no readable folder is warned about: whose it is
+// cannot be told.
+const foreignCwds = (dir) => {
+  let names = []; try { names = fs.readdirSync(dir).filter(n => n.endsWith('.jsonl')); } catch {}
+  const found = new Set();
+  let unread = 0;
+  for (const n of names) {
+    let cwd; try { cwd = recordCwd(path.join(dir, n)); } catch {}
+    if (cwd === undefined) unread++;
+    else if (isForeign(cwd)) found.add(cwd);
+  }
+  if (unread) warn(unread + ' session record(s) in ' + dir + ' name no readable folder: marvin cannot tell which project they are from');
+  return [...found];
+};
 
 // ── Where the vault and the memory live. READ-ONLY, and it sits up here because
 // --check needs both before any write happens.
@@ -441,6 +528,13 @@ const DEST = path.join(DOCS, OLD_LAYOUT ? '08_Memoria' : 'Memoria');
 // real, empty directory at the new path and memory vanishes silently. The --status --curto hook flags it.
 const WORKTREE = (() => { try { return fs.statSync(path.join(ROOT, '.git')).isFile(); } catch { return false; } })();
 const isJunction = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+// US-159: the link at the old name is marvin's to remove only if it reaches this memory, or it is dead and pointed into the vault.
+const oldLinkIsOurs = (target) => fs.existsSync(target) ? samePath(target, DEST) : [DOCS, realOf(DOCS)].some(d => d && inside(d, target));
+// What every link made here points at: the real folder, so a project opened through a link does not wire its memory to the
+// link (repointed later, the notes would land in another repository).
+const realDest = () => { try { return fs.realpathSync(DEST); } catch { return DEST; } };
+// Any entry at all under the old name, a note or not.
+const hasEntries = (dir) => { try { return fs.readdirSync(dir).length > 0; } catch { return false; } };
 
 // ── The script's own version, and the one stamped on the base (US-17). The stamp lives in
 // the frontmatter of `.marvin/ferramentas.md` — the record of "this project uses X", and
@@ -671,18 +765,34 @@ if (CHECK) {
   if (fs.existsSync(DOCS)) ok('vault      ' + path.relative(ROOT, DOCS));
   else fail('vault      not found — run marvin without --check to create it');
 
+  // US-159: what sits at the old folder name, and whether the right folder also holds another project's records.
+  const oldLink = MOVED && isJunction(OLD_MEM) ? fs.readlinkSync(OLD_MEM) : null;
+  const others = isJunction(MEM) ? [] : foreignCwds(path.dirname(MEM));
+  const fixIt = () => {
+    for (const c of others) info('another project that still exists records sessions in this same folder: ' + c);
+    info(others.length ? 'marvin will not wire it: both paths get the same Claude Code folder name. Rename one of the two folders.' : 'run marvin without --check to fix it.');
+  };
+
   if (!fs.existsSync(MEM)) {
-    fail('junction   missing — the agent memory path does not exist');
-    info('the notes, if there are any, are in ' + path.relative(ROOT, DEST));
+    if (oldLink && oldLinkIsOurs(oldLink)) {
+      fail('junction   it is linked at the folder Claude Code does not read:');
+      info(OLD_MEM);
+      info('Claude Code reads ' + MEM);
+      fixIt();
+    } else {
+      fail('junction   missing — the agent memory path does not exist');
+      info('the notes, if there are any, are in ' + path.relative(ROOT, DEST));
+      if (others.length) fixIt();
+    }
   } else if (!isJunction(MEM)) {
     fail('junction   it is a REAL directory, not a link:');
     info(MEM);
-    info('this is what a moved or renamed project folder leaves behind.');
-    info('memory written there does NOT reach this repository.');
-    info('run marvin without --check to fix it.');
+    info('this is what a moved or renamed project folder leaves behind' + (MOVED ? ', or a link marvin made under the old folder name' : '') + '.');
+    info('memory written there does NOT reach this repository (' + countNotes(MEM) + ' note(s) there now).');
+    fixIt();
   } else {
     const target = fs.readlinkSync(MEM);
-    if (path.resolve(target) !== path.resolve(DEST)) {
+    if (!samePath(target, DEST)) {
       fail('junction   points somewhere else: ' + target);
       info('expected: ' + DEST);
     } else if (!fs.existsSync(DEST)) {
@@ -692,6 +802,11 @@ if (CHECK) {
       ok('notes      ' + countNotes(MEM) + ' visible through the agent path');
     }
   }
+  // US-159: leftovers at the old name. They warn and never change the exit code.
+  if (oldLink && !oldLinkIsOurs(oldLink) && fs.existsSync(oldLink)) warn('junction   the old folder name links elsewhere, left alone: ' + OLD_MEM + ' → ' + oldLink);
+  else if (oldLink && oldLinkIsOurs(oldLink) && isJunction(MEM) && samePath(fs.readlinkSync(MEM), DEST))
+    warn('junction   a leftover link at the old folder name, run marvin to remove it: ' + OLD_MEM);
+  if (MOVED && !isJunction(OLD_MEM) && hasEntries(OLD_MEM)) warn('notes      Claude Code does not read these, under the old folder name: ' + OLD_MEM);
 
   // US-63: a skill the instructions cite and the project lacks ends in `Unknown skill` at run time.
   // warn, not fail: the exit code of --check is the memory wiring's (tl, US-63).
@@ -1068,13 +1183,12 @@ const spendRows = (files) => {
   return { turns, uses, calls };
 };
 const computeSpend = (nodes = []) => {
-  const dir = path.dirname(MEM);   // ~/.claude/projects/<slug>/
-  const sources = spendSources([dir]), block = Buffer.allocUnsafe(SPEND.block);
+  const sources = spendSources(logDirs()), block = Buffer.allocUnsafe(SPEND.block);
   // Sub-agents live in <session>/subagents/[workflows/<run>/]agent-<id>.jsonl, with agent-<id>.meta.json beside it
   // ({agentType, model, effort}). Main transcripts go first, so a turn recorded in both places counts once, labelled
   // with the role.
-  const files = [];
-  for (const { file, kind } of sources) {
+  const read = [];
+  for (const { file, kind, session } of sources) {
     const st = freshSpend(kind), feed = lineFeed(st);
     try {
       const fd = fs.openSync(file, 'r');
@@ -1082,8 +1196,11 @@ const computeSpend = (nodes = []) => {
       finally { fs.closeSync(fd); }
     } catch { continue; }
     feed.end();
-    files.push({ ...st, name: path.basename(file), meta: kind === 'agent' ? spendMeta(file) : null });
+    read.push({ ...st, session, name: path.basename(file), meta: kind === 'agent' ? spendMeta(file) : null });
   }
+  // US-159: the folder can be shared with another project (`a.b` and `a-b`): its sessions, and their helpers, are not ours.
+  const owners = new Map(read.filter(f => f.kind === 'main').map(f => [f.session, f]));
+  const files = read.filter(f => !isForeign((owners.get(f.session) || f).cwd));
   const zero = () => ({ in: 0, out: 0, cw: 0, cr: 0, msgs: 0 });
   const add = (a, b) => { a.in += b.in; a.out += b.out; a.cw += b.cw; a.cr += b.cr; a.msgs++; };
   const total = zero(), sub = zero(), byModel = {}, byDay = {}, byRole = {}, sessions = new Set();
@@ -1124,7 +1241,7 @@ const computeSpend = (nodes = []) => {
   const avgContext = total.msgs ? Math.round(contextSum / total.msgs) : 0;
   const medidos = new Set([...byRM.values()].map(q => q.papel));
   const semMedicao = [...new Set(nodes.filter(n => n.tipo === 'us').flatMap(n => n.papeis || []))].filter(p => !medidos.has(p)).sort();
-  return { total, sub, porModelo: byModel, porDia: byDay, porPapel: byRole, porPapelModelo: [...byRM.values()], desvios: [...desvios.values()], porUs: [...byUs.values()], semMedicao, sessoes: sessions.size, custo: cost, contextoMedio: avgContext, transcricoes: sources.filter(s => s.kind === 'main').length };
+  return { total, sub, porModelo: byModel, porDia: byDay, porPapel: byRole, porPapelModelo: [...byRM.values()], desvios: [...desvios.values()], porUs: [...byUs.values()], semMedicao, sessoes: sessions.size, custo: cost, contextoMedio: avgContext, transcricoes: new Set(files.filter(f => f.kind === 'main').map(f => f.name)).size };
 };
 // US-89: the ladder read from the Time rows (no transcript): steps up by role (rows whose reason opens with `sobe:`),
 // stages solved at the first try over the recorded ones (a `feito`/`reprovado` row), and the cost of the concluded USs.
@@ -1156,7 +1273,7 @@ const printLadder = (l) => {
 const kTk = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 const printSpend = (g, fixedTk) => {
   log('\n\x1b[1mTokens spent\x1b[0m  (from the Claude Code transcripts of this project — measured, not estimated)');
-  if (!g.total.msgs) { info('none found in ' + path.dirname(MEM)); return; }
+  if (!g.total.msgs) { info('none found in ' + logDirs().join(' or ')); return; }
   info(`${g.sessoes} session(s), ${g.total.msgs} model turns` + (g.sub.msgs ? ` (${g.sub.msgs} by subagents)` : ''));
   for (const [m, t] of Object.entries(g.porModelo).sort((a, b) => b[1].cr + b[1].in - (a[1].cr + a[1].in)))
     info(`${m.padEnd(18)} ${kTk(t.in).padStart(6)} in  ${kTk(t.cw).padStart(6)} cache-write  ${kTk(t.cr).padStart(7)} cache-read  ${kTk(t.out).padStart(6)} out  ≈ $${costOf(t, m).toFixed(2)}`);
@@ -2520,8 +2637,6 @@ if (hasFlag('--higiene')) {
 //    The data is a projection of the same state --status prints, plus who is working, read from this project's Claude
 //    Code records (US-158, see activityReader); the server only answers GET/HEAD on 127.0.0.1.
 const sha1 = (s) => createHash('sha1').update(s).digest('hex');
-const inside = (base, p) => { const r = path.relative(base, p); return r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r); };
-const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
 // Lexically inside ROOT and, following links and junctions, inside its real path. Outside lexically: not even a stat.
 const insideProject = (p) => {
   const abs = path.resolve(p);
@@ -2933,21 +3048,6 @@ const feedActivity = (st, o, main) => {
   if (asked.some(t => t.startsWith('[Request interrupted'))) { st.end = 'cut'; return; }
   st.end = null; st.turn = at; st.action = null;
 };
-// Claude Code turns every non-alphanumeric of the path into '-'; MEM only turns ':', '\\' and '/'. Both are read.
-const logDirs = () => [...new Set([path.dirname(MEM), path.join(os.homedir(), '.claude', 'projects', ROOT.replace(/[^A-Za-z0-9]/g, '-'))])];
-// Where a record's cwd is: 2 = ROOT, 1 = inside it, 0 = anywhere else.
-const cwdPlace = () => {
-  const places = new Map();
-  return (cwd) => {
-    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return 0;
-    let p = places.get(cwd);
-    if (p === undefined) {
-      const abs = realOf(cwd) || path.resolve(cwd), roots = [ROOT, realOf(ROOT)].filter(Boolean);
-      places.set(cwd, p = roots.some(r => !path.relative(r, abs)) ? 2 : roots.some(r => inside(r, abs)) ? 1 : 0);
-    }
-    return p;
-  };
-};
 // The name a role may be shown under; `roles` is the closed list.
 const roleLabel = (type, roles) => !type || type === 'workflow-subagent' || type === 'general-purpose' ? 'ajudante sem papel'
   : /^[a-z0-9][a-z0-9-]{0,39}$/i.test(type) && roles.has(type) ? type : 'outro';
@@ -3215,7 +3315,7 @@ const panelAI = () => {
     return rows.flatMap(row => {
       const modelo = said((row[model] || '').replace(/-\{[^}]*\}$/, ''));
       return modelo ? [{ provedor: providerOf(row[tool] || ''), modelo, bom: said(row[good]) || null, medido: !row.some(c => /não medido/i.test(c)),
-        pares: Math.max(0, ...row.map(c => +(/(\d{1,3}) pares? medidos?/i.exec(c) || [0, 0])[1])) }] : [];
+        pares: Math.max(0, ...row.map(c => +(/(\d{1,3}) par(?:es)? medidos?/i.exec(c) || [0, 0])[1])) }] : [];
     });
   }).slice(0, 40);
   const guide = mdTables(path.join(DOCS, 'Contexto', 'IA.md'));
@@ -3241,11 +3341,11 @@ const panelAI = () => {
     modelos, auxiliares, matriz };
 };
 
-// The panel's side of the spend: both log folders, only the sessions that started at ROOT, read in blocks with a breath
+// The panel's side of the spend: both log folders, every session but another project's (as --status), read in blocks with a breath
 // between them. Per file it remembers size, mtime, position and the events; a file that shrank is read again. Each call
 // resolves to { situacao, turns, uses, calls, falhas }.
 const spendReader = () => {
-  const states = new Map(), place = cwdPlace(), block = Buffer.allocUnsafe(SPEND.block);
+  const states = new Map(), block = Buffer.allocUnsafe(SPEND.block);
   return async (step) => {
     await new Promise(r => setImmediate(r));   // the request that asked is answered first
     const dirs = logDirs(), sources = spendSources(dirs), stats = new Map();
@@ -3271,7 +3371,7 @@ const spendReader = () => {
       const info = stats.get(file), st = states.get(file);
       if (!info) continue;
       // an agent belongs to its session; with no session file, to where the agent itself started
-      const owner = states.get(mains.get(session)) || st, foreign = () => owner.cwd !== undefined && place(owner.cwd) !== 2;
+      const owner = states.get(mains.get(session)) || st, foreign = () => isForeign(owner.cwd);   // US-159: as --status does
       if (info.size !== st.size || info.mtimeMs !== st.mtimeMs) {
         if (foreign()) lidos += info.size - st.pos;
         else try {
@@ -3291,7 +3391,7 @@ const spendReader = () => {
           st.size = info.size; st.mtimeMs = info.mtimeMs;
         } catch { failed++; continue; }
       }
-      if (place(owner.cwd) !== 2) continue;
+      if (foreign()) continue;
       if (kind === 'agent' && !st.meta?.agentType) st.meta = spendMeta(file);
       files.push({ kind, name: path.basename(file), meta: st.meta, ev: st.ev, failed: st.failed });
       failed += st.bad;
@@ -4592,7 +4692,7 @@ const eccPut = (kind, id) => {
   if (fs.existsSync(dest)) { info(rel + ' already exists'); return false; }
   fsw.mkdirSync(outDir, { recursive: true });
   if (agent) { fsw.writeFileSync(dest, eccAgent(fs.readFileSync(src, 'utf8'), id)); ok(rel + ' ← ecc (' + eccCost(id).join(' · ') + ')'); }
-  else { fsw.cpSync(src, dest, { recursive: true }); ok(rel + ' ← ecc'); }
+  else { copyMissing(src, dest); ok(rel + ' ← ecc'); }
   return true;
 };
 
@@ -4860,10 +4960,6 @@ const CLAUDE_HOME = path.join(os.homedir(), '.claude');
 const onPath = (cmd) => { try { execSync(cmd, { stdio: 'ignore' }); return 'on PATH'; } catch { return false; } };
 // US-55: each entry has a scope. `project`/`local` count only for THIS project (projectPath
 // is its root); `user` is global. Missing file, bad JSON or another project's entry: not installed.
-const samePath = (a, b) => {
-  const n = (p) => { let r = path.resolve(String(p)); try { r = fs.realpathSync.native(r); } catch {} return process.platform === 'win32' ? r.toLowerCase() : r; };
-  return n(a) === n(b);
-};
 // Scope at which a plugin whose key matches `re` is installed: 'user', 'project' (this ROOT) or ''.
 const pluginScope = (re) => {
   let scope = '';
@@ -5875,6 +5971,34 @@ log('\n\x1b[1m6. Memory (inverted junction — the step that versions it)\x1b[0m
 if (WORKTREE) info('git worktree — this checkout gets its own junction; notes written here travel with this branch');
 // DEST, ehJunction and contarNotas live up top — --check uses all three.
 
+// US-159: `mounted` = the right folder reaches this memory (or would, in a dry run); only then does the old link go.
+let mounted = false;
+const neighbors = isJunction(MEM) ? [] : foreignCwds(path.dirname(MEM));
+// `MEMORY.md` → `MEMORY.perfil.md`, `MEMORY.perfil-2.md`…
+const variantName = (rel, n) => { const ext = path.extname(rel); return rel.slice(0, rel.length - ext.length) + '.perfil' + (n > 1 ? '-' + n : '') + ext; };
+// The first name — the file's own, then its variants — that holds the bytes of MEM/rel or is still free, as `fileAt` sees it.
+const slotFor = (rel, fileAt) => {
+  const bytes = fs.readFileSync(path.join(MEM, rel));
+  for (let n = 0; ; n++) {
+    const name = n ? variantName(rel, n) : rel, file = fileAt(name);
+    if (!file) return { name, held: false };
+    try { if (fs.readFileSync(file).equals(bytes)) return { name, held: true }; } catch { /* a folder by that name: taken */ }
+  }
+};
+const abortCopy = (why) => {
+  err('ABORTED — the profile memory did not all reach the repository. Nothing was deleted.');
+  why.forEach(w => info(w));
+  process.exit(1);
+};
+// Called only once the notes are safe: what can still fail is emptying the profile folder, held open by someone.
+const removeProfileFolder = () => {
+  try { fsw.rmSync(MEM, { recursive: true, force: true }); } catch (e) {
+    err('could not remove the profile memory folder (' + e.code + '): ' + MEM);
+    info('the notes are already in ' + path.relative(ROOT, DEST) + '. Something keeps that folder open: close it (a session, an editor, a terminal inside it) and run marvin again.');
+    process.exit(1);
+  }
+};
+
 if (isJunction(MEM)) {
   const target = fs.readlinkSync(MEM);
   // The junction outlives its target: moving or deleting the vault leaves it pointing at
@@ -5884,7 +6008,8 @@ if (isJunction(MEM)) {
     warn('the junction exists but its target is gone — recreating ' + path.relative(ROOT, DEST));
     fsw.mkdirSync(DEST, { recursive: true });
   }
-  if (path.resolve(target) === path.resolve(DEST)) {
+  if (samePath(target, DEST)) {
+    mounted = true;
     ok('already inverted — ' + countNotes(DEST) + ' notes in ' + path.relative(ROOT, DEST));
   } else if (!fs.existsSync(target)) {
     // Points SOMEWHERE ELSE AND that place does not exist: it is orphaned, not someone
@@ -5896,15 +6021,25 @@ if (isJunction(MEM)) {
     // link dies, and the live content is in DEST. Invariant 1 holds without drama.
     warn('the junction pointed somewhere that no longer exists: ' + target);
     fsw.unlinkSync(MEM);
-    fsw.symlinkSync(DEST, MEM, 'junction');
+    fsw.symlinkSync(realDest(), MEM, 'junction');
+    mounted = true;
     ok('repointed to ' + path.relative(ROOT, DEST) + ' — ' + countNotes(DEST) + ' notes');
   } else {
     // The other target EXISTS: then it is someone else's mount (or another project's),
     // and undoing it is not this script's call.
     warn('already a junction, but it points elsewhere: ' + target);
     info('the memory of this project is landing outside this repository.');
+    info('Claude Code turns every character other than a letter or a digit into "-": two paths (a.b and a-b) can share one folder.');
     info('nothing was touched — undoing someone else`s mount is not this script`s call.');
   }
+} else if (neighbors.length) {
+  // US-159: the folder holds records of another project that still exists. Wiring it would send its memory here (or take
+  // its notes), so nothing is copied, removed or linked.
+  err('the Claude Code folder of this path also records another project: ' + path.dirname(MEM));
+  neighbors.forEach(c => info('  ' + c));
+  info('both paths get the same folder name. Nothing was copied, removed or linked: the memory is NOT wired.');
+  info('rename one of the two folders and run marvin again.');
+  process.exitCode = 1;
 } else {
   fsw.mkdirSync(DEST, { recursive: true });
 
@@ -5917,31 +6052,47 @@ if (isJunction(MEM)) {
   // memory disconnected from the repository. Silence that looks like success is the
   // worst way to fail this project knows.
   const items = fs.existsSync(MEM) ? fs.readdirSync(MEM) : [];
+  const entries = fs.existsSync(MEM) ? treeOf(MEM) : [];
+  const odd = entries.filter(e => !e.file && !e.dir);
+  if (odd.length) abortCopy(odd.map(e => 'neither a file nor a folder: ' + e.rel));
+  // US-159: something in the repository that resolves back into the profile memory is not a copy of it.
+  const inProfile = (n) => { const r = realOf(path.join(DEST, n)); return r !== null && inside(realOf(MEM) || MEM, r); };
+  const inDest = (n) => fs.existsSync(path.join(DEST, n)) && !inProfile(n) ? path.join(DEST, n) : null;
+  // Refused before anything is written, so a dry run refuses it too. `''` is the memory folder itself.
+  const refused = !fs.existsSync(MEM) ? [] : [{ rel: '', dir: true }, ...entries].flatMap(({ rel, dir }) => {
+    let there; try { there = fs.statSync(path.join(DEST, rel)); } catch { return []; }
+    if (inProfile(rel)) return ['the repository copy is a link into the profile memory: ' + path.join(path.relative(ROOT, DEST), rel)];
+    return there.isDirectory() === dir ? [] : ['a folder on one side and a file on the other: ' + rel];
+  });
+  if (refused.length) abortCopy(refused);
   if (items.length) {
     const origin = countNotes(MEM);
-    fsw.cpSync(MEM, DEST, { recursive: true, force: true });
-    // In --dry-run the copy did not happen, so the count would be 0 and the check would
-    // abort reporting a loss that does not exist. Invariant 1 holds for the real run;
-    // here we only announce what would be done.
-    const copied = DRY ? origin : countNotes(DEST);
-    // Counting only the notes is not enough: the directory may have a subfolder or an
-    // attachment, and deleting what did not reach the destination is exactly what invariant 1 forbids.
-    const notCopied = DRY ? [] : items.filter(n => !fs.existsSync(path.join(DEST, n)));
-    if (copied < origin || notCopied.length) {
-      err(`ABORTED — copied ${copied} of ${origin} notes. Nothing was deleted.`);
-      notCopied.forEach(n => info('missing at the destination: ' + n));
-      process.exit(1);
-    }
-    ok(`${copied} notes copied to ${path.relative(ROOT, DEST)} (verified)`);
-    fsw.rmSync(MEM, { recursive: true, force: true });
+    // US-159: copy without losing. Only what is missing is copied; a note on both sides with other bytes keeps both, the
+    // profile's as `<name>.perfil<ext>`. The script does not merge.
+    try { copyMissing(MEM, DEST); } catch (e) { abortCopy([e.message]); }
+    // in a dry run nothing was copied: a name only the profile has is as good as copied
+    const planned = (n) => inDest(n) || (fs.existsSync(path.join(MEM, n)) ? path.join(MEM, n) : null);
+    for (const { rel } of entries.filter(e => e.file)) try {
+      const { name, held } = slotFor(rel, planned);
+      if (name === rel) continue;
+      if (!held) fsw.copyFileSync(path.join(MEM, rel), path.join(DEST, name), fs.constants.COPYFILE_EXCL);
+      warn(rel + ' differs from the one in the repository — the profile copy is kept as ' + name + '; not merged, join them by hand');
+    } catch (e) { abortCopy([rel + ': ' + e.message]); }
+    // The source is walked AGAIN: deleting what did not reach the destination is exactly what invariant 1 forbids. A dry
+    // run copied nothing, so there is nothing to check.
+    const missing = DRY ? [] : treeOf(MEM).filter(e => e.dir ? !inDest(e.rel) : !e.file || !slotFor(e.rel, inDest).held);
+    if (missing.length) abortCopy(missing.map(e => 'missing at the destination: ' + e.rel));
+    ok(`${origin} notes copied to ${path.relative(ROOT, DEST)} (verified)`);
+    removeProfileFolder();
   } else if (fs.existsSync(MEM)) {
     // Empty: nothing to check and nothing to lose — and it is what blocks the junction.
-    fsw.rmSync(MEM, { recursive: true, force: true });
+    removeProfileFolder();
     ok('empty directory removed from the profile — it was blocking the junction');
   }
   fsw.mkdirSync(path.dirname(MEM), { recursive: true });
   try {
-    fsw.symlinkSync(DEST, MEM, 'junction');
+    fsw.symlinkSync(realDest(), MEM, 'junction');
+    mounted = true;
     ok('junction created: profile → ' + path.relative(ROOT, DEST));
     ok('check: ' + countNotes(MEM) + ' notes visible through the agent path');
   } catch (e) {
@@ -5950,6 +6101,25 @@ if (isJunction(MEM)) {
     warn('but the memory is NOT wired to the repository. Diagnose with:  marvin --check');
     // Exiting 0 here is how the memory ends up disconnected without anyone noticing.
     process.exitCode = 1;
+  }
+}
+
+// US-159: the old folder name goes LAST, only as a link and only once the right one is there. A real folder is never
+// touched: nothing proves it is this project's.
+if (MOVED && !isJunction(OLD_MEM)) {
+  if (hasEntries(OLD_MEM)) warn('notes under the old folder name stay where they are (Claude Code does not read them; copy by hand what is yours): ' + OLD_MEM);
+} else if (MOVED) {
+  const target = fs.readlinkSync(OLD_MEM);
+  if (!oldLinkIsOurs(target)) {
+    if (fs.existsSync(target)) warn('the old folder name links elsewhere, left alone: ' + OLD_MEM + ' → ' + target);
+  } else if (mounted && (DRY || samePath(MEM, DEST))) {
+    fsw.unlinkSync(OLD_MEM);
+    // the right link may have been made THROUGH the old one: check it again and point it at the repository itself
+    if (!DRY && !samePath(MEM, DEST)) { fsw.unlinkSync(MEM); fsw.symlinkSync(realDest(), MEM, 'junction'); }
+    const parent = path.dirname(OLD_MEM);
+    // only when `memory` was all it held: session records are never removed
+    try { if (fs.readdirSync(parent).every(n => n === 'memory')) fsw.rmdirSync(parent); } catch { /* left behind, empty */ }
+    ok('link at the old folder name removed (only the link): ' + OLD_MEM);
   }
 }
 
@@ -5974,7 +6144,7 @@ tags: [moc]
 Existe **uma junction só**, e ela é invertida:
 
 \`\`\`
-~/.claude/projects/${ROOT.replace(/[:\\/]/g, '-')}/memory  ──►  ${path.relative(ROOT, DEST)}/
+~/.claude/projects/${path.basename(path.dirname(MEM))}/memory  ──►  ${path.relative(ROOT, DEST)}/
 \`\`\`
 
 O Claude escreve no caminho padrão dele; os arquivos nascem dentro do repositório.
@@ -6971,7 +7141,7 @@ registrado no Time da US. Se o \`tl\` já decidiu, quem executa não precisa do 
 
 ## Memória
 
-\`~/.claude/projects/${ROOT.replace(/[:\\/]/g, '-')}/memory\` é uma **junction** para
+\`~/.claude/projects/${path.basename(path.dirname(MEM))}/memory\` é uma **junction** para
 \`${relMem}/\`. O Claude escreve no caminho padrão e os arquivos nascem no repositório.
 
 ⚠️ Abra sempre de \`${ROOT}\` — a memória é derivada do caminho. De um subdiretório, cai
@@ -7884,6 +8054,12 @@ const UPDATES = [
   { arquivo: path.relative(ROOT, path.join(DOCS, TEAM_GUIDE)).replace(/\\/g, '/'),
     marca: /marvin\s+--ecc\s+<id>/, desde: '3.5.0',
     o_que: 'the note "O ECC é a fonte do time, sob demanda": the install copies nothing from the ECC, the triage brings the item with `marvin --ecc <id>`' },
+  // US-159: a path with a dot, a space, `_`, an accent or above 200 got the wrong memory folder name in the generated text.
+  // Only while the file still cites the old one: whoever swapped the path for a placeholder hears nothing.
+  ...[['CLAUDE.md', true], [path.relative(ROOT, path.join(DOCS, '00_Inicio.md')).replace(/\\/g, '/'), OLD_LAYOUT]].map(([arquivo, applies]) => ({
+    arquivo, marca: new RegExp(path.basename(path.dirname(MEM)) + '/memory'), desde: '3.7.0',
+    soCom: MOVED && applies && (() => { try { return fs.readFileSync(path.join(ROOT, arquivo), 'utf8').includes(path.basename(path.dirname(OLD_MEM)) + '/memory'); } catch { return false; } })(),
+    o_que: 'the memory path: yours cites the old folder name — replace it with `' + path.basename(path.dirname(MEM)) + '` (marvin does not rewrite the file)' })),
 ];
 
 const out = UPDATES.filter(a => {

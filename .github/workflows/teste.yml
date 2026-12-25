@@ -36,3 +36,14 @@ jobs:
           # que garante que a promessa do campo é verdadeira.
           node-version: 18
       - run: node teste.mjs
+
+  # Um job só, fora da matriz: o `fs.cpSync` nativo do Node 22 no Windows corrompe caminho com acento (US-159), e o
+  # piso 18 não pega esse tipo de defeito.
+  windows-node22:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node teste.mjs

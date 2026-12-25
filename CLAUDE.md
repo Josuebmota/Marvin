@@ -51,8 +51,8 @@ uma consulta ou atualização ocorreu sem evidência.
 `~/.claude/projects/<raiz-com-hifens>/memory` é uma **junction** para
 `.marvin/Memoria/`. O Claude escreve no caminho padrão e os arquivos nascem no repositório.
 
-⚠️ Abra sempre da **raiz do repositório** — a memória é derivada do `cwd` (`:`, `\` e `/`
-viram `-`). De um subdiretório, cai numa memória diferente e vazia, sem aviso.
+⚠️ Abra sempre da **raiz do repositório** — a memória é derivada do `cwd` (só letra
+e número não viram `-`). De um subdiretório, cai em memória vazia, sem aviso.
 
 ⚠️ **Mover ou renomear a pasta quebra essa junction em silêncio.** Ela fica apontando para o
 caminho antigo e o Claude Code cria um diretório vazio no novo — o agente escreve memória e
