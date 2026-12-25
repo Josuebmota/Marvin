@@ -188,10 +188,12 @@ Antes da fatia 1, a correção da US-77 (branches no Linux e no macOS), já pron
 | D5. Custos | dev-front | Sonnet · alto | idem | feito |
 | Cérebro: referência e protótipo | sessão principal | — | decide a direção com o dono, como nas outras telas | feito |
 | aprovar o Cérebro | dono | — | nenhuma tela vai para o painel sem o sim dele | feito |
-| especificar o porte do Cérebro | tl | Opus · alto | dado novo no servidor, canvas e as travas da US-144 | pendente |
-| E. Cérebro no painel | dev-back | Sonnet · alto | mesmo motivo da C; não há agente dev-front | pendente |
-| conferir o Cérebro ao vivo | qa | Sonnet · médio | matriz de navegador | pendente |
-| conferir ao vivo, 453 US, 1366 e 375 | qa | Sonnet · médio | matriz de navegador; falta o Cérebro | feito |
+| especificar o porte do Cérebro | tl | Opus · alto | dado novo no servidor, canvas e as travas da US-144 | feito |
+| E. Cérebro no painel | dev-back | Sonnet · alto | mesmo motivo da C; não há agente dev-front | feito |
+| ler o diff do Cérebro | tl | Opus · médio | rota nova que lê notas do disco | feito |
+| ver as telas reais | dono | — | é a aprovação que fecha a US | pendente |
+| conferir o Cérebro ao vivo | qa | Sonnet · médio | matriz de navegador | feito |
+| conferir ao vivo, 453 US, 1366 e 375 | qa | Sonnet · médio | matriz de navegador | feito |
 | ler o diff | tl | Opus · médio | quem decide não executa | pendente |
 
 Grafo (23/12/2026, posterior ao último commit): `panelHtml`, `panelCss`, `panelState`, `panelUs` → `startPanel`; `panelClient` sem dependente no grafo, mas `startPanel` o usa por `toString()` (visto pela leitura).
@@ -228,7 +230,15 @@ Nenhuma proposta ainda.
 - **24/12/2026** — Roadmap e Custos no commit `5712b98`, sem push, depois da suíte direta verde. **O `qa` conferiu as 12 telas** (claro, escuro, 1366, 375, teclado, 453 US) e achou 3 defeitos, já corrigidos e **sem commit**: contraste das iniciais na barra âmbar do Roadmap; foco que pulava para outra US na Carga quando a lista mudava ao vivo; nome do épico que sumia no celular. Nada da US-144 se perdeu.
 - **24/12/2026** — o Josué escolheu a **Constelação** para o Cérebro, em 2D, com épicos como núcleos e a vizinhança ao clicar. Protótipo com dado real em [cerebro.html](cerebro.html): 584 estrelas (uma por US, nota ou função) e 1.433 ligações. Três níveis: tudo, épico, item. No item, à esquerda quem aponta para ele e à direita para onde ele aponta. O painel ao lado traz o mesmo em lista, para o teclado.
 - **Achado:** boa parte das citações do grafo vem da lista "Outras US no mesmo código", que o Marvin gera. O protótipo a deixa de fora; no painel real o servidor tem de fazer o mesmo, senão toda US parece ligada a dezenas.
-- **24/12/2026** — o Josué aprovou a Constelação para o painel real. **Falta:** especificar e portar o Cérebro; ele ver as telas reais.
+- **24/12/2026** — o Josué aprovou a Constelação para o painel real.
+- **24/12/2026** — **Cérebro no painel real** (`#/cerebro`, rota `GET /api/cerebro`), comparado com o protótipo em imagem. Neste repositório: 590 estrelas e 1.415 ligações; nenhum par do protótipo se perdeu (nele, par repetido contava duas vezes). Vale para qualquer projeto: código dividido por pasta, teto com o corte escrito no pé, sem grafo e sem git.
+  - **O `tl` bloqueou três vezes, tudo corrigido e conferido por ele:** título de nota ignorada pelo git aparecia por atalho de pasta (junction) dentro do projeto; épico com duas cores quando a lista mudava ao vivo; a primeira correção prendia o servidor por 2 s com 2.850 pastas (agora, cerca de 55 ms).
+  - **O `qa` achou 3 defeitos de tela, corrigidos:** "Mostrar mais" pulava para o fim, nomes sobre a trilha entre 700 e 980 px, item selecionado sumia com o filtro.
+  - **Limites aceitos:** não vê mudança no `core.excludesFile` global, nem no `.gitignore` de pasta em que tudo já está ignorado; nota de fora da base é relida ao abrir a tela.
+  - **Sem explicação:** uma vez o mapa ficou no núcleo anterior depois de `Esc` e busca; não se repetiu em 3 tentativas.
+  - **Não verificado:** leitor de tela, toque em aparelho, outro navegador, macOS e Linux.
+  - **À parte, a confirmar:** relato de que uma nota com 200 mil `[` seguidos trava o `--status` por mais de 60 s (regex de link em `docsGraph` e `buildStatus`), já antes desta US. O `tl` sugere US própria, pequena.
+  - **Falta:** o Josué ver as telas reais (Roadmap, Custos e Cérebro) e decidir o título dos épicos `codigo`, `memoria` e os dois `ferramentas-opcionais`, que no protótipo apareciam corrigidos à mão.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

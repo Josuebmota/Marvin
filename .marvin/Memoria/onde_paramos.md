@@ -23,7 +23,7 @@ metadata:
 
 ## Em andamento
 
-- [US-151-painel-organizacao-e-estilo](../Planejamento/Novos/painel/vivo/US-151-painel-organizacao-e-estilo/Sobre.md) — Cérebro aprovado no protótipo, indo para o painel real; falta o Josué ver as telas reais
+- [US-151-painel-organizacao-e-estilo](../Planejamento/Novos/painel/vivo/US-151-painel-organizacao-e-estilo/Sobre.md) — todas as telas no painel real; falta o Josué ver Roadmap, Custos e Cérebro
 - [US-158-atividade-real](../Planejamento/Novos/painel/vivo/US-158-atividade-real/Sobre.md) — o painel mostra quem trabalhou de verdade; em implementação, falta o Josué ver a tela
 
 - ⚪ [equipe-barata](../Contexto/Arquitetura/equipe-barata.md) — a v3.6.0 tem tag e ainda não está no npm (lá está a 3.5.0, conferido em 22/12/2026). Segue sem conferir: item 5 da US-88 (a partir de 18/11, se há commit de código sem teste)

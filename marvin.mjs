@@ -2539,7 +2539,8 @@ let scrubRules;
 const scrub = (text) => (scrubRules ||= [[ROOT, '.'], [os.homedir(), '~']].flatMap(([dir, mark]) => [dir, realOf(dir)].filter(Boolean).map(d =>
   [new RegExp(d.split(/[\\/]+/).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+') + '(?![\\w-])', 'gi'), mark])))
   .reduce((t, [re, mark]) => t.replace(re, () => mark), String(text));
-const cut = (text, max) => text.length > max ? text.slice(0, max - 1) + '…' : text;
+// The regex drops the first half of an emoji left at the end: encodeURIComponent throws on it.
+const cut = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text).replace(/[\ud800-\udbff](?=…?$)/, '');
 // A path from a note or from the graph: relative to ROOT, or only the file name when it points outside.
 const relSafe = (f) => {
   const s = String(f), abs = path.resolve(ROOT, s);
@@ -3323,6 +3324,315 @@ const spendLines = ({ situacao, turns, uses, calls, falhas }, roles, skills) => 
   return { situacao, primeiroDia: first, linhas, uso: Object.fromEntries(used), chamadas: { principal: calls.main.size, equipe: calls.team.size }, falhas: bad };
 };
 
+// ── US-151: Cérebro, the map of the project (/api/cerebro): notes, USs and code as stars, what joins them as lines.
+//    Computed only when asked and kept in memory. Of a note only the title and the links are used; what git ignores stays out.
+// brain:start — pure: no disk, no ROOT. teste.mjs runs this block alone.
+const BRAIN = { us: 1000, notas: 500, codigo: 500, leitura: 1500, dividir: 120, area: 8, areas: 5 };
+const BRAIN_DATA = /\.(json|ya?ml|toml|lock)$/i;   // only the file is a star, never its keys
+const BRAIN_USES = /^(imports|imports_from|uses|extends|inherits|implements|requires)$/;
+const brainOrder = (a, b) => a < b ? -1 : a > b ? 1 : 0;   // not localeCompare: the same answer on every machine
+// A note without what is not its own text: frontmatter, fences, comments and the generated "## Impacto".
+const noteBody = (texto) => texto.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---/, '')
+  // a comment that opens a line may run to the end; one quoted in the middle of a line has to close, before the next opener
+  .replace(/^[ \t]*<!--[\s\S]*?(?:-->|(?![\s\S]))|<!--(?:(?!<!--)[\s\S])*?-->|^[ \t]*(`{3,}|~{3,})[^`\n]*$[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))/gm, '')
+  .replace(/^##[ \t]+Impacto[ \t]*\n[\s\S]*?(?=^##\s|(?![\s\S]))/m, '');
+// The links of a note, as paths from the project root. `[[name]]` is resolved by `porNome`; without it, it comes back as `[[name`.
+const noteLinks = (texto, caminho, porNome) => {
+  const out = new Set(), body = noteBody(texto);
+  for (const m of body.matchAll(/\]\(([^)#\s]+)/g)) {
+    let to; try { to = decodeURIComponent(m[1]); } catch { continue; }
+    if ([m[1], to].some(t => /^[a-z][a-z0-9+.-]*:|^[\\/]/i.test(t))) continue;   // a protocol, a drive or an absolute path
+    to = path.posix.normalize(path.posix.join(path.posix.dirname(caminho), to));
+    if (to !== '..' && !to.startsWith('../')) out.add(to);
+  }
+  for (const m of body.matchAll(/\[\[([^\]|#\n]+)/g)) {
+    const name = m[1].trim().toLowerCase(), to = porNome ? porNome.get(name) : '[[' + name;
+    if (to) out.add(to);
+  }
+  return [...out];
+};
+// The name of a note: its first "# " heading. A release is "Versão x" (not the README of the folder); a .md at the root is called by its file.
+const noteTitle = (texto, caminho, docs = '.marvin') => {
+  const base = path.posix.basename(caminho, '.md');
+  if (!caminho.includes('/')) return caminho;
+  if (caminho === docs + '/Releases/' + base + '.md' && !/^(README|index)$/i.test(base)) return 'Versão ' + base;
+  const name = ((noteBody(texto).match(/^#[ \t]+(.+)$/m) || [])[1] || '').trim()
+    || (/^(SKILL|Sobre|README|index)$/i.test(base) ? path.posix.basename(path.posix.dirname(caminho)) : base);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+// The area of each code file: its sub-repository or, without one, the first folder after what the paths have in common.
+const codeAreas = (caminhos, subRepos = []) => {
+  const repoOf = (f) => subRepos.find(r => f.startsWith(r + '/'));
+  const folders = caminhos.filter(f => !repoOf(f)).map(f => f.split('/').slice(0, -1));
+  let common = folders[0] || [];
+  for (const parts of folders) { let i = 0; while (i < common.length && parts[i] === common[i]) i++; common = common.slice(0, i); }
+  return caminhos.map(f => { const parts = f.split('/'); return repoOf(f) || (parts.length > common.length + 1 ? parts[common.length] : ''); });
+};
+// Stars, lines and cores out of what was read. `us` and `epicos` are the ones of /api/estado; `notas` is path → { titulo, nome,
+// links, base, a }; `toca` is [US path, graph node] from the reader of --us and `tocados` [US path, path] from the notes.
+// `ceder` gives the server a breath: every 100 notes, every 50000 graph items and between phases.
+const brainData = async ({ projeto, grafo, subRepos, us, epicos, notas, semLer, nos, arestas, caminho, entra, codigo, toca, tocados, texto }, ceder) => {
+  const cards = us.slice(0, BRAIN.us), usPaths = new Set(us.map(u => u.caminho)), epicNotes = new Set(epicos.map(e => e.caminho));
+  // code: path → file, and graph node → its file and its function
+  const files = new Map(), fileOf = new Map(), fnOf = new Map();
+  const fileAt = (f) => { if (!files.has(f)) files.set(f, { f, fns: new Map(), us: new Set(), g: 0 }); return files.get(f); };
+  let seen = 0;
+  for (const n of nos.values()) {
+    if (++seen % 50000 === 0) await ceder();
+    if (n.file_type !== 'code') continue;
+    const f = caminho(n);
+    if (!f || !entra(f)) continue;
+    const had = files.size, file = fileAt(f), label = String(n.label || n.id);
+    if (files.size > had && files.size % 200 === 0) await ceder();
+    fileOf.set(n.id, file);
+    if (label === path.posix.basename(f) || label === f || BRAIN_DATA.test(f)) continue;
+    const line = Number((String(n.source_location || '').match(/\d+/) || [0])[0]), key = line + ' ' + label;
+    if (!file.fns.has(key)) file.fns.set(key, { file, label, line, us: 0, g: 0 });
+    fnOf.set(n.id, file.fns.get(key));
+  }
+  for (const f of codigo) if (entra(f)) fileAt(f);
+  const calls = [];
+  for (const e of arestas) {
+    if (++seen % 50000 === 0) await ceder();
+    const kind = /calls?$/.test(e.relation) ? 2 : BRAIN_USES.test(e.relation) ? 3 : 0;
+    if (!kind || e.source === e.target || !fileOf.has(e.source) || !fileOf.has(e.target)) continue;
+    calls.push([e.source, e.target, kind]);
+    for (const id of [e.source, e.target]) { fileOf.get(id).g++; if (fnOf.has(id)) fnOf.get(id).g++; }
+  }
+  await ceder();
+  for (const [u, id] of toca) if (fileOf.has(id)) { fileOf.get(id).us.add(u); if (fnOf.has(id)) fnOf.get(id).us = 1; }
+  for (const [u, f] of tocados) files.get(f)?.us.add(u);
+  // what the notes cite
+  const byName = new Map();
+  for (const [f, n] of notas) for (const name of [path.posix.basename(f, '.md').toLowerCase(), n.nome]) if (name && !byName.has(name)) byName.set(name, f);
+  const known = (f) => usPaths.has(f) || notas.has(f) && !epicNotes.has(f) || files.has(f);
+  const cites = [], degree = new Map();
+  const bump = (f) => { if (files.has(f)) files.get(f).g++; else degree.set(f, (degree.get(f) || 0) + 1); };
+  let done = 0;
+  for (const [from, n] of notas) {
+    if (++done % 100 === 0) await ceder();
+    for (const link of n.links) {
+      const to = link.startsWith('[[') ? byName.get(link.slice(2)) : link;
+      if (!to || to === from || !known(to)) continue;
+      cites.push([from, to]); bump(from); bump(to);
+    }
+  }
+  for (const [, f] of tocados) if (notas.has(f)) bump(f);
+  await ceder();
+  // who stays: files the USs touch and then the most linked; at most half of the code is files, the rest functions of those
+  const chosen = [...files.values()].sort((a, b) => b.us.size - a.us.size || b.g - a.g || brainOrder(a.f, b.f)).slice(0, BRAIN.codigo / 2);
+  const fns = chosen.flatMap(x => [...x.fns.values()])
+    .sort((a, b) => b.us - a.us || b.g - a.g || brainOrder(a.file.f, b.file.f) || a.line - b.line || brainOrder(a.label, b.label))
+    .slice(0, BRAIN.codigo - chosen.length);
+  const total = [...files.values()].reduce((sum, x) => sum + 1 + x.fns.size, 0);
+  // a repeated name in one file gets ~2, ~3 in line order, counted before the cut so a key does not move with it
+  for (const x of chosen) {
+    const times = new Map();
+    for (const fn of [...x.fns.values()].sort((a, b) => a.line - b.line || brainOrder(a.label, b.label))) {
+      if (++seen % 50000 === 0) await ceder();
+      fn.n = texto(fn.label);
+      times.set(fn.n, (times.get(fn.n) || 0) + 1);
+      fn.k = 'fn:' + x.f + '#' + fn.n + (times.get(fn.n) > 1 ? '~' + times.get(fn.n) : '');
+    }
+  }
+  const loose = [...notas].filter(([f]) => !usPaths.has(f) && !epicNotes.has(f))
+    .sort(([a, x], [b, y]) => y.base - x.base || (degree.get(b) || 0) - (degree.get(a) || 0) || brainOrder(a, b));
+  const kept = loose.slice(0, BRAIN.notas);
+  // cores: the code (split by area only when it is large and has more than one), the knowledge, each epic, the rest
+  const areas = codeAreas(chosen.map(x => x.f), subRepos), areaOf = new Map(chosen.map((x, i) => [x.f, areas[i]]));
+  const inArea = new Map();
+  for (const f of [...chosen.map(x => x.f), ...fns.map(fn => fn.file.f)]) inArea.set(areaOf.get(f), (inArea.get(areaOf.get(f)) || 0) + 1);
+  const big = [...inArea].filter(([a, n]) => a && n >= BRAIN.area).sort((a, b) => b[1] - a[1] || brainOrder(a[0], b[0])).slice(0, BRAIN.areas).map(([a]) => a);
+  const split = chosen.length + fns.length >= BRAIN.dividir && [...inArea.keys()].filter(Boolean).length > 1 && big.length > 0;
+  const codeCore = (f) => split && big.includes(areaOf.get(f)) ? 'codigo:' + areaOf.get(f) : 'codigo';
+  const epics = new Set(epicos.map(e => e.chave));
+  const folders = epicos.map(e => [path.posix.dirname(e.caminho) + '/', e.chave]).sort((a, b) => b[0].length - a[0].length);
+  const noteCore = (f) => { const epic = folders.find(([dir]) => f.startsWith(dir)); return epic ? '@' + epic[1] : 'base'; };
+  // `@` keeps an epic folder called `base` or `sem` apart from the fixed cores
+  const cores = [
+    ...(split ? big.map(a => ({ id: 'codigo:' + a, k: 'codigo:' + a, tipo: 'codigo', nome: 'Código: ' + texto(a) })) : []),
+    { id: 'codigo', k: 'codigo', tipo: 'codigo', nome: split ? 'Código: outras pastas' : 'Código do ' + texto(projeto) },
+    { id: 'base', k: 'base', tipo: 'base', nome: 'Conhecimento' },
+    ...epicos.map(e => ({ id: '@' + e.chave, k: e.chave, tipo: 'epico', nome: texto(e.titulo) })),
+    { id: 'sem', k: 'sem', tipo: 'sem', nome: 'Sem épico' },
+  ];
+  const estrelas = [], fileStar = new Map(), fnStar = new Map(), noteStar = new Map();
+  for (const x of chosen) { fileStar.set(x.f, estrelas.length); estrelas.push({ k: 'arq:' + x.f, n: texto(path.posix.basename(x.f)), c: codeCore(x.f), t: 'arq', f: x.f }); }
+  for (const fn of fns) { fnStar.set(fn, estrelas.length); estrelas.push({ k: fn.k, n: fn.n, c: codeCore(fn.file.f), t: 'fn', f: fn.file.f }); }
+  for (const u of cards) {
+    noteStar.set(u.caminho, estrelas.length);
+    estrelas.push({ k: 'us:' + u.chave, n: texto(u.titulo), c: epics.has(u.epico) ? '@' + u.epico : 'sem', t: 'us', ...(u.id ? { id: u.id } : {}), ...(u.estado ? { e: texto(u.estado) } : {}), u: u.chave });
+  }
+  for (const [f, n] of kept) { noteStar.set(f, estrelas.length); estrelas.push({ k: 'nota:' + f, n: texto(n.titulo), c: noteCore(f), t: 'nota', f, ...(n.a ? { a: 1 } : {}) }); }
+  const used = new Set(estrelas.map(s => s.c)), nucleos = cores.filter(c => used.has(c.id)), at = new Map(nucleos.map((c, i) => [c.id, i]));
+  for (const s of estrelas) s.c = at.get(s.c);
+  await ceder();
+  // lines: one per pair and direction, the strongest one (0 cita, 1 mexe, 2 chama, 3 usa)
+  const pairs = new Map(), STRENGTH = [0, 3, 2, 1];
+  const line = (a, b, t) => {
+    if (a === undefined || b === undefined || a === b) return;
+    const key = a + '>' + b, had = pairs.get(key);
+    if (!had) pairs.set(key, [a, b, t]); else if (STRENGTH[t] > STRENGTH[had[2]]) had[2] = t;
+  };
+  // a function that was cut goes up to its file
+  const codeStar = (id) => fnStar.get(fnOf.get(id)) ?? fileStar.get(fileOf.get(id)?.f);
+  for (const [from, to] of cites) line(noteStar.get(from), noteStar.get(to) ?? fileStar.get(to), 0);
+  const reached = new Set();   // US and file joined through the reader of --us
+  for (const [u, id] of toca) {
+    if (++seen % 50000 === 0) await ceder();
+    const node = nos.get(id), f = fileOf.get(id)?.f ?? (node ? caminho(node) : null);
+    if (!f) continue;
+    reached.add(u + '\0' + f);
+    line(noteStar.get(u), codeStar(id) ?? noteStar.get(f) ?? fileStar.get(f), 1);
+  }
+  for (const [u, f] of tocados) if (!reached.has(u + '\0' + f)) line(noteStar.get(u), fileStar.get(f) ?? noteStar.get(f), 1);
+  for (const [a, b, kind] of calls) { if (++seen % 50000 === 0) await ceder(); line(codeStar(a), codeStar(b), kind); }
+  return { situacao: estrelas.length ? 'ok' : 'vazio', grafo, nucleos: nucleos.map(({ k, tipo, nome }) => ({ k, tipo, nome })), estrelas,
+    ligacoes: [...pairs.values()], cortes: { us: us.length - cards.length, notas: loose.length - kept.length + semLer, codigo: total - chosen.length - fns.length } };
+};
+// brain:end
+// cut first: a graph label or a heading can be huge, and the link pattern is quadratic on a run of `[`
+const brainName = (s) => cut(scrub(String(s).slice(0, 1000).replace(/\*\*|`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')).trim(), 200);
+// `marca` is what tells the screen whether there is anything to draw again.
+const brainBody = (data) => { const { situacao, ...rest } = data; return JSON.stringify({ situacao, marca: sha1(JSON.stringify(data)), ...rest }); };
+// The files git sees under `dir`, the ignored ones left out. null = not a repository. A repository that does not answer is an
+// error, never "nothing is ignored".
+const brainList = (dir) => new Promise((done, fail) => {
+  execFile('git', ['--no-optional-locks', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, timeout: 15000, windowsHide: true },
+    (e, out) => !e ? done(out.split('\0').filter(f => f && !f.endsWith('/')))
+      : brainRepoAbove(dir) || gitRead(dir, 'rev-parse', '--git-dir') !== null ? fail(e) : done(null));
+});
+// A `.git` here or in a folder above: a repository, even one git refuses to read.
+// A repository: `.git` is a file (worktree, submodule) or a folder with HEAD. An empty `.git` folder is not one.
+const brainGitAt = (dir) => { const git = path.join(dir, '.git'); try { return fs.statSync(git).isFile() || fs.existsSync(path.join(git, 'HEAD')); } catch { return false; } };
+const brainRepoAbove = (dir) => brainGitAt(dir) || path.dirname(dir) !== dir && brainRepoAbove(path.dirname(dir));
+// [prefix inside the repository, path of its info/exclude] for `dir`; null when git does not answer.
+const brainRepo = (dir) => new Promise((done) => {
+  execFile('git', ['rev-parse', '--show-prefix', '--git-path', 'info/exclude'], { cwd: dir, encoding: 'utf8', timeout: 15000, windowsHide: true },
+    (e, out) => { const lines = e ? null : out.split(/\r?\n/); done(lines && [lines[0], path.resolve(dir, lines[1])]); });
+});
+// The signature of a file in the cache key; an absent one has a fixed signature.
+const brainStamp = (p) => { try { const s = fs.statSync(p, { throwIfNoEntry: false }); return s ? textSig(s) : ''; } catch { return ''; } };
+// Reads what brainData needs. A note is read again only when its file changed. `watched` is what the cache key adds to the
+// panel's signature: the notes read from outside the base and the files that decide what git ignores. Not textCache: a
+// recompute drops from it whatever the panel does not watch.
+const brainReader = () => {
+  const cache = new Map();   // path → { sig, titulo, nome, links }
+  let warned = false;
+  return async ({ st, data }) => {
+    const breath = () => new Promise(r => setImmediate(r));
+    const repos = repoDirs(), docs = path.relative(ROOT, DOCS).replace(/\\/g, '/'), inBase = (f) => f.startsWith(docs + '/');
+    // the ignore files, signed before the lists are read so that a change in between is seen the next time: the .gitignore of
+    // the root (and of the folders above it, up to the repository) and of each sub-repository, and their info/exclude
+    const watched = [], sign = (p) => watched.push([p, brainStamp(p)]);
+    for (let dir = ROOT; ; dir = path.dirname(dir)) {
+      sign(path.join(dir, '.gitignore'));
+      if (brainGitAt(dir) || !brainRepoAbove(dir)) break;
+    }
+    for (const r of repos) sign(path.join(ROOT, r, '.gitignore'));
+    const [top, ...insides] = await Promise.all([ROOT, ...repos.map(r => path.join(ROOT, r))].map(brainRepo));
+    for (const info of [top, ...insides]) if (info) sign(info[1]);
+    // a sub-repository git refuses (or reads as part of the repository above) brings nothing, and says so once
+    const refused = () => { if (!warned) console.error('painel: um sub-repositório que o git não leu ficou fora do Cérebro'); warned = true; return []; };
+    const [own, ...subs] = await Promise.all([brainList(ROOT), ...repos.map((r, i) => insides[i]?.[0] === ''
+      ? brainList(path.join(ROOT, r)).catch(refused) : refused())]);
+    const listed = new Map([['', own && new Set(own)], ...repos.map((r, i) => [r, new Set((subs[i] || []).map(f => r + '/' + f))])]);
+    const gitSees = (f) => { const set = listed.get(repos.find(r => f.startsWith(r + '/')) || ''); return !set || set.has(f); };
+    const all = [...listed.values()].flatMap(set => set ? [...set] : []);
+    // and the .gitignore of every folder that holds a listed file: a new one there can only take files off this list
+    const holders = new Set();
+    for (const f of all) for (let dir = path.posix.dirname(f); dir !== '.' && !holders.has(dir); dir = path.posix.dirname(dir)) holders.add(dir);
+    for (const dir of holders) if (!repos.includes(dir)) sign(path.join(ROOT, dir, '.gitignore'));
+    // a project that does not version its base: every note of it enters (the rule of panelTeam)
+    const versioned = all.some(f => inBase(f) && f.endsWith('.md'));
+    const base = panelFiles().map(p => path.relative(ROOT, p).replace(/\\/g, '/')).filter(f => !versioned || gitSees(f));
+    const atRoot = own ? [] : fs.readdirSync(ROOT).filter(f => f.endsWith('.md'));   // without git, only the .md of the root
+    const outside = [...all, ...atRoot].filter(f => f.endsWith('.md') && !inBase(f));
+    // USs first, then the base, then the rest; the note of an epic is the core itself
+    const cards = data.us.slice(0, BRAIN.us), usPaths = new Set(data.us.map(u => u.caminho)), epics = new Set(data.epicos.map(e => e.caminho));
+    const wanted = [...cards.map(u => u.caminho), ...[...new Set([...base.sort(), ...outside.sort()])].filter(f => !usPaths.has(f) && !epics.has(f))];
+    const served = panelIndex(), notas = new Map(), read = wanted.slice(0, BRAIN.leitura);
+    let semLer = wanted.length - read.length, lidos = 0;
+    // one realpath per folder, not per file (it is most of the cost on Windows); a link to a file is checked on its own.
+    // Outside the base no folder on the way may be a link: git walks a junction into a folder it ignores.
+    const folders = new Map(), realRoot = realOf(ROOT) || ROOT, ours = (dir) => {
+      if (!folders.has(dir)) {
+        const rel = path.relative(ROOT, dir).replace(/\\/g, '/'), real = realOf(dir);
+        folders.set(dir, inBase(rel + '/') ? insideProject(dir) : inside(ROOT, dir) && !!real && path.relative(path.join(realRoot, rel), real) === '');
+      }
+      return folders.get(dir);
+    };
+    for (let i = 0; i < read.length; i += 100) {
+      const batch = await Promise.all(read.slice(i, i + 100).map(async (f) => {
+        const abs = path.join(ROOT, f);
+        try {
+          let s = await fs.promises.lstat(abs);
+          if (s.isSymbolicLink() && inBase(f) && panelAllowed(abs)) s = await fs.promises.stat(abs);
+          else if (!s.isFile() || !ours(path.dirname(abs))) return null;
+          const sig = textSig(s);
+          if (s.size > 256 * 1024) return { f, huge: true };
+          let note = cache.get(f);
+          if (note?.sig !== sig) {
+            const txt = await fs.promises.readFile(abs, 'utf8');
+            const nome = ((frontmatter(txt).match(/^name:[ \t]*([^\r\n]*)/m) || [])[1] || '').trim().replace(/^["']|["']$/g, '').toLowerCase();
+            cache.set(f, note = { sig, titulo: noteTitle(txt, f, docs), nome, links: noteLinks(txt, f) });
+            lidos++;
+          }
+          return { f, abs, note };
+        } catch { return null; }   // gone or unreadable: not on the map
+      }));
+      for (const got of batch) {
+        if (!got) continue;
+        if (got.huge) { if (!usPaths.has(got.f)) semLer++; continue; }
+        notas.set(got.f, { ...got.note, base: inBase(got.f), a: served.has(got.f) });
+        if (!inBase(got.f)) watched.push([got.abs, got.note.sig]);
+      }
+      await breath();
+    }
+    for (const f of cache.keys()) if (!notas.has(f)) cache.delete(f);
+    // only what is inside the root, as a path from it; a drive or share of another system is dropped, never shortened
+    const rootPath = (f) => {
+      if (!path.isAbsolute(f) && /^[A-Za-z]:|^[\\/]{2}/.test(f)) return null;
+      const abs = path.resolve(ROOT, f);
+      return inside(ROOT, abs) ? path.relative(ROOT, abs).replace(/\\/g, '/') : null;
+    };
+    const paths = new Map();
+    const caminho = (n) => {
+      if (!n.source_file) return null;
+      let f = String(n.source_file).replace(/\\/g, '/');
+      // in a merged graph source_file is relative to the sub-repository named by `repo`
+      const repo = n.repo && n.repo !== '_root' ? n.repo.replace(/__/g, '/') + '/' : '';
+      // already prefixed, unless the sub-repository has a folder of its own name, which git knows
+      if (repo && !path.isAbsolute(f) && (!f.startsWith(repo) || listed.get(repo.slice(0, -1))?.has(repo + f))) f = repo + f;
+      if (!paths.has(f)) paths.set(f, rootPath(f));
+      return paths.get(f);
+    };
+    // code: outside the base, seen by git, and no link on the way to it
+    const plain = new Map(), entra = (f) => {
+      if (!plain.has(f)) { const abs = path.join(ROOT, f); plain.set(f, !inBase(f) && gitSees(f) && ours(path.dirname(abs)) && !isJunction(abs)); }
+      return plain.get(f);
+    };
+    const found = new Map(), isFile = (f) => {   // many USs name the same file
+      if (!found.has(f)) { try { const abs = path.join(ROOT, f); found.set(f, insideProject(abs) && fs.statSync(abs).isFile()); } catch { found.set(f, false); } }
+      return found.get(f);
+    };
+    const noteOf = new Map(st.nodes.filter(n => n.tipo === 'us').map(n => [relSafe(n.arq), n]));
+    const tocados = [], codigo = new Set();
+    for (const u of cards) for (const raw of noteOf.get(u.caminho)?.tocados || []) {
+      const f = rootPath(raw);
+      if (!f) continue;
+      tocados.push([u.caminho, f]);   // a line only reaches a star, so an ignored or missing path draws nothing
+      if (!f.endsWith('.md') && entra(f) && isFile(f)) codigo.add(f);
+    }
+    await breath();
+    const toca = st.impacto ? [...st.impacto.all.values()].flatMap(t => [...t.ids].map(id => [t.no.source_file, id])) : [];
+    const result = await brainData({ projeto: data.projeto, grafo: data.grafo.situacao, subRepos: repos, us: data.us, epicos: data.epicos, notas, semLer,
+      nos: st.impacto ? st.impacto.graph.nos : new Map(), arestas: st.impacto ? st.impacto.graph.arestas : [], caminho, entra, codigo, toca, tocados, texto: brainName }, breath);
+    return { body: brainBody(result), watched, lidos };
+  };
+};
+
 const startPanel = async (port) => {
   const http = (await import('node:http')).default;
   const rootId = sha1(process.platform === 'win32' ? ROOT.toLowerCase() : ROOT).slice(0, 12);
@@ -3362,6 +3672,8 @@ const startPanel = async (port) => {
         body = JSON.stringify({ versao: version, ...data }); etag = '"' + sha1(body) + '"';
         for (const c of clients) c.write(event('mudou'));
       }
+      // US-151: the text of Contexto is not in the gate, so Cérebro is told after every full computation; its `marca` says if it changed.
+      if (completo) for (const c of clients) c.write('event: cerebro\ndata: {}\n\n');
     } catch (e) {
       failedAt = performance.now();   // tried again later even if no file changes (see `due`); the same message is printed once
       const why = scrub(e.message);
@@ -3400,6 +3712,18 @@ const startPanel = async (port) => {
     if (history && history.git === gitSeen) return history.promise;
     const asked = history = { git: gitSeen, promise: conclusionLog() };
     asked.promise.then(found => { if (!found && history === asked) history = null; });   // a failure is tried again
+    return asked.promise;
+  };
+  // US-151: Cérebro is computed only when asked; two requests share the computation and a failure is not kept. The key is
+  // the signature the panel watches, the state computed from it and what the last reading asked to have watched.
+  const readBrain = brainReader();
+  let brain = null, brains = 0;
+  const unchanged = ([p, sig]) => brainStamp(p) === sig;
+  const cerebro = () => {
+    if (brain && brain.seen === seen && brain.st === last.st && brain.watched.every(unchanged)) return brain.promise;
+    const asked = brain = { seen, st: last.st, watched: [], conta: ++brains };
+    asked.promise = readBrain(last).then(r => { asked.watched = r.watched; return { ...r, conta: asked.conta }; });
+    asked.promise.catch(() => { if (brain === asked) brain = null; });
     return asked.promise;
   };
   const roadmap = async () => {
@@ -3462,6 +3786,8 @@ const startPanel = async (port) => {
 
   const send = (res, status, type, data, extra = {}) => { res.writeHead(status, { ...PANEL_HEADERS, ...(type ? { 'Content-Type': type } : {}), ...extra }); res.end(data); };
   const JSON_TYPE = 'application/json; charset=utf-8', NO_STORE = { 'Cache-Control': 'no-store' };
+  // The first screen goes out before the graph and the base are computed; a moment after that answer, they are.
+  const completeLater = () => setTimeout(() => { if (partial) recompute(panelSignature(gitDirs)); }, 100);
   const handle = (req, res) => {
     const q = req.url.indexOf('?'), route = q < 0 ? req.url : req.url.slice(0, q);
     const api = route.startsWith('/api/'), cache = api ? NO_STORE : {};
@@ -3495,8 +3821,8 @@ const startPanel = async (port) => {
     if (route === '/api/estado') {
       refresh();
       if (!last) return noState();
-      // The first screen goes out before the graph and the base are computed; a moment later, so an open US page is served too.
-      if (partial) res.on('finish', () => setTimeout(() => { if (partial) recompute(panelSignature(gitDirs)); }, 100));
+      // a moment later, so an open US page is served too
+      if (partial) res.on('finish', completeLater);
       const extra = { ETag: etag, 'X-Marvin-Lidos': String(reread) };
       if (req.headers['if-none-match'] === etag) return send(res, 304, null, undefined, { ...cache, ...extra });
       return json(body, extra);
@@ -3519,6 +3845,21 @@ const startPanel = async (port) => {
       roadmap().then(data => { if (open()) json(JSON.stringify(data)); }).catch(e => {
         console.error('painel: não foi possível montar o roadmap' + (/^[A-Z]+$/.test(e && e.code) ? ' (' + e.code + ')' : ''));
         if (open()) fail(500, 'interno', 'não foi possível montar o roadmap');
+      });
+      return;
+    }
+    if (route === '/api/cerebro') {
+      refresh();
+      if (!last) return noState();
+      if (partial) {   // no map without the graph: say so, and the `cerebro` event tells when to ask again
+        res.on('finish', completeLater);
+        return json(brainBody({ situacao: 'calculando', grafo: null, nucleos: [], estrelas: [], ligacoes: [], cortes: { us: 0, notas: 0, codigo: 0 } }));
+      }
+      const open = () => !res.destroyed && !res.writableEnded;
+      // which computation answered and how many notes it had to read
+      cerebro().then(r => { if (open()) json(r.body, { 'X-Marvin-Conta': String(r.conta), 'X-Marvin-Lidos': String(r.lidos) }); }).catch(e => {
+        console.error('painel: não foi possível montar o Cérebro' + (/^[A-Z]+$/.test(e && e.code) ? ' (' + e.code + ')' : ''));
+        if (open()) fail(500, 'interno', 'não foi possível montar o Cérebro');
       });
       return;
     }
@@ -3605,7 +3946,7 @@ if (hasFlag('--painel')) {
     info(`--dry-run: o painel escutaria em http://127.0.0.1:${port}/ (só leitura)`);
     const base = path.relative(ROOT, DOCS).replace(/\\/g, '/');
     info('observaria: os .md de ' + (base || '.') + ', AGENTS.md, CLAUDE.md, .claude/agents, .claude/commands, .claude/skills, graphify-out/graph.json, '
-      + base + '/.local/disponibilidade.json, ' + base + '/Contexto/IA.md, o git e o histórico do git');
+      + base + '/.local/disponibilidade.json, ' + base + '/Contexto/IA.md, o git e o histórico do git, e os outros .md que o git lista');
     info('e, com uma aba aberta, os registros do Claude Code deste projeto (só leitura; nenhum conteúdo vai para a tela), inclusive para o custo');
     process.exit(0);
   }
@@ -7691,6 +8032,7 @@ function panelHtml() {
     <a class="nav" href="#/ias" data-aba="ias"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8zM10 4v4M14 4v4M10 16v4M14 16v4M4 10h4M4 14h4M16 10h4M16 14h4"/></svg><span class="dica">IAs</span></a>
     <a class="nav" href="#/custos" data-aba="custos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M16 7.5C15 6 9 5.5 8.5 8.5S16 12 15.8 15.5 9 18.5 7.5 16"/></svg><span class="dica">Custos</span></a>
     <a class="nav" href="#/escritorio" data-aba="escritorio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v16M3 21h18M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></svg><span class="dica">Escritório</span></a>
+    <a class="nav" href="#/cerebro" data-aba="cerebro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7a2 2 0 1 0 0-.01M18 6a2 2 0 1 0 0-.01M12 14a2.5 2.5 0 1 0 0-.01M6 19a1.5 1.5 0 1 0 0-.01M19 18a2 2 0 1 0 0-.01M7.5 8.5l3 4M16.5 7.5l-3 4.5M7 18l3.5-3M17 17l-3-2"/></svg><span class="dica">Cérebro</span></a>
     <a class="nav" href="#/alertas" data-aba="alertas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg><span class="dica">Alertas</span><span class="bolha" id="n-alertas">…</span></a>
   </nav>
   <span class="espaco"></span>
@@ -8521,6 +8863,37 @@ html:has(.v-roadmap){scrollbar-gutter:stable}
   .minis.road .mini2{flex-direction:row;align-items:center;gap:8px;padding:9px 12px 9px 9px}
   .pe-sel{margin:12px 12px 0}
 }
+
+/* US-151: Cérebro. The sky is dark in both themes. */
+.v-cerebro .tit .olho{font-size:13px;font-weight:600}
+.v-cerebro .tit h1 em{color:var(--azul-t)}
+.mini2.cz-num{padding:9px 16px}
+.mini2.cz-num b{font-size:14px;font-weight:700}
+.cz-ceu{--v1:#fff;--v2:#c9cbe8;position:relative;height:clamp(560px,calc(100vh - 190px),820px);border-radius:22px;overflow:hidden;box-shadow:var(--sombra);color:var(--v1);background:radial-gradient(90% 60% at 34% 112%,rgba(255,146,72,.38),transparent 62%),linear-gradient(180deg,#11123a,#221c5e 58%,#4a2a72)}
+[data-tema=escuro] .cz-ceu{background:radial-gradient(80% 46% at 34% 114%,rgba(255,146,72,.24),transparent 62%),linear-gradient(180deg,#06060c,#0b0a1a 60%,#1b1030)}
+.cz-ceu canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}.cz-ceu canvas.cz-mao{cursor:pointer}
+.cz-ceu button,.cz-ceu input{font:inherit;color:inherit}
+.cz-topo{position:absolute;left:18px;top:16px;right:374px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;pointer-events:none}.cz-topo>*{pointer-events:auto}
+.cz-vd{background:rgba(8,8,26,.72);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(8px)}
+.cz-busca{border-radius:99px;padding:7px 15px;width:210px;font-size:13px}.cz-busca::placeholder{color:var(--v2);opacity:1}
+.cz-fil{display:flex;border-radius:99px;padding:3px}.cz-fil button{border:0;background:none;border-radius:99px;padding:5px 13px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--v2)}.cz-fil button[aria-pressed=true]{background:#fff;color:#14183a}
+.cz-mig{position:absolute;left:18px;top:64px;display:flex;gap:4px;align-items:center;font-size:12.5px;font-weight:600;color:var(--v2)}.cz-mig a{padding:4px 6px;border-radius:8px;color:var(--v2);text-decoration:underline;text-underline-offset:3px}
+.cz-zoom{position:absolute;right:374px;bottom:16px;display:flex;flex-direction:column;border-radius:14px;overflow:hidden}.cz-zoom button{width:38px;height:36px;border:0;background:none;cursor:pointer;font-size:17px}.cz-zoom button+button{border-top:1px solid rgba(255,255,255,.14)}
+.cz-leg{position:absolute;left:18px;bottom:14px;display:flex;gap:4px 14px;flex-wrap:wrap;font-size:12px;color:var(--v2);max-width:calc(100% - 450px);pointer-events:none}.cz-leg span{display:flex;gap:6px;align-items:center}.cz-leg svg{width:14px;height:14px}
+.cz-pnl{position:absolute;right:14px;top:14px;bottom:14px;width:342px;border-radius:18px;padding:18px;overflow:auto;overflow-anchor:none;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent}
+.cz-pnl h2{font:400 22px/1.2 var(--serifa);letter-spacing:0;margin:2px 0 8px}.cz-pnl h3{font-size:12.5px;color:var(--v2);margin:16px 0 4px;display:flex;justify-content:space-between}.cz-pnl p{font-size:13px;color:var(--v2)}
+.cz-pnl .cz-ol{font-size:12px;font-weight:600;color:var(--v2);display:flex;gap:7px;align-items:center}.cz-pt{width:10px;height:10px;border-radius:50%;flex:none}
+.cz-pnl .cz-cam{font:12px/1.4 var(--mono);margin:-4px 0 8px}.cz-pnl .cz-solta{margin-top:14px}
+.cz-acoes{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.cz-pnl .cz-acoes a{color:var(--v1);font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.cz-pnl li a{display:flex;gap:10px;align-items:center;border-radius:10px;padding:7px 8px;margin:0 -8px;width:calc(100% + 16px);font-size:13px;line-height:1.35}.cz-pnl li a:hover{background:rgba(255,255,255,.11)}.cz-pnl li .cz-x{flex:1;min-width:0}.cz-pnl li small{color:var(--v2);font-size:12px;white-space:nowrap}
+.cz-pnl .cz-bar{display:block;height:4px;border-radius:4px;background:rgba(255,255,255,.16);margin-top:5px;overflow:hidden}.cz-pnl .cz-bar i{display:block;height:100%;border-radius:4px}
+.cz-est{display:inline-block;border-radius:99px;padding:3px 11px;font-size:12px;font-weight:650;background:rgba(255,255,255,.14)}.cz-pnl .cz-mais{border:0;margin-top:6px;cursor:pointer}
+.cz-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.cz-nums div{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px 10px;font-size:12px;color:var(--v2);line-height:1.3}.cz-nums b{display:block;font:400 21px/1.15 var(--serifa);color:#fff}
+.cz-ceu :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.cz-ceu.cz-lendo{display:grid;place-items:center;padding:24px;height:clamp(560px,calc(100vh - 190px),820px);color:var(--v2)}
+.nota-c.cz-pe{max-width:92ch}
+@media (max-width:980px){.cz-topo{right:18px}.cz-ceu{height:auto;padding-top:520px}.cz-ceu canvas{height:520px}.cz-pnl{position:static;width:auto;border-radius:0;border-width:1px 0 0;max-height:none}.cz-zoom{right:14px;bottom:auto;top:400px}.cz-leg{bottom:auto;top:470px;max-width:calc(100% - 80px)}}
+@media (max-width:719px){.cz-topo{left:12px;right:12px;gap:8px}.cz-busca{width:100%}.cz-mig{left:12px;top:104px}.cz-leg{left:12px;gap:2px 10px}.v-cerebro .tit{flex-direction:column;align-items:flex-start}.v-cerebro .tit .dir{margin-left:0;justify-content:center}.v-cerebro .cz-num{flex:none;padding:9px 16px}}
 @media (prefers-reduced-motion:no-preference){.inicio a,.nav{transition:background .15s,border-color .15s}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none !important;animation:none !important;scroll-behavior:auto !important}}`;
 }
@@ -9925,7 +10298,7 @@ function panelClient() {
   function graphAge(idade) { return idade === null || idade === undefined ? 'grafo sem data' : idade === 0 ? 'grafo de hoje' : 'grafo com ' + plural(idade, 'dia', 'dias'); }
 
   const backTarget = () => ui.lastList || '#/inicio';
-  const backName = () => ([['#/quadro', 'Quadro'], ['#/roadmap', 'Roadmap'], ['#/epicos', 'Épicos'], ['#/alertas', 'Alertas'], ['#/voce', 'Esperando você'], ['#/escritorio', 'Escritório'], ['#/equipe', 'Equipe'], ['#/ias', 'IAs'], ['#/custos', 'Custos'], ['#/contexto', 'Contexto']].find(([prefix]) => backTarget().startsWith(prefix)) || [0, 'Início'])[1];
+  const backName = () => ([['#/quadro', 'Quadro'], ['#/roadmap', 'Roadmap'], ['#/epicos', 'Épicos'], ['#/alertas', 'Alertas'], ['#/voce', 'Esperando você'], ['#/escritorio', 'Escritório'], ['#/equipe', 'Equipe'], ['#/ias', 'IAs'], ['#/custos', 'Custos'], ['#/contexto', 'Contexto'], ['#/cerebro', 'Cérebro']].find(([prefix]) => backTarget().startsWith(prefix)) || [0, 'Início'])[1];
   // "Espera" and "Próximo passo": one short card each.
   const callOut = (k, color, ic, label, text) => ({
     k, sig: text, flash: true,
@@ -10494,6 +10867,121 @@ function panelClient() {
     const measured = done.filter(u => count.get(usNumber(u.id)) === 1 && cost.has(usNumber(u.id)));
     return measured.length ? { media: measured.reduce((t, u) => t + cost.get(usNumber(u.id)), 0) / measured.length, k: measured.length, n: done.length } : null;
   }
+  // ----- Cérebro (US-151): the map of the project as a sky -----
+  const EPIC_COLORS = ['roxo', 'ceu', 'magenta', 'verde', 'ambar', 'azul', 'orquidea', 'ardosia', 'petro'];
+  // The sky is dark in both themes: the dark tone of each colour class.
+  const SKY = { roxo: '#a78bfa', ceu: '#5bbcf5', magenta: '#ff9cc9', verde: '#3dd6a0', ambar: '#ffc53d', azul: '#7d97ff', orquidea: '#dda3ee', ardosia: '#a9b7da', petro: '#5cc9cf', cinza: '#8b8ba0' };
+  function coreColor(core, epicos) {
+    if (core.tipo === 'codigo') return '#ffffff';
+    if (core.tipo === 'base') return '#c3c3d8';
+    const i = core.tipo === 'epico' ? epicos.findIndex(e => e.chave === core.k) : -1;
+    return SKY[i < 0 ? 'cinza' : EPIC_COLORS[i % EPIC_COLORS.length]];
+  }
+  // Half an emoji from a hand-written graph or name would make encodeURIComponent throw.
+  const wellFormed = text => text.replace(/\p{Surrogate}/gu, '\ufffd');
+  // The answer of /api/cerebro as objects: each star knows its core and its neighbours.
+  function skyModel(resposta, epicos) {
+    const cores = resposta.nucleos.map((n, i) => ({ ...n, k: wellFormed(n.k), i, cor: coreColor(n, epicos), m: [] }));
+    const stars = resposta.estrelas.map((s, i) => ({ ...s, k: wellFormed(s.k), i, vai: [], vem: [] }));
+    for (const s of stars) cores[s.c].m.push(s);
+    const pairs = new Map();
+    for (const [a, b, t] of resposta.ligacoes) {
+      stars[a].vai.push([stars[b], t]);
+      stars[b].vem.push([stars[a], t]);
+      const x = Math.min(stars[a].c, stars[b].c), y = Math.max(stars[a].c, stars[b].c);
+      if (x !== y) pairs.set(x + ' ' + y, (pairs.get(x + ' ' + y) || 0) + 1);
+    }
+    for (const s of stars) s.g = s.vai.length + s.vem.length;
+    const feixes = [...pairs].map(([key, n]) => [...key.split(' ').map(i => cores[i]), n]);
+    return { cores, stars, byK: new Map(stars.map(s => [s.k, s])), links: resposta.ligacoes.length, feixes };
+  }
+  // Deterministic sky: the first core in the middle, the others around, the bigger ones apart. Sets x, y, r and hx, hy of each star.
+  function skyLayout(cores, ratio) {
+    const wide = Math.max(.62, Math.min(1.9, ratio || 1));
+    cores.forEach((c, i) => { c.r = (15 + Math.sqrt(c.m.length) * 8.4) * (i ? 1 : .86); c.x = c.y = 0; });
+    const rest = cores.slice(1).sort((a, b) => b.m.length - a.m.length), around = [];
+    for (let i = 0, j = rest.length - 1; i <= j; i++, j--) { around.push(rest[i]); if (j !== i) around.push(rest[j]); }
+    around.forEach((c, i) => {
+      const a = i / around.length * Math.PI * 2 - 1.2;
+      c.x = Math.cos(a) * 255 * wide;
+      c.y = Math.sin(a) * 255;
+    });
+    // with more than eleven cores every pair pulling at full strength would crush them
+    const pull = Math.min(1, 10 / Math.max(1, cores.length - 1));
+    const pairs = fn => { for (let i = 0; i < cores.length; i++) for (let j = i + 1; j < cores.length; j++) fn(cores[i], cores[j], i, j); };
+    for (let n = 0; n < 420; n++) pairs((a, b, i) => {
+      let dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 1, min = a.r + b.r + 34, push = d < min ? (min - d) * .32 : 0;
+      dx /= d;
+      dy /= d;
+      const f = push || -(d - min) * (wide > 1 ? .0004 + .0024 * dy * dy : .0024) * pull, move = i ? 1 : 0;
+      a.x -= dx * f * move;
+      a.y -= dy * f * move;
+      b.x += dx * f * (move ? 1 : 2);
+      b.y += dy * f * (move ? 1 : 2);
+    });
+    // what the forces left on top of each other comes apart
+    for (let n = 0, moved = true; moved && n < 500; n++) {
+      moved = false;
+      pairs((a, b, i, j) => {
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r - 12;
+        if (d >= min) return;
+        moved = true;
+        const ux = d ? dx / d : Math.cos(j), uy = d ? dy / d : Math.sin(j), by = min + 2 - d, share = i ? .5 : 1;
+        a.x -= ux * by * (1 - share);
+        a.y -= uy * by * (1 - share);
+        b.x += ux * by * share;
+        b.y += uy * by * share;
+      });
+    }
+    cores.forEach((c, ci) => {
+      c.m.sort((a, b) => (b.t === 'arq') - (a.t === 'arq') || b.g - a.g || a.i - b.i).forEach((s, i, all) => {
+        const r = 11 + (c.r - 11) * Math.sqrt((i + .6) / all.length), a = i * 2.39996 + ci;
+        s.hx = c.x + Math.cos(a) * r;
+        s.hy = c.y + Math.sin(a) * r;
+      });
+    });
+  }
+  // The selected star: who points to it on one side, what it points to on the other. A neighbour in both stays on the right.
+  function skySides(star, visible, max) {
+    const pick = list => list.map(x => x[0]).filter(visible).sort((a, b) => b.g - a.g);
+    const vai = pick(star.vai), right = new Set(vai), vem = pick(star.vem).filter(s => !right.has(s));
+    return { vem: vem.slice(0, max), vai: vai.slice(0, max), maisVem: Math.max(0, vem.length - max), maisVai: Math.max(0, vai.length - max) };
+  }
+  // Search by number, name and path, with no difference of case or accent.
+  function skyMatch(star, text) {
+    const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return !text.trim() || plain([star.id, star.n, star.f].filter(Boolean).join(' ')).includes(plain(text.trim()));
+  }
+  // Which names have room: a box gives way to one that came before and stayed.
+  function labelsThatFit(boxes) { return covered(boxes).map(hit => !hit); }
+  // What the address points at: a star, a core (the epics have their own prefix, their key may repeat a fixed one) or nothing.
+  function skyFind(model, key) {
+    if (!key) return {};
+    if (key.startsWith('nucleo:')) {
+      const rest = key.slice(7), epic = rest.startsWith('epico:');
+      const core = model.cores.find(c => (c.tipo === 'epico') === epic && c.k === (epic ? rest.slice(6) : rest));
+      return core ? { core } : { missing: true };
+    }
+    const star = model.byK.get(key);
+    return star ? { star } : { missing: true };
+  }
+  const coreKey = core => 'nucleo:' + (core.tipo === 'epico' ? 'epico:' : '') + core.k;
+  // What stays selected when new data arrives: the same, else the core it was in, else the whole map (null).
+  function skyFallback(key, before, after) {
+    if (!key || !skyFind(after, key).missing) return key;
+    const old = skyFind(before, key);
+    if (old.missing) return key;   // never there: the screen says so
+    if (!old.star) return null;
+    const core = coreKey(before.cores[old.star.c]);
+    return skyFind(after, core).missing ? null : core;
+  }
+  function brainHref(key) {
+    if (!key) return '#/cerebro';
+    const prefix = /^nucleo:(epico:)?/.exec(key);
+    const encode = text => encodeURIComponent(wellFormed(text));
+    return '#/cerebro/' + (prefix ? prefix[0] + encode(key.slice(prefix[0].length)) : encode(key));
+  }
   // pure:end
 
   // Screen tables: colours, icons and the names the people carry on screen.
@@ -10501,7 +10989,6 @@ function panelClient() {
   const roleColor = p => (ROLE_COLORS.find(([re]) => re.test(String(p).toLowerCase())) || [0, 'cinza'])[1];
   const STATE_COLORS = { ativa: 'azul', refinada: 'roxo', pausada: 'cinza', anotada: 'ceu', concluida: 'verde', cancelada: 'cinza' };
   const STATE_TITLES = { ativa: 'Em andamento', refinada: 'Na fila', pausada: 'Pausada', anotada: 'Anotada', concluida: 'Concluída', cancelada: 'Cancelada' };
-  const EPIC_COLORS = ['roxo', 'ceu', 'magenta', 'verde', 'ambar', 'azul', 'orquidea', 'ardosia', 'petro'];
   const ICONS = {
     play: 'M8 5l11 7-11 7z', fila: 'M4 6h16M4 12h16M4 18h10', pausa: 'M9 5v14M15 5v14', voce: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
     ok: 'M5 12.5l4.5 4.5L19 7.5', quadro: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z', epicos: 'M12 3 3 8l9 5 9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5',
@@ -11511,8 +11998,8 @@ function panelClient() {
 
   // ---------- context, team and AIs (US-151) ----------
   // What a screen asks for besides the state, only while it is open.
-  const NEEDS = { equipe: ['custos'], ias: ['ias', 'custos'], custos: ['custos', 'roadmap'], roadmap: ['roadmap'] };
-  const extra = { ias: { data: null, seq: 0, error: false }, custos: { data: null, seq: 0, error: false }, roadmap: { data: null, seq: 0, error: false } };
+  const NEEDS = { equipe: ['custos'], ias: ['ias', 'custos'], custos: ['custos', 'roadmap'], roadmap: ['roadmap'], cerebro: ['cerebro'] };
+  const extra = { ias: { data: null, seq: 0, error: false }, custos: { data: null, seq: 0, error: false }, roadmap: { data: null, seq: 0, error: false }, cerebro: { data: null, seq: 0, error: false } };
   async function loadExtra(name) {
     const x = extra[name], seq = ++x.seq;
     try {
@@ -12350,6 +12837,650 @@ function panelClient() {
     ], live);
   }
 
+  // ---------- Cérebro (US-151) ----------
+  // What the screen remembers lives here, outside the DOM: the canvas, the search box and the side panel are built once.
+  const brain = { model: null, marca: null, epicos: null, grafo: null, cuts: null, sel: undefined, found: {}, near: new Set(), rest: [0, 0], q: '', show: { us: true, nota: true, fn: true },
+    free: false, cam: { x: 0, y: 0, k: 1 }, goal: { x: 0, y: 0, k: 1 }, focus: 0, hov: null, drag: null, boxes: [], dom: null, cv: null, ctx: null, shot: null,
+    W: 0, H: 0, vw: 0, dp: 1, raf: 0, last: 0, beat: 0, stale: true, snap: true };
+  const brainKind = s => s.t === 'arq' ? 'fn' : s.t;
+  const brainShows = s => brain.show[brainKind(s)];
+  const brainLive = () => route.view === 'cerebro' && !!brain.model && !!brain.cv && brain.cv.isConnected && !document.hidden;
+  const shorten = (text, n) => text.length > n ? text.slice(0, n - 1).trimEnd() + '…' : text;
+  const starName = s => (s.id ? s.id + ' · ' : '') + s.n;
+  const starCore = s => brain.model.cores[s.c];
+  const mostLinked = list => [...list].sort((a, b) => b.g - a.g);
+
+  // The colour of an epic is its place in this list: a change there asks for a new model too.
+  const brainEpics = () => JSON.stringify(data.epicos.map(e => e.chave));
+  // A new answer: who is already on the sky stays where it is and slides to the new place.
+  function brainTake(answer) {
+    const before = brain.model, model = skyModel(answer, data.epicos);
+    for (const c of model.cores) if (c.tipo === 'epico') c.nome = usName(c.nome);
+    for (const s of model.stars) {
+      if (s.t === 'us') s.n = usName(s.n);
+      const old = before && before.byK.get(s.k);
+      if (old) { s.x = old.x; s.y = old.y; s.o = old.o; }
+    }
+    Object.assign(brain, { model, marca: answer.marca, epicos: brainEpics(), grafo: answer.grafo, cuts: answer.cortes, hov: null, boxes: [], stale: true });
+    const next = before ? skyFallback(route.key, before, model) : route.key;
+    if (next === route.key) return;
+    brainAddress(next);
+    announce('O item selecionado saiu do mapa.');
+    brain.sel = next;
+    brain.free = false;
+    if (brain.dom) brain.dom.pnl.scrollTop = 0;
+  }
+  // Changes what is selected without a new entry in the history.
+  function brainAddress(key) {
+    history.replaceState(null, '', brainHref(key));
+    hash = location.hash;
+    route = { view: 'cerebro', key };
+  }
+
+  // ----- where things go -----
+  function brainArrange() {
+    const cv = brain.cv, rect = cv.getBoundingClientRect(), W = rect.width, H = rect.height;
+    if (!W || !H) return;
+    const dp = Math.min(2, window.devicePixelRatio || 1);
+    Object.assign(brain, { W, H, dp, vw: window.innerWidth > 980 ? W - 356 : W, shot: null, stale: false });   // the panel covers 356px of a wide sky
+    if (cv.width !== Math.round(W * dp) || cv.height !== Math.round(H * dp)) { cv.width = Math.round(W * dp); cv.height = Math.round(H * dp); }
+    skyLayout(brain.model.cores, brain.vw / H);
+    brainAim();
+    for (const s of brain.model.stars) {
+      if (brain.snap || s.x === undefined) { s.x = s.tx; s.y = s.ty; }
+      if (brain.snap || s.o === undefined) s.o = brainAlpha(s);
+    }
+    if (brain.snap) {
+      brain.focus = brain.found.star ? 1 : 0;
+      if (!brain.free) brain.cam = { ...brain.goal };
+      brain.snap = false;
+    }
+  }
+  // Top and bottom of where the neighbours of a star may sit: under the trail, above the hints and the legend.
+  function brainBand() {
+    const width = window.innerWidth;
+    if (width > 980) return [123, brain.H - 67];
+    return [width > 719 ? 100 : 140, brain.H - 88];
+  }
+  // Where each star goes and, unless the user holds the camera, what it frames.
+  function brainAim() {
+    const { model, vw, H } = brain, found = brain.found = skyFind(model, brain.sel);
+    for (const s of model.stars) { s.tx = s.hx; s.ty = s.hy; s.lado = 0; }
+    brain.near = new Set();
+    brain.rest = [0, 0];
+    let aim;
+    if (found.star) {
+      const sel = found.star, [top, bottom] = brainBand();
+      const sides = skySides(sel, brainShows, Math.max(0, Math.min(vw < 560 ? 8 : 13, Math.floor((bottom - top) / 27))));
+      const put = (list, side) => {
+        const half = Math.min((bottom - top) / 2, list.length * 17);
+        list.forEach((s, i) => {
+          const y = list.length < 2 ? 0 : -half + 2 * half * i / (list.length - 1);
+          s.tx = sel.hx + side * Math.sqrt(Math.max(.12, 1 - (y / (H / 2 - 50)) ** 2)) * Math.min(vw * .2, 170);
+          s.ty = sel.hy + y;
+          s.lado = side;
+        });
+      };
+      put(sides.vem, -1);
+      put(sides.vai, 1);
+      brain.rest = [sides.maisVem, sides.maisVai];
+      for (const [s] of sel.vai.concat(sel.vem)) brain.near.add(s);
+      aim = { x: sel.hx, y: sel.hy + H / 2 + 14 - (top + bottom) / 2, k: 1 };   // the star in the middle of the band
+    } else if (found.core) {
+      const c = found.core;
+      aim = { x: c.x, y: c.y, k: Math.max(.05, Math.min(4, Math.min(vw, H - 120) / (c.r * 2 + 50))) };
+    } else {
+      let left = 1e9, top = 1e9, right = -1e9, bottom = -1e9;
+      for (const c of model.cores) { left = Math.min(left, c.x - c.r); right = Math.max(right, c.x + c.r); top = Math.min(top, c.y - c.r); bottom = Math.max(bottom, c.y + c.r + 22); }
+      const small = vw < 560, k = Math.max(.05, Math.min(2.4, (vw - 40) / (right - left), (H - (small ? 190 : 150)) / (bottom - top)));
+      aim = { x: (left + right) / 2, y: (top + bottom) / 2 - (small ? 22 / k : 0), k };
+    }
+    if (!brain.free) brain.goal = aim;
+  }
+  function brainAlpha(s) {
+    const { star, core } = brain.found;
+    if (!brainShows(s) && s !== star) return 0;
+    if (star) return s === star || s.lado ? 1 : brain.near.has(s) ? .2 : .07;
+    return (core && s.c !== core.i ? .16 : 1) * (s.hit ? 1 : .1);
+  }
+  // One step towards the goal (1 = all the way); false = nothing left to move.
+  function brainStep(e) {
+    let moving = false;
+    const near = (from, to, done) => {
+      if (e >= 1 || Math.abs(to - from) <= done) return to;
+      moving = true;
+      return from + (to - from) * e;
+    };
+    const { cam, goal } = brain;
+    cam.x = near(cam.x, goal.x, .15);
+    cam.y = near(cam.y, goal.y, .15);
+    cam.k = near(cam.k, goal.k, .002);
+    for (const s of brain.model.stars) {
+      s.x = near(s.x, s.tx, .1);
+      s.y = near(s.y, s.ty, .1);
+      s.o = near(s.o, brainAlpha(s), .01);
+    }
+    brain.focus = near(brain.focus, brain.found.star ? 1 : 0, .01);
+    return moving;
+  }
+
+  // ----- drawing -----
+  const rgba = (hex, a) => 'rgba(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(',') + ',' + a + ')';
+  const brainPx = (x, y) => [(x - brain.cam.x) * brain.cam.k + brain.vw / 2, (y - brain.cam.y) * brain.cam.k + brain.H / 2 + 14];
+  const brainSize = s => s.t === 'arq' ? 4.6 : 1.5 + Math.min(3.4, Math.sqrt(s.g) * .55);
+  const brainZoomed = () => Math.max(.5, Math.min(2.1, Math.sqrt(brain.cam.k)));
+  const brainDrawn = s => brainSize(s) * brainZoomed() * (s === brain.found.star ? 2.1 : s.lado ? 1.35 : 1);
+  const brainFont = (size, weight) => weight + ' ' + size + 'px "Segoe UI",system-ui,sans-serif';
+  function brainCircle(cx, x, y, r, how) { cx.beginPath(); cx.arc(x, y, r, 0, 7); cx[how](); }
+  function brainText(cx, text, x, y, align, a, size, weight) {
+    cx.font = brainFont(size, weight);
+    cx.textAlign = align;
+    cx.textBaseline = 'middle';
+    cx.lineJoin = 'round';
+    cx.lineWidth = 4;
+    cx.strokeStyle = 'rgba(12,11,34,' + .82 * a + ')';
+    cx.strokeText(text, x, y);
+    cx.fillStyle = rgba('#ffffff', a);
+    cx.fillText(text, x, y);
+  }
+  // The US in progress beats.
+  function brainBeat(cx, s, t) {
+    const [x, y] = brainPx(s.x, s.y), r = brainDrawn(s), p = calm.matches ? .5 : (Math.sin(t / 520) + 1) / 2;
+    cx.fillStyle = rgba('#ffffff', s.o);
+    brainCircle(cx, x, y, r * .75, 'fill');
+    cx.strokeStyle = rgba('#ffffff', s.o * (.75 - .6 * p));
+    cx.lineWidth = 1.5;
+    brainCircle(cx, x, y, r + 4 + 6 * p, 'stroke');
+  }
+  function brainPaint(cx, t, beats) {
+    const { model, W, H, dp, cam, focus, hov } = brain, { star, core } = brain.found;
+    cx.setTransform(dp, 0, 0, dp, 0, 0);
+    cx.clearRect(0, 0, W, H);
+    for (let i = 0; i < 170; i++) {   // the far stars of the background
+      const size = i % 9 ? 1 : 1.7;
+      cx.fillStyle = rgba('#ffffff', .1 + (i % 7) * .045);
+      cx.fillRect((i * 733.17) % W, (i * i * 37.7 + i * 91) % H, size, size);
+    }
+    cx.globalCompositeOperation = 'lighter';
+    for (const c of model.cores) {
+      const [x, y] = brainPx(c.x, c.y), r = c.r * cam.k * 1.3;
+      const a = (core && core !== c ? .25 : 1) * (1 - focus * .88) * (c.tipo === 'codigo' || c.tipo === 'base' ? .55 : 1);
+      const glow = cx.createRadialGradient(x, y, 0, x, y, r);
+      glow.addColorStop(0, rgba(c.cor, .5 * a));
+      glow.addColorStop(.16, rgba(c.cor, .2 * a));
+      glow.addColorStop(1, rgba(c.cor, 0));
+      cx.fillStyle = glow;
+      brainCircle(cx, x, y, r, 'fill');
+    }
+    // between two cores one line, thicker when more things join them
+    if (focus < .98) for (const [A, B, n] of model.feixes) {
+      const [x1, y1] = brainPx(A.x, A.y), [x2, y2] = brainPx(B.x, B.y), on = !core || core === A || core === B;
+      const o = (on ? core ? .5 : .2 : .03) * (1 - focus) * (brain.q ? .3 : 1), fade = cx.createLinearGradient(x1, y1, x2, y2);
+      fade.addColorStop(0, rgba(A.cor, o));
+      fade.addColorStop(1, rgba(B.cor, o));
+      cx.strokeStyle = fade;
+      cx.lineWidth = Math.min(7, .6 + Math.sqrt(n) * .55);
+      cx.beginPath();
+      cx.moveTo(x1, y1);
+      cx.quadraticCurveTo((x1 + x2) / 2 + (y2 - y1) * .12, (y1 + y2) / 2 - (x2 - x1) * .12, x2, y2);
+      cx.stroke();
+    }
+    for (const c of model.cores) {
+      const [x0, y0] = brainPx(c.x, c.y);
+      cx.lineWidth = .7;
+      for (const s of c.m) {
+        const o = (c.tipo === 'codigo' ? .07 : .2) * s.o * (1 - focus);
+        if (s.lado || s === star || o < .01) continue;
+        const [x, y] = brainPx(s.x, s.y);
+        cx.strokeStyle = rgba(c.cor, o);
+        cx.beginPath();
+        cx.moveTo(x0, y0);
+        cx.lineTo(x, y);
+        cx.stroke();
+      }
+    }
+    if (star) {
+      const [x0, y0] = brainPx(star.x, star.y);
+      for (const s of model.stars) {
+        if (!s.lado) continue;
+        const [x, y] = brainPx(s.x, s.y), fade = cx.createLinearGradient(x0, y0, x, y), a = (hov === s ? 1 : .62) * focus;
+        fade.addColorStop(0, rgba(starCore(star).cor, a));
+        fade.addColorStop(1, rgba(starCore(s).cor, a));
+        cx.strokeStyle = fade;
+        cx.lineWidth = hov === s ? 2.2 : 1.2;
+        cx.beginPath();
+        cx.moveTo(x0, y0);
+        cx.bezierCurveTo((x0 + x) / 2, y0, (x0 + x) / 2, y, x, y);
+        cx.stroke();
+      }
+    }
+    for (const s of model.stars) {
+      if (s.o < .02) continue;
+      const [x, y] = brainPx(s.x, s.y);
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      const color = starCore(s).cor, r = brainDrawn(s);
+      if (OPEN.includes(s.e)) {
+        cx.strokeStyle = rgba(color, s.o);
+        cx.lineWidth = 1.5;
+        brainCircle(cx, x, y, r + 1.2, 'stroke');
+        if (beats && s.e === 'ativa') brainBeat(cx, s, t);
+        continue;
+      }
+      const a = s.e === 'cancelada' ? .34 * s.o : s.o;
+      cx.fillStyle = rgba(color, .17 * a);
+      brainCircle(cx, x, y, r * 2.5, 'fill');
+      cx.fillStyle = rgba(color, .92 * a);
+      brainCircle(cx, x, y, r, 'fill');
+    }
+    for (const c of model.cores) {
+      const [x, y] = brainPx(c.x, c.y), a = (core && core !== c ? .3 : 1) * (1 - focus);
+      if (a < .02) continue;
+      cx.fillStyle = rgba('#ffffff', a);
+      brainCircle(cx, x, y, Math.min(7, 4.6 * brainZoomed()), 'fill');
+    }
+    cx.globalCompositeOperation = 'source-over';
+    brainLabels(cx);
+  }
+  function brainLabels(cx) {
+    const { model, vw, H, cam, goal, focus, hov } = brain, { star, core } = brain.found, small = vw < 560;
+    brain.boxes = [];
+    if (star) {
+      const max = small ? 15 : Math.floor((vw / 2 - Math.min(vw * .2, 170) - 24) / 6.6);
+      for (const s of model.stars) {
+        if (!s.lado) continue;
+        const [x, y] = brainPx(s.x, s.y), text = s.id ? small ? s.id : s.id + ' · ' + s.n : s.n;
+        brainText(cx, shorten(text, max), x + s.lado * (brainSize(s) * 2 + 8), y, s.lado < 0 ? 'right' : 'left', focus, small ? 11.5 : 12.5, hov === s ? 700 : 550);
+      }
+      const [x, y] = brainPx(star.x, star.y), foot = small ? H - 72 : window.innerWidth <= 980 ? H - 68 : H - 48;
+      brainText(cx, star.id || shorten(star.n, small ? 16 : 30), x, y + 26, 'center', focus, small ? 13 : 15, 700);
+      const more = n => n && !small ? ' · mais ' + n + ' na lista' : '';
+      const side = dir => model.stars.some(s => s.lado === dir);
+      if (side(-1)) brainText(cx, '← aponta para cá' + more(brain.rest[0]), vw * (small ? .22 : .24), foot, 'center', .85 * focus, small ? 11 : 12, 600);
+      if (side(1)) brainText(cx, (small ? 'aponta para →' : 'daqui aponta para →') + more(brain.rest[1]), vw * (small ? .62 : .76), foot, 'center', .85 * focus, small ? 11 : 12, 600);
+    } else if (core) {
+      cx.font = brainFont(11.5, 600);
+      const names = [];
+      for (const s of core.m) {
+        if (!brainShows(s) || s.o < .5) continue;
+        const [x, y] = brainPx(s.x, s.y), text = s.id ? s.id.replace('US-', '') : shorten(s.n, small ? 13 : 20);
+        const half = cx.measureText(text).width / 2 + 3, top = y + brainSize(s) * 1.6 + 3;
+        if (x - half >= 4 && x + half <= vw - 4) names.push({ text, x, left: x - half, right: x + half, top, bottom: top + 15 });
+      }
+      const fit = labelsThatFit(names);
+      names.forEach((b, i) => { if (fit[i]) brainText(cx, b.text, b.x, b.top + 8, 'center', .95, 11.5, 600); });
+    } else {
+      const size = small ? 11 : 13;
+      cx.font = brainFont(size, 650);
+      // the bigger cores speak first: a name that would cover one of theirs stays out
+      const names = [...model.cores].sort((a, b) => b.m.length - a.m.length).map(c => {
+        const [x, y] = brainPx(c.x, c.y), text = shorten(c.nome, small ? 16 : 26), half = cx.measureText(text).width / 2;
+        const at = Math.max(half + 5, Math.min(vw - half - 5, x)), above = c.y < goal.y - H * (small ? .1 : .2) / cam.k, level = y + (above ? -1 : 1) * (c.r * cam.k + (small ? 8 : 12));
+        return { core: c, text, x: at, y: level, left: at - half - 2, right: at + half + 2, top: level - size / 2 - 1, bottom: level + size / 2 + 1 };
+      });
+      const fit = labelsThatFit(names);
+      brain.boxes = names.filter((b, i) => fit[i]);
+      for (const b of brain.boxes) brainText(cx, b.text, b.x, b.y, 'center', 1 - focus, size, 650);
+    }
+    if (hov && !hov.lado && hov !== star && brainShows(hov)) {
+      const [x, y] = brainPx(hov.x, hov.y);
+      cx.strokeStyle = '#ffffff';
+      cx.lineWidth = 1.5;
+      brainCircle(cx, x, y, brainSize(hov) * 2 + 4, 'stroke');
+      brainText(cx, shorten(starName(hov), 46), Math.max(150, Math.min(vw - 150, x)), y - 18, 'center', 1, 13, 650);
+    }
+  }
+
+  // ----- the loop -----
+  // Nothing moving and a US in progress: the sky is painted once on the side and each beat copies that photo.
+  function brainPulse(t) {
+    const { cv, ctx, dp } = brain;
+    if (!brain.shot) {
+      brain.shot = h('canvas', { width: cv.width, height: cv.height });
+      brainPaint(brain.shot.getContext('2d'), t, false);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(brain.shot, 0, 0);
+    ctx.setTransform(dp, 0, 0, dp, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const s of brain.model.stars) if (s.e === 'ativa' && s.o >= .02) brainBeat(ctx, s, t);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // Arranges again when a new model or size asks for it, or a scrollbar came or went. false = nothing to draw on yet.
+  function brainSized() {
+    if (brain.stale || Math.abs(brain.cv.clientWidth - brain.W) > 1) brainArrange();
+    return !brain.stale;
+  }
+  // One loop at most; it ends when nothing moves and nothing beats.
+  function brainFrame(t) {
+    brain.raf = 0;
+    if (!brainLive()) return;
+    if (!brainSized()) return;
+    const moving = brainStep(1 - Math.exp(-Math.min(100, brain.last ? t - brain.last : 16) / 110));
+    brain.last = t;
+    const beating = brain.model.stars.some(s => s.e === 'ativa' && s.o > .5);
+    if (moving || !beating) { brain.shot = null; brainPaint(brain.ctx, t, true); }
+    else if (!brain.shot || t - brain.beat >= 83) { brain.beat = t; brainPulse(t); }   // 12 a second at most
+    if (moving || beating) brain.raf = requestAnimationFrame(brainFrame);
+    else brain.last = 0;
+  }
+  function brainStop() { cancelAnimationFrame(brain.raf); brain.raf = 0; brain.last = 0; }
+  function brainWake() {
+    if (!brainLive()) return;
+    brain.shot = null;
+    if (!brainSized()) return;
+    if (calm.matches) { brainStop(); brainStep(1); brainPaint(brain.ctx, 0, true); return; }
+    if (!brain.raf) brain.raf = requestAnimationFrame(brainFrame);
+  }
+  function brainResize() {
+    if (!brain.model || !brain.cv) return;
+    brain.stale = true;
+    brainWake();
+  }
+
+  // ----- pointer, keys and address -----
+  const brainGo = key => { location.hash = brainHref(key); };
+  // One level up: a star goes to its core, a core to the whole map.
+  function brainUp() {
+    if (brain.model && route.key) brainGo(brain.found.star ? coreKey(starCore(brain.found.star)) : null);
+  }
+  // Esc goes back one step: the search, then the star, then the core.
+  function brainEsc(e) {
+    if (brain.q) { e.preventDefault(); brainSearch(''); }
+    else if (route.key) { e.preventDefault(); brainUp(); }
+  }
+  function brainSearch(value) {
+    brain.q = value.trim();
+    // searching is about the whole map: what was selected goes, in the address too
+    if (brain.q && route.key) brainAddress(null);
+    if (brain.dom) brain.dom.pnl.scrollTop = 0;
+    render(false);
+  }
+  function brainHit(X, Y) {
+    const { star } = brain.found;
+    let best = null, d = 13;
+    for (const s of brain.model.stars) {
+      if (s.o < .12 || star && !s.lado && s !== star) continue;
+      const [x, y] = brainPx(s.x, s.y);
+      let off = Math.hypot(X - x, Y - y);
+      // beside the selected one the name is part of the star
+      if (s.lado && Math.abs(Y - y) < 11 && (X - x) * s.lado > -8 && (X - x) * s.lado < brain.vw * .3) off = 1;
+      if (off < d) { d = off; best = s; }
+    }
+    return best;
+  }
+  // The middle of a core or its name, only while the whole map is shown.
+  function brainHitCore(X, Y) {
+    if (brain.found.star || brain.found.core) return null;
+    const middle = brain.model.cores.find(c => { const [x, y] = brainPx(c.x, c.y); return Math.hypot(X - x, Y - y) < 14; });
+    if (middle) return middle;
+    const name = brain.boxes.find(b => X >= b.left - 6 && X <= b.right + 6 && Y >= b.top - 5 && Y <= b.bottom + 5);
+    return name ? name.core : null;
+  }
+  function brainClick(x, y) {
+    const named = brainHitCore(x, y);
+    if (named) return brainGo(coreKey(named));
+    const star = brainHit(x, y);
+    if (star) return star.k === route.key ? undefined : brainGo(star.k);
+    if (!brain.found.star && !brain.found.core) {
+      const core = brain.model.cores.find(c => { const [X, Y] = brainPx(c.x, c.y); return Math.hypot(X - x, Y - y) < c.r * brain.cam.k; });
+      if (core) return brainGo(coreKey(core));
+    }
+    brainUp();
+  }
+  // Every listener is on the canvas: none is left behind when the screen goes.
+  function brainPointer(cv) {
+    const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('pointerdown', e => {
+      if (!brain.model || e.button !== 0) return;
+      const [x, y] = at(e);
+      brain.drag = { x, y, cx: brain.cam.x, cy: brain.cam.y, far: false };
+      cv.setPointerCapture(e.pointerId);
+    });
+    cv.addEventListener('pointermove', e => {
+      if (!brain.model) return;
+      const [x, y] = at(e), drag = brain.drag;
+      if (drag) {
+        if (!drag.far && Math.hypot(x - drag.x, y - drag.y) <= 5) return;
+        drag.far = true;
+        if (e.pointerType === 'touch') return;   // a finger scrolls the page
+        brain.free = true;
+        brain.cam.x = brain.goal.x = drag.cx - (x - drag.x) / brain.cam.k;
+        brain.cam.y = brain.goal.y = drag.cy - (y - drag.y) / brain.cam.k;
+        brainWake();
+        return;
+      }
+      const core = brainHitCore(x, y), star = core ? null : brainHit(x, y);
+      cv.classList.toggle('cz-mao', !!(core || star));
+      if (star !== brain.hov) { brain.hov = star; brainWake(); }
+    });
+    cv.addEventListener('pointerup', e => {
+      const drag = brain.drag;
+      brain.drag = null;
+      if (!drag || drag.far) return;
+      const [x, y] = at(e);
+      if (x >= 0 && y >= 0 && x <= brain.W && y <= brain.H) brainClick(x, y);
+    });
+    cv.addEventListener('pointercancel', () => { brain.drag = null; });
+    cv.addEventListener('pointerleave', () => { if (brain.hov && !brain.drag) { brain.hov = null; brainWake(); } });
+  }
+  // + and − hold the camera; 0 gives it back.
+  function brainZoom(factor) {
+    if (!brain.model) return;
+    brain.free = !!factor;
+    if (factor) brain.goal = { ...brain.goal, k: Math.max(Math.min(.3, brain.goal.k), Math.min(6, brain.goal.k * factor)) };
+    else brainAim();
+    brainWake();
+  }
+
+  // ----- the side panel: the same map in words, so it also works from the keyboard -----
+  function brainDot(color) {
+    const dot = h('span', { class: 'cz-pt' });
+    dot.style.background = color;
+    dot.style.boxShadow = '0 0 9px ' + color;
+    return dot;
+  }
+  const brainLink = (key, color, name, note, bar) => h('li', null, h('a', { href: brainHref(key), 'data-f': key }, brainDot(color),
+    h('span', { class: 'cz-x' }, name, bar), note ? h('small', { text: note }) : null));
+  function brainRows(k, title, stars, note, max = 14) {
+    if (!stars.length) return null;
+    const open = 'cz:' + (brain.q ? 'q:' + brain.q : brain.sel || '') + ':' + k;
+    const rows = (ui.more[open] ? stars : stars.slice(0, max)).map(s => [s.k, starName(s), starCore(s).cor, note ? note(s) : '']);
+    return {
+      k: 'cz:l:' + k, sig: [open, title, stars.length, rows],
+      make: () => h('div', null, h('h3', null, h('span', { text: title }), h('span', { text: String(stars.length) })),
+        h('ul', null, rows.map(([key, name, color, said]) => brainLink(key, color, name, said))),
+        rows.length < stars.length ? h('button', {
+          type: 'button', class: 'cz-est cz-mais', 'data-f': 'mais', text: 'Mostrar mais ' + (stars.length - rows.length),
+          onclick: () => {
+            ui.more[open] = 1;
+            persist();
+            render(false);
+            const box = byKey('cz:l:' + k), link = box && box.querySelectorAll('a')[max];
+            if (link) { link.focus({ preventScroll: true }); link.scrollIntoView({ block: 'nearest' }); }
+          }
+        }) : null)
+    };
+  }
+  // A core says how many of its USs are done, or how many items it has; `said` replaces that.
+  function brainCores(k, title, list) {
+    if (!list.length) return null;
+    const rows = list.map(([c, said]) => {
+      const cards = c.m.filter(s => s.t === 'us' && s.e !== 'cancelada'), done = cards.filter(s => s.e === 'concluida').length;
+      return [coreKey(c), c.nome, c.cor, said || (cards.length ? done + ' de ' + cards.length + ' US' : plural(c.m.length, 'item', 'itens')), said || !cards.length ? null : 100 * done / cards.length];
+    });
+    return {
+      k: 'cz:l:' + k, sig: [title, rows],
+      make: () => h('div', null, h('h3', { text: title }), h('ul', null, rows.map(([key, name, color, note, pct]) => {
+        if (pct === null) return brainLink(key, color, name, note);
+        const done = h('i');
+        done.style.background = color;
+        done.style.width = pct + '%';
+        return brainLink(key, color, name, note, h('span', { class: 'cz-bar' }, done));
+      })))
+    };
+  }
+  function brainPanel() {
+    const model = brain.model, { star, core, missing } = brain.found;
+    const over = (text, color) => ({ k: 'cz:ol', sig: [text, color], make: () => h('p', { class: 'cz-ol' }, color ? brainDot(color) : null, text) });
+    const title = text => ({ k: 'cz:h2', sig: text, make: () => h('h2', { tabindex: '-1', 'data-f': 'titulo', text }) });
+    const say = (k, text, cls) => ({ k: 'cz:' + k, sig: text, make: () => h('p', { class: cls, text }) });
+    const numbers = list => ({ k: 'cz:nums', sig: list, make: () => h('div', { class: 'cz-nums' }, list.map(([n, text]) => h('div', null, h('b', { text: String(n) }), text))) });
+    const stateOf = s => STATE_TITLES[s] || s;
+    if (brain.q) {
+      const hits = mostLinked(model.stars.filter(s => brainShows(s) && s.hit));
+      return [over('Busca'), title(hits.length ? plural(hits.length, 'achado', 'achados') : 'Nada com esse nome'),
+        hits.length ? brainRows('busca', 'Do mais ligado ao menos', hits, s => s.g + ' lig.', 20) : say('nada', 'Tente um pedaço do nome, um número de US ou uma função.')];
+    }
+    if (star) {
+      const s = star, c = starCore(s), type = s.t === 'fn' ? s.n.endsWith('()') ? 'Função' : 'Símbolo' : { us: 'US', nota: 'Nota', arq: 'Arquivo' }[s.t];
+      const of = (list, kind) => mostLinked(list.filter(x => x[1] === kind).map(x => x[0]));
+      return [over(type + ' · ' + c.nome, c.cor), title(starName(s)),
+        s.f ? say('cam', s.f, 'cz-cam') : null,
+        s.t === 'us' || s.a ? {
+          k: 'cz:acoes', sig: [s.k, s.e, s.u, s.a],
+          make: () => h('p', { class: 'cz-acoes' }, s.e ? h('span', { class: 'cz-est', text: stateOf(s.e) }) : null,
+            s.t === 'us' ? h('a', { href: usHref(s.u), 'data-f': 'abrir', text: 'Abrir a US' }) : null,
+            s.a ? h('a', { href: '/api/arquivo?caminho=' + encodeURIComponent(wellFormed(s.f)), target: '_blank', rel: 'noopener', 'data-f': 'nota', text: 'Abrir a nota' }) : null)
+        } : null,
+        numbers([[s.vem.length, 'apontam para cá'], [s.vai.length, 'daqui para fora'], [new Set(s.vai.concat(s.vem).map(x => x[0].c)).size, 'épicos e áreas']]),
+        s.g ? null : say('solta', 'Nada escrito liga este item a outro. Pode ser uma nota solta.', 'cz-solta'),
+        brainRows('mexe', 'Mexe em', of(s.vai, 1)), brainRows('mexem', 'US que mexem aqui', of(s.vem, 1)),
+        brainRows('chama', 'Chama', of(s.vai, 2)), brainRows('chamada', 'É chamada por', of(s.vem, 2)),
+        brainRows('usa', 'Usa', of(s.vai, 3)), brainRows('usado', 'É usado por', of(s.vem, 3)),
+        brainRows('cita', 'Cita', of(s.vai, 0)), brainRows('citada', 'Citada por', of(s.vem, 0))];
+    }
+    if (core) {
+      const cards = core.m.filter(s => s.t === 'us'), open = cards.filter(s => OPEN.includes(s.e));
+      const joined = model.feixes.filter(f => f[0] === core || f[1] === core).sort((a, b) => b[2] - a[2]).slice(0, 6).map(f => [f[0] === core ? f[1] : f[0], f[2] + ' lig.']);
+      return [over(core.tipo === 'epico' ? 'Épico' : 'Área', core.cor), title(core.nome),
+        cards.length ? numbers([[cards.filter(s => s.e === 'concluida').length, 'concluídas'], [open.length, 'abertas'], [core.m.length - cards.length, 'notas']])
+          : say('itens', plural(core.m.length, 'item', 'itens')),
+        brainRows('abertas', 'Abertas', open, s => stateOf(s.e)),
+        brainRows('ligados', 'Mais ligados', mostLinked(core.m.filter(brainShows)).slice(0, 8), s => s.g + ' lig.'),
+        brainCores('conversa', 'Conversa mais com', joined)];
+    }
+    return [missing ? say('falta', 'Esse item não está no mapa.') : null, over('O projeto inteiro'), title('Escolha um núcleo ou uma estrela'),
+      say('como', 'Cada núcleo é um épico ou uma área. Cada estrela é uma US, uma nota ou uma função. Clique para ver só o que se liga a ela.'),
+      brainCores('nucleos', 'Núcleos', [...model.cores].sort((a, b) => b.m.length - a.m.length).map(c => [c])),
+      brainRows('todos', 'Mais ligados de todos', mostLinked(model.stars.filter(brainShows)).slice(0, 6), s => s.g + ' lig.')];
+  }
+  function brainTrail() {
+    const { star, core } = brain.found;
+    if (brain.q || !star && !core) return [];
+    const link = (key, text) => ({ k: 'cz:m:' + (key || 'tudo'), sig: text, make: () => h('a', { href: brainHref(key), 'data-f': key || 'tudo', text }) });
+    const word = (k, text) => ({ k: 'cz:m:' + k, sig: text, make: () => h('span', { text }) });
+    if (!star) return [link(null, 'Tudo'), word('a', '›' + shorten(core.nome, 40))];
+    const c = starCore(star);
+    return [link(null, 'Tudo'), word('a', '›'), link(coreKey(c), shorten(c.nome, 26)), word('b', '› ' + (star.id || shorten(star.n, 24)))];
+  }
+  // What a screen reader hears when the selection changes.
+  function brainSaid(found) {
+    const s = found.star;
+    if (s) return (s.id || s.n) + (s.e ? ', ' + stateName(s.e) : '') + ': ' + plural(s.vem.length, 'aponta', 'apontam') + ' para cá, ' + s.vai.length + ' daqui para fora';
+    if (found.core) return found.core.nome + ': ' + plural(found.core.m.length, 'item', 'itens');
+    return found.missing ? 'Esse item não está no mapa.' : 'O projeto inteiro';
+  }
+
+  // ----- the screen -----
+  // The address changed what is selected: frame it anew, with the panel back at the top.
+  function brainPick() {
+    const first = brain.sel === undefined, found = brain.found = skyFind(brain.model, route.key);
+    brain.sel = route.key;
+    brain.free = false;
+    brain.hov = null;
+    if (route.key) brain.q = '';
+    if (found.star) brain.show[brainKind(found.star)] = true;
+    brain.dom.pnl.scrollTop = 0;
+    if (!first && !brain.q) announce(brainSaid(found));
+  }
+  function brainSky() {
+    const cv = h('canvas', { role: 'img' });
+    const search = h('input', { class: 'cz-busca cz-vd', id: 'cz-busca', name: 'busca', type: 'search', placeholder: 'Buscar US, nota ou função', 'aria-label': 'Buscar no mapa', value: brain.q, oninput: e => brainSearch(e.target.value) });
+    const filters = [['us', 'US'], ['nota', 'Notas'], ['fn', 'Código']].map(([t, text]) => h('button', { type: 'button', 'data-t': t, 'data-f': 'ver:' + t, text, onclick: () => { brain.show[t] = !brain.show[t]; render(false); } }));
+    const shape = more => h('circle', { cx: '7', cy: '7', r: '4', fill: '#fff', ...more });
+    const legend = (text, ...shapes) => h('span', null, h('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' }, shapes), text);
+    const zoom = (text, label, factor) => h('button', { type: 'button', 'data-f': 'z:' + factor, 'aria-label': label, text, onclick: () => brainZoom(factor) });
+    const mig = h('div', { class: 'cz-mig', 'data-k': 'cz:mig' });
+    const pnl = h('section', { class: 'cz-pnl cz-vd', 'data-k': 'cz:pnl', 'aria-label': 'Detalhes' });
+    const sky = h('section', { class: 'cz-ceu', 'aria-label': 'Mapa do projeto' }, cv,
+      h('div', { class: 'cz-topo' }, search, h('div', { class: 'cz-fil cz-vd', role: 'group', 'aria-label': 'O que mostrar' }, filters)),
+      mig,
+      h('div', { class: 'cz-leg' }, legend('pronta, nota ou código', shape()), legend('US aberta', shape({ fill: 'none', stroke: '#fff', 'stroke-width': '1.6' })),
+        legend('em andamento', shape({ r: '2.4' }), shape({ r: '5.6', fill: 'none', stroke: '#fff' })), legend('cancelada', shape({ opacity: '.35' }))),
+      h('div', { class: 'cz-zoom cz-vd' }, zoom('+', 'Aproximar', 1.4), zoom('−', 'Afastar', .71), zoom('⤢', 'Voltar ao enquadramento', 0)),
+      pnl);
+    Object.assign(brain, { cv, ctx: cv.getContext('2d'), dom: { mig, pnl, search, filters }, sel: undefined, drag: null, shot: null, stale: true, snap: true });
+    brainPointer(cv);
+    return sky;
+  }
+  function paintSky() {
+    const model = brain.model, { mig, pnl, search, filters } = brain.dom;
+    if (brain.sel !== route.key) brainPick();
+    for (const s of model.stars) s.hit = skyMatch(s, brain.q);
+    brain.found = skyFind(model, brain.sel);
+    if (brain.stale) brainArrange();
+    else brainAim();
+    for (const b of filters) b.setAttribute('aria-pressed', String(brain.show[b.getAttribute('data-t')]));
+    if (!brain.q && search.value && search.value.trim()) search.value = '';
+    sync(mig, brainTrail(), false);
+    sync(pnl, brainPanel(), false);
+    const many = (n, one, all) => n.toLocaleString('pt-BR') + ' ' + (n === 1 ? one : all);
+    brain.cv.setAttribute('aria-label', many(model.stars.length, 'estrela', 'estrelas') + ', ' + many(model.links, 'ligação', 'ligações') + '; a lista ao lado traz os mesmos itens');
+  }
+  function brainHead(model) {
+    const top = model && mostLinked(model.stars.filter(s => s.t === 'us'))[0];
+    const numbers = model ? [['Estrelas', model.stars.length.toLocaleString('pt-BR')], ['Ligações', model.links.toLocaleString('pt-BR')]] : [];
+    if (top) numbers.push(['US mais ligada', (top.id || top.n) + ', ' + plural(top.g, 'ligação', 'ligações')]);
+    return pageHead('tit', 'Cérebro', 'Tudo o que o projeto sabe', 'e o que se liga a quê', '',
+      model ? () => numbers.map(([label, n]) => h('div', { class: 'mini2 cz-num' }, h('span', null, label, h('b', { text: n })))) : null, numbers);
+  }
+  // What the map is made of, and what of the project is not in it.
+  function brainFoot() {
+    const said = ['Só entram ligações escritas nas notas, o código que cada US toca e as chamadas entre funções; a lista automática “Outras US no mesmo código” fica de fora.',
+      'Nota de fora da base (README, docs/) é relida ao abrir a tela ou quando algo da base muda, não na hora.'];
+    const graph = data.grafo || {};
+    if (brain.grafo === 'sem-grafo') said.push('Sem grafo do graphify: aparecem só os arquivos que as US tocam, sem funções nem chamadas.');
+    else if (brain.grafo === 'ilegivel') said.push('O grafo existe, mas não pôde ser lido.');
+    else if (graph.velho && graph.extraidoEm) said.push('Código lido do grafo de ' + new Date(graph.extraidoEm).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' às ' + hm(graph.extraidoEm) + ' (atrás do último commit).');
+    const left = (n, types, what, kept) => {
+      if (!n) return;
+      const shown = brain.model.stars.filter(s => types.includes(s.t)).length;
+      said.push('Mostrando ' + shown.toLocaleString('pt-BR') + ' de ' + (shown + n).toLocaleString('pt-BR') + ' ' + what + ': ' + kept + '.');
+    };
+    left(brain.cuts.us, ['us'], 'US', 'as abertas primeiro');
+    left(brain.cuts.notas, ['nota'], 'notas', 'as da base e depois as mais ligadas');
+    left(brain.cuts.codigo, ['fn', 'arq'], 'itens de código', 'os que as US tocam e os mais ligados');
+    return said.join(' ');
+  }
+  function viewBrain(live) {
+    const x = extra.cerebro, answer = x.data, state = answer && answer.situacao;
+    if (state === 'ok' && (!brain.model || answer.marca !== brain.marca || brain.epicos !== brainEpics())) brainTake(answer);
+    if (state === 'vazio') brain.model = null;
+    const failed = x.error ? {
+      k: 'erro', sig: !!brain.model,
+      make: () => h('section', { class: 'cartao' }, h('p', { text: brain.model ? 'Não foi possível atualizar; este é o mapa da última leitura.' : 'Não foi possível montar o mapa.' }),
+        h('button', { type: 'button', class: 'botao', 'data-f': 'tentar', text: 'Tentar de novo', onclick: () => loadExtra('cerebro') }))
+    } : null;
+    if (!brain.model) {
+      brainStop();
+      wide('cerebro', [brainHead(null), failed,
+        failed ? null : state === 'vazio' ? { k: 'vazio', make: () => h('section', { class: 'cartao' }, h('p', { text: 'Ainda não há nada para mostrar.' })) }
+          : { k: 'lendo', make: () => h('section', { class: 'cz-ceu cz-lendo' }, h('p', { text: 'Lendo as notas e o grafo…' })) },
+        state === 'vazio' ? noUsItem() : null], live);
+      return;
+    }
+    const foot = brainFoot();
+    wide('cerebro', [brainHead(brain.model), failed, { k: 'ceu', make: brainSky, update: paintSky },
+      { k: 'pe', sig: foot, make: () => h('p', { class: 'nota-c cz-pe', text: foot }) }], live);
+    brainWake();   // after the foot: it may bring the scrollbar, and with reduced motion no loop would see the new width
+  }
+  // The data and the filters stay for the next visit; the camera frames anew (brainPick releases it).
+  function leaveBrain() {
+    brainStop();
+    Object.assign(brain, { cv: null, ctx: null, dom: null, shot: null, drag: null, hov: null, sel: undefined, q: '' });
+  }
+
   // ---------- side drawer: a US, a person or a skill, without leaving the screen ----------
   const drawer = { stack: [], opener: null, data: null, missing: false, error: null, seq: 0 };
   const top = () => drawer.stack[drawer.stack.length - 1];
@@ -12530,6 +13661,7 @@ function panelClient() {
     if (e.key !== 'Escape') return;
     if (!$('gaveta').hidden) { e.preventDefault(); closeDrawer(true); }
     else if (office.sel) { e.preventDefault(); closeCard(); }
+    else if (route.view === 'cerebro') brainEsc(e);
   });
 
   // ---------- header and banners ----------
@@ -12540,7 +13672,7 @@ function panelClient() {
       if (a.dataset.aba === lit) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
-    const view = { inicio: 'Início', roadmap: 'Roadmap', quadro: 'Quadro', epicos: 'Por épico', alertas: 'Alertas', voce: 'Esperando você', escritorio: 'Escritório', contexto: 'Contexto fixo', equipe: 'Equipe', ias: 'IAs', custos: 'Custos' }[route.view]
+    const view = { inicio: 'Início', roadmap: 'Roadmap', quadro: 'Quadro', epicos: 'Por épico', alertas: 'Alertas', voce: 'Esperando você', escritorio: 'Escritório', contexto: 'Contexto fixo', equipe: 'Equipe', ias: 'IAs', custos: 'Custos', cerebro: 'Cérebro' }[route.view]
       || (usData && usKey === route.key ? usLabel(usData.us) : 'US');
     const project = data ? data.projeto : 'Marvin';
     document.title = view + ' · ' + project + ' · Marvin';
@@ -12661,7 +13793,7 @@ function panelClient() {
     const anchors = live ? anchorList() : [];
     const focus = focusMark();
     const lefts = scrollLefts();
-    ({ inicio: viewInicio, roadmap: viewRoadmap, quadro: viewBoard, epicos: viewEpics, alertas: viewAlerts, voce: viewVoce, escritorio: viewOffice, contexto: viewContext, equipe: viewTeam, ias: viewAIs, custos: viewCosts, us: viewUs })[route.view](live);
+    ({ inicio: viewInicio, roadmap: viewRoadmap, quadro: viewBoard, epicos: viewEpics, alertas: viewAlerts, voce: viewVoce, escritorio: viewOffice, contexto: viewContext, equipe: viewTeam, ias: viewAIs, custos: viewCosts, cerebro: viewBrain, us: viewUs })[route.view](live);
     renderDrawer();
     restoreLefts(lefts);
     restoreFocus(focus);
@@ -12778,8 +13910,9 @@ function panelClient() {
     source = new EventSource('/api/eventos');
     const update = () => { setOffline(false); refresh(); loadUs(); loadActivity(); loadDrawer(); };
     source.addEventListener('ola', () => { update(); loadNeeds(); });
-    source.addEventListener('mudou', () => { update(); (NEEDS[route.view] || []).filter(name => name !== 'custos').forEach(loadExtra); });   // the cost has its own event
+    source.addEventListener('mudou', () => { update(); (NEEDS[route.view] || []).filter(name => name !== 'custos' && name !== 'cerebro').forEach(loadExtra); });   // the cost and Cérebro have their own events
     source.addEventListener('custos', () => { if ((NEEDS[route.view] || []).includes('custos')) loadExtra('custos'); });
+    source.addEventListener('cerebro', () => { if ((NEEDS[route.view] || []).includes('cerebro')) loadExtra('cerebro'); });
     source.addEventListener('atividade', () => { setOffline(false); loadActivity(); });
     source.onerror = () => {
       setOffline(true);
@@ -12797,7 +13930,7 @@ function panelClient() {
 
   // ---------- routes ----------
   function parseRoute() {
-    const m = /^#\/(inicio|roadmap|quadro|epicos|alertas|voce|contexto|equipe|ias|custos|escritorio|us)(?:\/(.*))?$/.exec(location.hash);
+    const m = /^#\/(inicio|roadmap|quadro|epicos|alertas|voce|contexto|equipe|ias|custos|escritorio|cerebro|us)(?:\/(.*))?$/.exec(location.hash);
     if (!m || (m[1] === 'us' && !m[2])) return { view: 'inicio', key: null };
     let key = null;
     if (m[2]) { try { key = decodeURIComponent(m[2]); } catch (e) { key = m[2]; } }
@@ -12818,8 +13951,11 @@ function panelClient() {
     window.scrollTo(0, arriveScroll);
   }
   window.addEventListener('hashchange', () => {
-    ui.scroll[hash] = window.scrollY;
     const previous = route;
+    // Inside Cérebro only the selection changes: the screen, the scroll and the canvas stay.
+    if (previous.view === 'cerebro' && parseRoute().view === 'cerebro') { closeDrawer(false); hash = location.hash; route = parseRoute(); render(false); return; }
+    if (previous.view === 'cerebro') leaveBrain();
+    ui.scroll[hash] = window.scrollY;
     closeDrawer(false);
     if (previous.view !== 'us') ui.lastList = hash || '#/inicio';
     hash = location.hash;
@@ -12850,11 +13986,11 @@ function panelClient() {
     if (route.view === 'escritorio') declutter();
     // the chart is measured from the card: draw it again at the new width
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (route.view === 'roadmap') render(false); }, 80);
+    resizeTimer = setTimeout(() => { if (route.view === 'roadmap') render(false); else if (route.view === 'cerebro') brainResize(); }, 80);
   });
-  calm.addEventListener('change', () => { officeStop(); if (route.view === 'escritorio') render(false); });
+  calm.addEventListener('change', () => { officeStop(); brainStop(); brainWake(); if (route.view === 'escritorio') render(false); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { office.stale = true; officeStop(); disconnect(); } else { connect(); officeRedraw(); officeStart(); }
+    if (document.hidden) { office.stale = true; officeStop(); brainStop(); disconnect(); } else { connect(); officeRedraw(); officeStart(); brainWake(); }
   });
   document.querySelector('.pular').addEventListener('click', e => { e.preventDefault(); main.focus(); });
 

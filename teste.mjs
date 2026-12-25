@@ -6836,8 +6836,10 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
       plain(changed) === plain([['roadmap'], ['ias'], [], ['roadmap'], []]), plain(changed));
     check('US-151: a tela de custos não leva nome nem valor de exemplo do protótipo', !/\b(EXD|EXM|EXP|EXU|EXT)\b|valores de exemplo|US-901/.test(js));
     const rail = [...html.matchAll(/data-aba="([a-z]+)"/g)].map(m => m[1]);
-    check('US-151: o trilho tem as oito telas na ordem, e não há Cérebro no HTML nem no JavaScript',
-      rail.join() === 'inicio,roadmap,quadro,equipe,ias,custos,escritorio,alertas' && !/c[eé]rebro/i.test(html + js), rail.join());
+    const routes = (js.match(/\^#\\\/\(([a-z|]+)\)/) || [0, ''])[1].split('|');
+    check('US-151 T1: o trilho tem as nove telas na ordem, com o Cérebro entre o Escritório e os Alertas, e o ícone leva a uma tela',
+      rail.join() === 'inicio,roadmap,quadro,equipe,ias,custos,escritorio,cerebro,alertas' && routes.includes('cerebro') && html.includes('href="#/cerebro"')
+      && js.includes('cerebro: viewBrain') && js.includes("cerebro: ['cerebro']"), JSON.stringify([rail, routes]));
   } finally {
     if (s) await stop(s);
     cleanup(a);
@@ -6950,6 +6952,875 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('US-151: no telefone o cabeçalho do épico põe o nome numa linha e a contagem embaixo, os dois com reticências',
       ['.gantt .gg .gn{display:grid;grid-template-columns:auto minmax(0,1fr) auto;', '.gg strong{grid-column:2;grid-row:1}', '.gg .mudo{grid-column:2;grid-row:2;', 'overflow:hidden;text-overflow:ellipsis}'].every(t => phone.includes(t))
       && js.includes("h('strong', { class: 'uma', text: name })"), phone.slice(-600));
+  } finally {
+    if (s) await stop(s);
+    cleanup(a);
+  }
+}
+
+// ── US-151, part I. Cérebro: GET /api/cerebro. The pure block of the script runs alone; the rest asks a real panel. Every
+//    project, note, graph and record here is invented.
+{
+  const source = fs.readFileSync(SCRIPT, 'utf8');
+  const pure = source.slice(source.indexOf('// brain:start'), source.indexOf('// brain:end'));
+  const { noteLinks, noteTitle, codeAreas, brainData } = vm.runInNewContext(pure + ';({ noteLinks, noteTitle, codeAreas, brainData })', { path });
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // the map once it is computed, with the numbers the server tells about the computation
+  const mapOf = (port) => until(async () => {
+    const r = await req(port, '/api/cerebro');
+    const b = JSON.parse(r.body || '{}');
+    return (r.status !== 200 || b.situacao !== 'calculando') && { ...b, status: r.status, raw: r.body, conta: r.headers['x-marvin-conta'], lidos: r.headers['x-marvin-lidos'] };
+  });
+  const keys = (b) => (b.estrelas || []).map(s => s.k);
+  const lines = (b) => (b.ligacoes || []).map(([a, c, t]) => b.estrelas[a].k + ' > ' + b.estrelas[c].k + ' ' + t);
+  const snapshot = (dir) => files(dir).sort().map(f => { const p = path.join(dir, f); return f + ' ' + (fs.lstatSync(p).isSymbolicLink() ? 'link' : crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex')); }).join(NLQ);
+  const inArena = async (name, body) => {
+    const x = arena(name);
+    const opened = [];
+    try { await body(x, async (ready) => { const s = await serve(x, ready); opened.push(s); return s; }); }
+    finally { for (const s of opened) await stop(s); cleanup(x); }
+  };
+  const node = (id, label, source_file, extra = {}) => ({ id, label, source_file, file_type: 'code', ...extra });
+  const graphOf = (nodes, links = []) => JSON.stringify({ nodes, links: links.map(([source, target, relation]) => ({ source, target, relation })) });
+  const US9 = (name) => 'us:' + KEY(name);
+  const UP = '../../../../../';   // from a US note to .marvin/
+
+  // ── pure rules
+  {
+    const at = (t) => noteLinks(t, 'd/n.md');
+    const middle = '# t\r\n[a](a.md)\r\n## Impacto\r\n- [x](x.md)\r\n\r\n## Depois\r\n[b](b.md)\r\n';
+    check('US-151 B1: a seção Impacto não liga nada, no meio ou no fim, em CRLF, e o texto depois dela continua valendo',
+      same(at(middle), ['d/a.md', 'd/b.md']) && same(at('[a](a.md)\r\n## Impacto\r\n- [x](x.md)\r\n'), ['d/a.md']) && same(at('[a](a.md)\n## Impacto\n- [x](x.md)\n[[y]]'), ['d/a.md']),
+      JSON.stringify([at(middle), at('[a](a.md)\r\n## Impacto\r\n- [x](x.md)\r\n')]));
+    const odd = ['[1](../../fora.md)', '[2](http://x.example/a.md)', '[3](mailto:a@b)', '[4](/abs.md)', '[5](C:/abs.md)', '[6](%ZZ.md)', '[7](%2Fabs.md)', '[8](%2E%2E/%2E%2E/fora.md)',
+      '```', '[9](cerca.md)', '```', '~~~js', '[10](til.md)', '~~~', '<!-- [11](comentario.md)', '-->', 'use ``` x ``` aqui', '[ok](k%C3%A9.md#parte)', '```', '[12](aberta.md)'].join('\n');
+    check('US-151 B2: protocolo, absoluto, fora da raiz, % inválido, cerca e comentário não ligam; o resto sim', same(at(odd), ['d/ké.md']), JSON.stringify(at(odd)));
+    const names = [noteTitle('---\nx: 1\n---\n<!-- # não -->\n# um título\n', 'd/n.md'), noteTitle('# t', '.marvin/Releases/1.2.0.md'), noteTitle('# t', 'AGENTS.md'),
+      noteTitle('sem', 'd/publicar/SKILL.md'), noteTitle('sem', 'd/solta.md'), noteTitle('# Releases', '.marvin/Releases/README.md')];
+    check('US-151: o nome da nota é o primeiro título, "Versão x" numa release, o arquivo na raiz e a pasta quando o arquivo é genérico',
+      same(names, ['Um título', 'Versão 1.2.0', 'AGENTS.md', 'Publicar', 'Solta', 'Releases']), JSON.stringify(names));
+  }
+
+  const entry = (over) => ({ projeto: 'loja', grafo: 'ok', subRepos: [], us: [], epicos: [], notas: new Map(), semLer: 0, nos: new Map(), arestas: [],
+    caminho: (n) => n.source_file, entra: () => true, codigo: [], toca: [], tocados: [], texto: (t) => String(t), ...over });
+  const codeOf = (spec) => new Map(spec.flatMap(([f, count]) => [node(f, path.posix.basename(f), f),
+    ...Array.from({ length: count }, (_, i) => node(f + i, 'f' + i + '()', f, { source_location: 'L' + (i + 1) }))]).map(n => [n.id, n]));
+  const breathe = async () => {};
+  {
+    const coresOf = async (spec, subRepos = []) => {
+      const r = await brainData(entry({ nos: codeOf(spec), subRepos }), breathe);
+      return r.nucleos.map((c, i) => c.k + ' ' + c.nome + ' ' + r.estrelas.filter(s => s.c === i).length);
+    };
+    const nine = await coresOf(Array.from({ length: 9 }, (_, i) => ['d' + (i + 1) + '/x.js', 14]));
+    const got = [await coresOf([['src/a.js', 70], ['src/b.js', 60]]), await coresOf([['src/api/a.js', 70], ['src/web/b.js', 60]]),
+      await coresOf([['main.js', 70], ['src/a.js', 60]]), await coresOf([['src/api/a.js', 20], ['src/web/b.js', 20]]),
+      await coresOf([['api/a.js', 130], ['web/b.js', 2]]), await coresOf(Array.from({ length: 21 }, (_, i) => ['p' + i + '/x.js', 5])),
+      await coresOf([['repos/a/x.js', 70], ['repos/b/y.js', 60]], ['repos/a', 'repos/b'])];
+    check('US-151 B8: o código só se divide por área quando é grande e tem mais de uma, com o caminho comum fora do nome',
+      same(codeAreas(['src/api/a.js', 'src/web/b.js', 'src/x.js'], []), ['api', 'web', '']) && same(codeAreas(['package.json', 'src/a.js'], []), ['', 'src'])
+      && same(got, [['codigo Código do loja 132'], ['codigo:api Código: api 71', 'codigo:web Código: web 61'], ['codigo Código do loja 132'],
+        ['codigo Código do loja 42'], ['codigo:api Código: api 131', 'codigo Código: outras pastas 3'], ['codigo Código do loja 126'],
+        ['codigo:repos/a Código: repos/a 71', 'codigo:repos/b Código: repos/b 61']]), JSON.stringify(got));
+    check('US-151 B8: nove pastas viram cinco áreas e "outras pastas" por último',
+      same(nine, ['codigo:d1 Código: d1 15', 'codigo:d2 Código: d2 15', 'codigo:d3 Código: d3 15', 'codigo:d4 Código: d4 15', 'codigo:d5 Código: d5 15', 'codigo Código: outras pastas 60']),
+      JSON.stringify(nine));
+  }
+  {
+    const num = (i) => String(i).padStart(4, '0');
+    const us = Array.from({ length: 1005 }, (_, i) => ({ chave: 'u' + num(i), id: 'US-' + i, titulo: 't', estado: i < 10 ? 'ativa' : 'concluida', epico: null, caminho: 'p/US-' + num(i) + '/Sobre.md' }));
+    const notes = [...Array.from({ length: 150 }, (_, i) => ['docs/o' + num(i) + '.md', { titulo: 'o', links: ['docs/o0000.md'], base: false }]),
+      ...Array.from({ length: 450 }, (_, i) => ['.marvin/n' + num(i) + '.md', { titulo: 'n', links: [], base: true }])];
+    const code = codeOf(Array.from({ length: 300 }, (_, i) => ['f' + num(i) + '.js', 2]));
+    const input = (flip) => entry({ us, semLer: 7, notas: new Map(flip ? notes.slice().reverse() : notes), nos: new Map(flip ? [...code].reverse() : code),
+      toca: [[us[0].caminho, 'f0299.js1']], arestas: [{ source: 'f0298.js0', target: 'f0298.js1', relation: 'calls' }] });
+    const [one, two, flipped] = [await brainData(input(), breathe), await brainData(input(), breathe), await brainData(input(true), breathe)];
+    const got = keys(one), count = (t) => one.estrelas.filter(s => s.t === t).length;
+    check('US-151 B10: acima do teto ficam as US abertas, a base antes das de fora, o código tocado e o mais ligado, e os cortes dizem quanto saiu',
+      same(one.cortes, { us: 5, notas: 107, codigo: 400 }) && count('us') === 1000 && count('nota') === 500 && count('arq') === 250 && count('fn') === 250
+      && got.includes('us:u0009') && !got.includes('us:u1000') && got.includes('nota:.marvin/n0449.md') && got.includes('nota:docs/o0049.md') && !got.includes('nota:docs/o0050.md')
+      && got.includes('arq:f0299.js') && got.includes('fn:f0299.js#f1()') && got.includes('arq:f0298.js') && got.includes('fn:f0298.js#f0()') && !got.includes('arq:f0297.js'),
+      JSON.stringify([one.cortes, count('us'), count('nota'), count('arq'), count('fn')]));
+    check('US-151 B10: a mesma entrada dá a mesma saída, também lida em outra ordem', JSON.stringify(one) === JSON.stringify(two) && same(keys(flipped), got));
+  }
+  {
+    // 1000 nodes in 1000 files against the same nodes in one file: only the new files add breaths
+    const breaths = async (file) => {
+      let n = 0;
+      await brainData(entry({ nos: new Map(Array.from({ length: 1000 }, (_, i) => ['n' + i, node('n' + i, 'f' + i + '()', file(i))])) }), async () => { n++; });
+      return n;
+    };
+    const [one, many] = [await breaths(() => 'a.js'), await breaths((i) => 'f' + i + '.js')];
+    check('US-151 B14: muitos arquivos no grafo dão fôlego ao servidor a cada 200 deles', many - one >= 5, JSON.stringify([one, many]));
+  }
+
+  // ── links, lines and keys on a real panel
+  await inArena('cerebro', async (x, up) => {
+    base(x);
+    const put = (name, code, extra = '') => file(x, US(name), usText(name, 'ativa', { code, extra }));
+    put('US-901-funcao', '`src/a.js` — `f`');
+    put('US-902-sumida', '`src/a.js` — `nada`');
+    put('US-903-nota', '`.marvin/Contexto/c.md`');
+    put('US-904-fora', '`estilo.css`');
+    put('US-905-par', '`src/b.js`' + NLQ + '- `.marvin/Contexto/c.md`', '[c](' + UP + 'Contexto/c.md) [b](' + UP + '../src/b.js)\n');
+    put('US-906-impacto', '`src/dados.json`', '\n## Impacto\n- [US-01](../US-01-um/Sobre.md)\n');
+    file(x, 'estilo.css', 'a{}\n'); file(x, 'src/dados.json', '{}\n');
+    file(x, '.marvin/Contexto/quem.md', '# quem\n[[outro]] [[Apelido|x]] [[ nada ]] [q](quebrado.md)\n');
+    file(x, '.marvin/Contexto/outro.md', '# outro\n');
+    file(x, '.marvin/Contexto/alvo.md', '---\r\nname: apelido\r\n---\r\n# alvo\r\n');
+    file(x, 'AGENTS.md', '# agentes\n[c](.marvin/Contexto/c.md)\n');
+    file(x, 'graphify-out/graph.json', graphOf([node('src_a', 'a.js', 'src/a.js'), node('src_a_f', 'f()', 'src/a.js', { source_location: 'L1' }),
+      node('src_a_g', 'g()', 'src/a.js', { source_location: 'L5' }), node('src_a_f2', 'f()', 'src/a.js', { source_location: 'L9' }),
+      node('src_b', 'b.js', 'src/b.js'), node('src_b_h', 'h()', 'src/b.js', { source_location: 'L2' }), node('src_dados', 'dados.json', 'src/dados.json'), node('src_dados_k', 'chave', 'src/dados.json')],
+    [['src_b_h', 'src_a_f', 'imports'], ['src_b_h', 'src_a_f', 'calls'], ['src_a_f', 'src_a_g', 'uses'], ['src_a_g', 'src_a_f2', 'indirect_call'], ['src_b', 'src_a', 'imports_from'], ['src_b', 'src_a', 'contains']]));
+    const s = await up();
+    const b = await mapOf(s.port);
+    const all = lines(b), has = (from, to, t) => all.includes(from + ' > ' + to + ' ' + t), between = (from, to) => all.filter(l => l.startsWith(from + ' > ' + to + ' '));
+    const C = 'nota:.marvin/Contexto/c.md', Q = 'nota:.marvin/Contexto/quem.md';
+    check('US-151 B1: a lista gerada de Impacto não liga a US a quem ela cita', keys(b).includes(US9('US-906-impacto')) && between(US9('US-906-impacto'), US9('US-01-um')).length === 0, JSON.stringify(all));
+    check('US-151 B3: [[nome]] liga pelo nome do arquivo e pelo name: do frontmatter; o que não existe não liga',
+      has(Q, 'nota:.marvin/Contexto/outro.md', 0) && has(Q, 'nota:.marvin/Contexto/alvo.md', 0) && all.filter(l => l.startsWith(Q + ' > ')).length === 2, JSON.stringify(all.filter(l => l.startsWith(Q))));
+    check('US-151 B4: a US liga na função que o grafo tem, no arquivo quando ele não a tem, na nota, e no arquivo que o grafo não conhece',
+      has(US9('US-901-funcao'), 'fn:src/a.js#f()', 1) && !has(US9('US-901-funcao'), 'arq:src/a.js', 1) && has(US9('US-902-sumida'), 'arq:src/a.js', 1)
+      && has(US9('US-903-nota'), C, 1) && has(US9('US-904-fora'), 'arq:estilo.css', 1) && has(US9('US-906-impacto'), 'arq:src/dados.json', 1), JSON.stringify(all.filter(l => l.startsWith('us:'))));
+    check('US-151 B5: par citado e mexido conta uma vez, como mexe; chama vence usa; nunca há par repetido',
+      same(between(US9('US-905-par'), C), [US9('US-905-par') + ' > ' + C + ' 1']) && same(between(US9('US-905-par'), 'arq:src/b.js'), [US9('US-905-par') + ' > arq:src/b.js 1'])
+      && same(between('fn:src/b.js#h()', 'fn:src/a.js#f()'), ['fn:src/b.js#h() > fn:src/a.js#f() 2']) && has('fn:src/a.js#f()', 'fn:src/a.js#g()', 3)
+      && has('fn:src/a.js#g()', 'fn:src/a.js#f()~2', 2) && has('arq:src/b.js', 'arq:src/a.js', 3) && new Set(b.ligacoes.map(l => l[0] + ',' + l[1])).size === b.ligacoes.length, JSON.stringify(all));
+    const star = (k) => (b.estrelas || []).find(e => e.k === k) || {};
+    const coreOf = (k) => (b.nucleos[star(k).c] || {}).k;
+    check('US-151: cada item sai com os seus campos e no seu núcleo; o épico é núcleo e não estrela; chave de JSON não vira estrela',
+      same(b.nucleos.map(c => [c.k, c.tipo, c.nome]), [['codigo', 'codigo', 'Código do projeto'], ['base', 'base', 'Conhecimento'], ['Novos/Loja', 'epico', 'Loja']])
+      && same(star(US9('US-901-funcao')), { k: US9('US-901-funcao'), n: 'US-901-funcao', c: 2, t: 'us', id: 'US-901', e: 'ativa', u: KEY('US-901-funcao') })
+      && star(C).a === 1 && star('nota:AGENTS.md').a === undefined && star('nota:AGENTS.md').n === 'AGENTS.md' && has('nota:AGENTS.md', C, 0)
+      && coreOf('nota:' + PL + '/Novos/Loja/Pag/Sobre.md') === 'Novos/Loja' && !keys(b).includes('nota:' + PL + '/Novos/Loja/Sobre.md')
+      && !keys(b).some(k => /#chave/.test(k)) && b.grafo === 'ok' && b.situacao === 'ok' && /^[0-9a-f]{40}$/.test(b.marca)
+      && keys(b).length === new Set(keys(b)).size, JSON.stringify([b.nucleos, star(US9('US-901-funcao')), keys(b)]));
+  });
+
+  // ── git decides what belongs to the project
+  if (hasGit) await inArena('cerebro-git', async (x, up) => {
+    base(x);
+    file(x, US('US-907-local'), usText('US-907-local', 'ativa', { code: '`.claude/settings.local.json`' }));
+    file(x, '.claude/settings.local.json', '{}\n');
+    file(x, '.marvin/Contexto/segredo.md', '# segredo\n');
+    file(x, 'docs/guia.md', '# guia\n'); file(x, 'docs/ignorado.md', '# ignorado\n'); file(x, 'LEIA.md', '# leia\n');
+    const seen = async () => { const s = await up(); const b = await mapOf(s.port); await stop(s); return keys(b); };
+    const without = await seen();
+    check('US-151 B6: sem git o mapa funciona, com a base e só os .md da raiz de fora dela',
+      without.includes('nota:.marvin/Contexto/segredo.md') && without.includes('nota:LEIA.md') && !without.includes('nota:docs/guia.md') && without.includes(US9('US-907-local')), JSON.stringify(without));
+    file(x, '.gitignore', '.marvin/Contexto/segredo.md\ndocs/ignorado.md\n.claude/settings.local.json\n');
+    gitIn(x, 'init', '-q'); gitIn(x, 'add', '-A'); gitIn(x, 'commit', '-q', '-m', 'um');
+    file(x, US('US-908-nova'), usText('US-908-nova', 'ativa'));
+    file(x, 'docs/nova.md', '# nova\n');
+    const tracked = await seen();
+    check('US-151 B6: o que o git ignora fica fora, também o código que a US toca, e o que ainda não teve git add entra',
+      !tracked.includes('nota:.marvin/Contexto/segredo.md') && !tracked.includes('nota:docs/ignorado.md') && !tracked.includes('arq:.claude/settings.local.json')
+      && tracked.includes('nota:docs/guia.md') && tracked.includes('nota:docs/nova.md') && tracked.includes(US9('US-908-nova')) && tracked.includes('nota:.marvin/Contexto/c.md'), JSON.stringify(tracked));
+    fs.appendFileSync(path.join(x.proj, '.gitignore'), '.marvin/\n');
+    gitIn(x, 'rm', '-r', '-q', '--cached', '.marvin');
+    const unversioned = await seen();
+    check('US-151 B6: quando o git não lista nenhum .md da base, todas as notas dela entram',
+      unversioned.includes('nota:.marvin/Contexto/c.md') && unversioned.includes('nota:.marvin/Contexto/segredo.md') && !unversioned.includes('nota:docs/ignorado.md'), JSON.stringify(unversioned));
+  });
+  else { console.log('  - US-151 B6 pulado: git ausente (3 checks)'); skipped += 3; }
+
+  if (hasGit) await inArena('cerebro-repos', async (x, up) => {
+    base(x);
+    const sub = { ...x, proj: path.join(x.proj, 'repos', 'web') };
+    file(x, 'repos/web/src/x.js', 'x\n'); file(x, 'repos/web/src/y.js', 'y\n'); file(x, 'repos/web/NOTAS.md', '# notas\n'); file(x, 'repos/web/.gitignore', 'src/y.js\n');
+    gitIn(sub, 'init', '-q'); gitIn(sub, 'add', '-A'); gitIn(sub, 'commit', '-q', '-m', 'um');
+    file(x, '.gitignore', 'repos/\n');
+    file(x, US('US-909-web'), usText('US-909-web', 'ativa', { code: '`repos/web/src/x.js`' }));
+    gitIn(x, 'init', '-q'); gitIn(x, 'add', '-A'); gitIn(x, 'commit', '-q', '-m', 'um');
+    const merged = (id, label, source_file) => node('repos__web::' + id, label, source_file, { repo: 'repos__web' });
+    file(x, 'graphify-out/graph.json', graphOf([merged('src_x', 'x.js', 'src/x.js'), merged('src_x_w', 'w()', 'src/x.js'), merged('src_y', 'y.js', 'src/y.js')]));
+    const s = await up();
+    const b = await mapOf(s.port);
+    await stop(s);
+    // a sub-repository `web` with a folder `web/` inside, and one path of the merged graph that already comes prefixed
+    const own = { ...x, proj: path.join(x.proj, 'web') };
+    file(x, 'web/web/x.js', 'x\n'); gitIn(own, 'init', '-q'); gitIn(own, 'add', '-A'); gitIn(own, 'commit', '-q', '-m', 'um');
+    fs.appendFileSync(path.join(x.proj, '.gitignore'), 'web/\n');
+    file(x, 'graphify-out/graph.json', graphOf([node('web::web_x', 'x.js', 'web/x.js', { repo: 'web' }), merged('src_p', 'p()', 'repos/web/src/x.js')]));
+    const twice = await up();
+    const named = keys(await mapOf(twice.port));
+    await stop(twice);
+    check('US-151 B14: pasta interna com o nome do sub-repositório leva o prefixo de novo; o caminho que já vem prefixado, não',
+      named.includes('arq:web/web/x.js') && !named.includes('arq:web/x.js') && named.includes('fn:repos/web/src/x.js#p()'), JSON.stringify(named));
+    const LINE = 'painel: um sub-repositório que o git não leu ficou fora do Cérebro';
+    const without = async (...breaks) => {
+      const good = breaks.map(([file]) => fs.readFileSync(file));
+      for (const [file] of breaks) fs.writeFileSync(file, 'lixo');
+      const server = await up();
+      const got = await mapOf(server.port);
+      await until(() => server.out.includes(LINE), 5000);
+      await stop(server);
+      breaks.forEach(([file], i) => fs.writeFileSync(file, good[i]));
+      return { ok: got.status === 200 && !keys(got).some(k => breaks.some(([, prefix]) => k.includes(':' + prefix))) && server.out.split(/\r?\n/).filter(l => l === LINE).length === 1, seen: [got.status, keys(got), server.out] };
+    };
+    // a HEAD git cannot read makes it answer for the repository above; a broken index makes it fail
+    const head = [path.join(sub.proj, '.git', 'HEAD'), 'repos/web/'], index = [path.join(own.proj, '.git', 'index'), 'web/'];
+    const skippedSubs = [await without(head), await without(index), await without(head, index)];
+    check('US-151 B14: sub-repositório que o git recusa fica de fora e diz isso numa linha, sem caminho', skippedSubs.every(r => r.ok), JSON.stringify(skippedSubs));
+    check('US-151 B7: o código e as notas do sub-repositório entram, e o que ele ignora não',
+      keys(b).includes('arq:repos/web/src/x.js') && keys(b).includes('fn:repos/web/src/x.js#w()') && keys(b).includes('nota:repos/web/NOTAS.md') && !keys(b).includes('arq:repos/web/src/y.js')
+      && lines(b).includes(US9('US-909-web') + ' > arq:repos/web/src/x.js 1'), JSON.stringify([keys(b), lines(b)]));
+  });
+  else { console.log('  - US-151 B7 pulado: git ausente (3 checks)'); skipped += 3; }
+
+  // ── what git ignores can change while the panel runs, and git can fail
+  if (hasGit) await inArena('cerebro-ignora', async (x, up) => {
+    base(x);
+    const sub = { ...x, proj: path.join(x.proj, 'repos', 'web') };
+    file(x, '.gitignore', 'repos/\n');
+    gitIn(x, 'init', '-q'); gitIn(x, 'add', 'src', '.gitignore'); gitIn(x, 'commit', '-q', '-m', 'um');
+    file(x, 'repos/web/N.md', '# n\n'); gitIn(sub, 'init', '-q');
+    file(x, 'LEIA.md', '# leia\n'); file(x, 'docs/a.md', '# a\n'); file(x, 'docs/b.md', '# b\n');
+    const s = await up();
+    const steps = [];
+    const step = async () => { const b = await mapOf(s.port); steps.push(b.conta + ' ' + ['nota:LEIA.md', 'nota:docs/a.md', 'nota:docs/b.md', 'nota:repos/web/N.md'].map(k => keys(b).includes(k) ? 1 : 0).join('')); };
+    await step(); await step();
+    fs.appendFileSync(path.join(x.proj, '.gitignore'), 'LEIA.md\n'); await step();
+    file(x, 'docs/.gitignore', 'a.md\n'); await step();
+    fs.appendFileSync(path.join(x.proj, '.git', 'info', 'exclude'), 'docs/b.md\n'); await step();
+    file(x, 'repos/web/.gitignore', 'N.md\n'); await step(); await step();
+    check('US-151 B14: .gitignore da raiz, de uma pasta e de um sub-repositório e o info/exclude valem no pedido seguinte; sem mudança não refaz a conta',
+      same(steps, ['1 1111', '1 1111', '2 0111', '3 0011', '4 0001', '5 0000', '5 0000']), JSON.stringify(steps));
+  });
+  else { console.log('  - US-151 B14 gitignore pulado: git ausente (1 check)'); skipped += 1; }
+
+  if (hasGit) await inArena('cerebro-acima', async (x, up) => {
+    base(x);
+    const above = { ...x, proj: x.lar };
+    file(x, '.marvin/Contexto/segredo.md', '# segredo\n');
+    file(above, '.gitignore', 'segredo.md\n');
+    gitIn(above, 'init', '-q'); gitIn(above, 'add', '-A'); gitIn(above, 'commit', '-q', '-m', 'um');
+    file(x, 'LEIA.md', '# leia\n');
+    const s = await up();
+    const one = keys(await mapOf(s.port));
+    fs.appendFileSync(path.join(x.lar, '.gitignore'), 'LEIA.md\n');
+    const two = keys(await mapOf(s.port));
+    await stop(s);
+    fs.writeFileSync(path.join(x.lar, '.git', 'HEAD'), 'lixo');
+    const again = await up();
+    const refused = await mapOf(again.port);
+    check('US-151 B14: numa subpasta o .gitignore de cima vale, também ao mudar, e o repositório que o git recusa é erro, nunca "sem git"',
+      one.includes('nota:LEIA.md') && !one.includes('nota:.marvin/Contexto/segredo.md') && !two.includes('nota:LEIA.md') && two.includes('nota:.marvin/Contexto/c.md') && refused.status === 500,
+      JSON.stringify([one, two, refused.status, refused.raw]));
+  });
+  else { console.log('  - US-151 B14 subpasta pulado: git ausente (1 check)'); skipped += 1; }
+
+  if (hasGit) await inArena('cerebro-git-vazio', async (x, up) => {
+    base(x);
+    fs.mkdirSync(path.join(x.lar, '.git'));
+    const s = await up();
+    const empty = await mapOf(s.port);
+    await stop(s);
+    fs.writeFileSync(path.join(x.lar, '.git', 'HEAD'), 'lixo');
+    const again = await up();
+    const broken = await mapOf(again.port);
+    check('US-151 B14: pasta .git vazia acima do projeto não é repositório; com HEAD, mesmo quebrado, o git que recusa é erro',
+      empty.status === 200 && keys(empty).includes('nota:.marvin/Contexto/c.md') && broken.status === 500, JSON.stringify([empty.status, empty.raw, broken.status]));
+  });
+  else { console.log('  - US-151 B14 .git vazio pulado: git ausente (1 check)'); skipped += 1; }
+
+  if (hasGit) await inArena('cerebro-falha', async (x, up) => {
+    base(x);
+    gitIn(x, 'init', '-q'); gitIn(x, 'add', '-A'); gitIn(x, 'commit', '-q', '-m', 'um');
+    const s = await up();
+    const index = path.join(x.proj, '.git', 'index'), good = fs.readFileSync(index);
+    fs.writeFileSync(index, 'quebrado');
+    const failed = await mapOf(s.port);
+    fs.writeFileSync(index, good);
+    const after = await mapOf(s.port);
+    check('US-151 B14: a conta que falhou não fica guardada: o pedido seguinte refaz e responde', failed.status === 500 && after.status === 200 && after.conta === '2' && after.situacao === 'ok',
+      JSON.stringify([failed.status, after.status, after.conta, after.raw]));
+  });
+  else { console.log('  - US-151 B14 falha pulado: git ausente (1 check)'); skipped += 1; }
+
+  // ── a text made to be slow
+  {
+    const start = Date.now(), got = noteLinks('<!--\n'.repeat(60000) + '[a](a.md)', 'd/n.md'), spent = Date.now() - start;
+    check('US-151 B14: comentário que abre a linha e não fecha vai até o fim do texto, em tempo proporcional ao tamanho', same(got, []) && spent < 5000, JSON.stringify([got, spent]));
+  }
+  {
+    const quoted = noteLinks('# t\nuse `<!--` no começo\n[a](a.md)\n<!-- [b](b.md) -->\nx <!-- [c](c.md) --> [d](d.md)\n', 'd/n.md');
+    const start = Date.now(), open = noteLinks('x <!--\n'.repeat(60000) + '[a](a.md)', 'd/n.md'), spent = Date.now() - start;
+    check('US-151 B14: <!-- citado no meio da linha e sem fechar não engole o resto da nota, o que fecha não liga, e o tempo segue proporcional',
+      same(quoted, ['d/a.md', 'd/d.md']) && same(open, ['d/a.md']) && spent < 5000, JSON.stringify([quoted, open, spent]));
+  }
+  await inArena('cerebro-longo', async (x, up) => {
+    base(x);
+    file(x, 'graphify-out/graph.json', graphOf([node('g', '['.repeat(200000) + '()', 'src/a.js')]));
+    const s = await up();
+    const start = Date.now(), b = await mapOf(s.port), spent = Date.now() - start;
+    const name = ((b.estrelas || []).find(e => e.t === 'fn') || {}).n || '';
+    check('US-151 B14: um nome enorme vindo do grafo não prende o servidor: ele é cortado antes das trocas', spent < 8000 && name.length === 200, JSON.stringify([spent, name.length]));
+  });
+
+  // ── projects with something missing
+  await inArena('cerebro-faltas', async (x, up) => {
+    fs.mkdirSync(path.join(x.proj, '.marvin', 'Memoria'), { recursive: true });
+    const s = await up();
+    const empty = await mapOf(s.port);
+    check('US-151 B9: sem nota, US nem código a resposta é vazio, sem núcleo',
+      empty.status === 200 && empty.situacao === 'vazio' && empty.grafo === 'sem-grafo' && !empty.nucleos.length && !empty.estrelas.length && !empty.ligacoes.length, empty.raw);
+    await stop(s);
+    file(x, 'graphify-out/graph.json', graphOf([node('src_a', 'a.js', 'src/a.js')]));
+    file(x, 'src/a.js', 'a\n');
+    const again = await up();
+    const only = await mapOf(again.port);
+    await stop(again);
+    file(x, PL + '/US-910-solta/Sobre.md', '---\ntipo: us\nestado: ativa\n---\n# Solta\n\n## Código tocado\n- `src/a.js`\n');
+    file(x, 'graphify-out/graph.json', '{ quebrado');
+    const third = await up();
+    const broken = await mapOf(third.port);
+    check('US-151 B9: só código, sem épico e com o grafo ilegível: cada estrela aponta um núcleo que existe',
+      same([only.nucleos.map(c => c.k), keys(only)], [['codigo'], ['arq:src/a.js']]) && broken.grafo === 'ilegivel' && same(broken.nucleos.map(c => [c.k, c.nome]), [['codigo', 'Código do projeto'], ['sem', 'Sem épico']])
+      && broken.estrelas.every(e => broken.nucleos[e.c]) && same(lines(broken), ['us:US-910-solta > arq:src/a.js 1']), JSON.stringify([only.raw, broken.raw]));
+  });
+
+  // ── one computation, and it is done again only when something changed
+  await inArena('cerebro-vivo', async (x, up) => {
+    base(x);
+    file(x, 'LEIA.md', '# leia\n');
+    const s = await up(false);
+    const events = await sse(s.port);
+    const first = JSON.parse((await req(s.port, '/api/cerebro')).body || '{}');
+    const told = await until(() => /event: cerebro\ndata: \{\}/.test(events.text));
+    check('US-151 B11: antes do cálculo completo responde calculando, vazio, e o evento cerebro avisa sem ninguém pedir o estado',
+      first.situacao === 'calculando' && !first.estrelas.length && !first.nucleos.length && !first.ligacoes.length && !!told, JSON.stringify([first, events.text]));
+    const [one, two] = await Promise.all([mapOf(s.port), mapOf(s.port)]);
+    const three = await mapOf(s.port);
+    check('US-151 B11: pedidos seguidos dividem uma conta só', one.conta === '1' && two.conta === '1' && three.conta === '1' && one.marca === three.marca, JSON.stringify([one.conta, two.conta, three.conta]));
+    const heard = events.text.length;
+    file(x, '.marvin/Contexto/c.md', '# c\n[u](../Planejamento/Novos/Loja/Pag/US-01-um/Sobre.md)\n');
+    const pushed = await until(() => /event: cerebro/.test(events.text.slice(heard)));
+    const later = await mapOf(s.port);
+    check('US-151 B11: nota de Contexto mudou: chega cerebro sem mudou, a marca muda e só ela é relida',
+      !!pushed && !/event: mudou/.test(events.text.slice(heard)) && later.marca !== three.marca && later.conta === '2' && later.lidos === '1'
+      && lines(later).includes('nota:.marvin/Contexto/c.md > us:' + KEY('US-01-um') + ' 0'), JSON.stringify([events.text.slice(heard), later.conta, later.lidos]));
+    file(x, 'LEIA.md', '# leia\n[c](.marvin/Contexto/c.md)\n');
+    const outside = await mapOf(s.port);
+    check('US-151 B11: nota de fora da base que mudou é relida no pedido seguinte', outside.conta === '3' && outside.lidos === '1' && lines(outside).includes('nota:LEIA.md > nota:.marvin/Contexto/c.md 0'),
+      JSON.stringify([outside.conta, outside.lidos, lines(outside)]));
+    events.close();
+  });
+
+  // ── nothing but names and paths of the project leaves
+  await inArena('cerebro-segredo', async (x, up) => {
+    base(x);
+    const away = path.join(x.base, 'CANARIO-outro');
+    fs.mkdirSync(away, { recursive: true });
+    fs.writeFileSync(path.join(away, 'CANARIO-nota.md'), '# CANARIO-titulo-de-fora\n');
+    fs.writeFileSync(path.join(x.lar, 'CANARIO-fora.js'), 'x\n');
+    junction(away, path.join(x.proj, 'atalho'));
+    junction(away, path.join(x.proj, '.marvin', 'Contexto', 'atalho'));
+    file(x, '.marvin/Contexto/c.md', '# nota em ' + x.proj + '\n\nCANARIO-texto [f](../../atalho/CANARIO-nota.md)\n');
+    file(x, US('US-911-c'), usText('US-911 em ' + x.lar, 'ativa', { why: 'CANARIO-porque', code: '`../CANARIO-fora.js`' + NLQ + '- `' + path.join(x.lar, 'CANARIO-fora.js').replace(/\\/g, '/') + '`' }));
+    file(x, 'graphify-out/graph.json', graphOf([node('a', 'a.js', 'src/a.js'), node('z', x.lar + '()', 'src/a.js'), node('o', 'CANARIO-fora.js', path.join(x.lar, 'CANARIO-fora.js')),
+      node('r', 'CANARIO-rel.js', '../CANARIO-rel.js'), node('d', 'CANARIO-unc.js', '//host/CANARIO-unc.js'),
+      node('j', 'CANARIO-junta()', 'docs/atalho/CANARIO-codigo.js'), node('l', 'CANARIO-ligado()', 'src/ligado.js')]));
+    // junctions inside the project into folders git ignores: from outside the base, from inside it, and into the base
+    file(x, 'privado/plano.md', '# CANARIO-ignorado\n'); file(x, 'privado/CANARIO-codigo.js', 'x\n'); file(x, '.marvin/.local/n.md', '# CANARIO-local\n');
+    file(x, '.gitignore', '/privado/\n.marvin/.local/\n');
+    junction(path.join(x.proj, 'privado'), path.join(x.proj, 'docs', 'atalho'));
+    junction(path.join(x.proj, '.marvin', '.local'), path.join(x.proj, 'docs', 'loc'));
+    junction(path.join(x.proj, 'privado'), path.join(x.proj, '.marvin', 'Contexto', 'dentro'));
+    fs.appendFileSync(path.join(x.proj, US('US-911-c')), '\n## Código tocado\n- `docs/atalho/CANARIO-codigo.js`\n');
+    junction(path.join(x.proj, 'privado'), path.join(x.proj, 'src', 'ligado.js'));   // a link where the graph says there is a file
+    const spellings = [x.base, x.base.replace(/\\/g, '/'), JSON.stringify(x.base).slice(1, -1)].map(t => t.toLowerCase());
+    const leaks = (text) => /CANARIO/i.test(text) || spellings.some(t => text.toLowerCase().includes(t));
+    // what the server says after it is up: the header above it names the project, as every command does
+    const printed = (server) => server.out.slice(server.out.indexOf('marvin painel:')).replace(/marvin painel: .*/, '');
+    // without git only the root checks hold the outside back; with git, its list also walks the junctions
+    const runs = [];
+    for (const git of hasGit ? [false, true] : [false]) {
+      if (git) { gitIn(x, 'init', '-q'); gitIn(x, 'add', 'src', '.marvin/Planejamento'); gitIn(x, 'commit', '-q', '-m', 'um'); }
+      const s = await up();
+      const b = await mapOf(s.port);
+      runs.push({ ok: b.situacao === 'ok' && keys(b).includes('nota:.marvin/Contexto/c.md') && keys(b).includes('arq:src/a.js') && !leaks(b.raw) && !leaks(printed(s)), seen: [b.raw, s.out] });
+      await stop(s);
+    }
+    check('US-151 B12: texto de nota, caminho da raiz e do HOME e arquivo de fora não saem na resposta nem no terminal', runs.every(r => r.ok), JSON.stringify(runs));
+    if (!hasGit) { console.log('  - US-151 B12 git pulado: git ausente (1 check)'); skipped += 1; return; }
+    fs.writeFileSync(path.join(x.proj, '.git', 'index'), 'quebrado');
+    const again = await up();
+    const failed = await req(again.port, '/api/cerebro');
+    const told = await until(() => /não foi possível montar o Cérebro/.test(again.out));
+    check('US-151 B12: git que falha é erro com texto fixo, nunca um mapa sem o filtro do que é ignorado',
+      failed.status === 500 && JSON.parse(failed.body).erro === 'interno' && !!told && !leaks(failed.body) && !leaks(printed(again)), failed.status + ' ' + failed.body + again.out);
+  });
+
+  // ── the route keeps the locks of the panel, writes nothing and does not hold the server
+  await inArena('cerebro-travas', async (x, up) => {
+    base(x);
+    for (let i = 0; i < 1200; i++) file(x, '.marvin/Contexto/n' + i + '.md', '# n' + i + '\n[c](c.md) [p](n' + (i + 1) + '.md)\n' + 'texto longo '.repeat(200) + NLQ);
+    file(x, 'graphify-out/graph.json', graphOf(Array.from({ length: 40000 }, (_, i) => node('n' + i, 'f' + i + '()', 'src/a.js', { source_location: 'L' + i }))));
+    const was = snapshot(x.base);
+    const s = await up();
+    let done = false;
+    const computing = req(s.port, '/api/cerebro').then(r => { done = true; return r; });
+    const start = Date.now();
+    const answered = await req(s.port, '/api/estado');
+    const spent = Date.now() - start, during = !done;
+    const got = await computing;
+    check('US-151 B13: o /api/estado responde em menos de 1 s enquanto o mapa é calculado', during && answered.status === 200 && spent < 1000 && got.status === 200,
+      JSON.stringify([during, answered.status, spent, got.status]));
+    const all = [got, await req(s.port, '/api/cerebro', { headers: { host: 'mau.example' } }), await req(s.port, '/api/cerebro', { method: 'POST' }),
+      await req(s.port, '/api/cerebro', { headers: { origin: 'http://mau.example' } }), await req(s.port, '/api/cerebro', { method: 'HEAD' })];
+    check('US-151 B13: a rota tem as travas do painel: Host, POST e origem recusados, HEAD sem corpo, CSP e no-store',
+      all.map(r => r.status).join() === '200,403,405,403,200' && all[4].body === '' && all.every(r => /default-src 'none'/.test(r.headers['content-security-policy']) && r.headers['cache-control'] === 'no-store'),
+      all.map(r => r.status + ' ' + r.headers['cache-control']).join());
+    await stop(s);
+    check('US-151 B13: o mapa não escreve nada no projeto nem no HOME', snapshot(x.base) === was && was.length > 0);
+    const printed = run(x, '--painel', '--dry-run').stdout;
+    check('US-151 B13: o --dry-run diz que o painel lê também os outros .md que o git lista', printed.includes('os outros .md que o git lista'), printed);
+  });
+}
+
+// ── US-151, part J. Cérebro: the screen. The pure rules run alone; the screen runs on a fake DOM, with invented data.
+{
+  const a = arena('cerebro-tela');
+  let s = null;
+  try {
+    base(a);
+    s = await serve(a);
+    const [css, js] = [(await req(s.port, '/painel.css')).body, (await req(s.port, '/painel.js')).body];
+    const piece = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
+    const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
+    const screen = piece('// ---------- Cérebro (US-151) ----------', '// ---------- side drawer');
+    const rules = vm.runInNewContext(pure + ';({ SKY, EPIC_COLORS, coreColor, coreKey, skyLayout, skyFind, skyMatch, brainHref })');
+    const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+
+    // T2
+    const skyOf = (n, size) => Array.from({ length: n }, (_, i) => ({ i, tipo: i ? 'epico' : 'codigo', m: Array.from({ length: size(i) }, (_, j) => ({ t: 'us', g: j % 7, i: j })) }));
+    const uneven = (i) => (i * 37) % 90 + 1, heavy = () => 400;   // many big cores: the forces alone leave them piled up
+    const faults = [];
+    for (const n of [1, 2, 11, 24, 40]) for (const ratio of [1.3, .6]) for (const size of [uneven, heavy]) {
+      const [one, two] = [skyOf(n, size), skyOf(n, size)];
+      rules.skyLayout(one, ratio);
+      rules.skyLayout(two, ratio);
+      const spots = (cores) => cores.flatMap(c => [c.x, c.y, c.r, ...c.m.flatMap(x => [x.hx, x.hy])]);
+      if (!spots(one).every(Number.isFinite)) faults.push(n + ' NaN');
+      if (!same(spots(one), spots(two))) faults.push(n + ' muda');
+      one.forEach((c, i) => one.slice(i + 1).forEach(d => { if (c.r + d.r - Math.hypot(c.x - d.x, c.y - d.y) > 12) faults.push(n + ' em cima'); }));
+    }
+    check('US-151 T2: o céu com 1, 2, 11, 24 e 40 núcleos sai sem NaN, sem um em cima do outro e igual em duas rodadas', faults.length === 0, [...new Set(faults)].join());
+
+    // T3
+    const night = css.slice(css.indexOf(':root[data-tema=escuro]{'), css.indexOf('@media (prefers-color-scheme:dark)'));
+    const dark = (name) => (night.match(new RegExp('--' + name + ':(#[0-9a-f]{6});')) || css.match(new RegExp('\\[data-tema=escuro\\] \\.c-' + name + '\\{--c:(#[0-9a-f]{6});')) || [])[1];
+    const epics = Array.from({ length: 12 }, (_, i) => ({ chave: 'e' + i }));
+    const epicColor = vm.runInNewContext(pure + piece('const epicColor = ', '\n') + ';epicColor', { data: { epicos: epics } });
+    const offTone = Object.keys(rules.SKY).filter(n => rules.SKY[n] !== dark(n));
+    const offEpic = epics.filter(e => rules.coreColor({ tipo: 'epico', k: e.chave }, epics) !== rules.SKY[epicColor({ epico: e.chave })]);
+    check('US-151 T3: a estrela usa o tom escuro da cor do tema, e o épico tem no céu a mesma cor do resto do painel',
+      offTone.length === 0 && offEpic.length === 0 && rules.EPIC_COLORS.every(n => rules.SKY[n]) && rules.coreColor({ tipo: 'codigo' }, epics) === '#ffffff', JSON.stringify([offTone, offEpic]));
+
+    // A fake DOM: only what the screen touches.
+    const skyApp = ({ reduced = false, key = null, answer = null } = {}) => {
+      const listeners = { window: 0, document: 0 }, said = [], loads = [], frames = new Map(), page = {};
+      let frame = 0, clock = 0;
+      const context2d = () => {
+        const calls = { drawImage: 0, texts: [] }, shade = { addColorStop() {} };
+        return new Proxy({ calls }, { get: (t, p) => p in t ? t[p] : p === 'drawImage' ? () => calls.drawImage++ : p === 'fillText' ? (text, x, y) => calls.texts.push([text, y]) : p === 'measureText' ? (x) => ({ width: x.length * 6 }) : /Gradient/.test(p) ? () => shade : () => {}, set: (t, p, v) => { t[p] = v; return true; } });
+      };
+      const el = (tag, attrs, ...kids) => {
+        const at = { ...attrs }, on = {};
+        const node = { tag, attrs: at, on, kids: kids.flat().filter(Boolean), style: {}, scrollTop: 0, value: at.value || '', isConnected: true, clientWidth: 1258, width: at.width, height: at.height,
+          addEventListener: (n, fn) => { on[n] = fn; }, setAttribute: (n, v) => { at[n] = v; }, getAttribute: (n) => at[n], classList: { toggle() {} }, setPointerCapture() {},
+          getBoundingClientRect: () => ({ left: 0, top: 0, width: 1258, height: 710 }), getContext: () => node.ink || (node.ink = context2d()), querySelectorAll: () => [] };
+        for (const [n, v] of Object.entries(at)) if (n.startsWith('on')) on[n.slice(2)] = v;
+        return node;
+      };
+      const sync = (parent, items) => {
+        const old = parent.items || {};
+        parent.items = {};
+        for (const it of items.filter(Boolean)) {
+          const sig = JSON.stringify(it.sig === undefined ? '' : it.sig);
+          const node = old[it.k] && old[it.k].sig === sig ? old[it.k].node : it.make();
+          parent.items[it.k] = { sig, node };
+          if (it.update) it.update(node);
+        }
+      };
+      const ctx = {
+        h: el, sync, wide: (name, items) => sync(page, items), pageHead: (k, eyebrow, title, em, sub, extra, sig) => ({ k, sig, make: () => el('header', { said: JSON.stringify(sig) }) }),
+        noUsItem: () => ({ k: 'sem-us', make: () => el('div', {}) }), extra: { cerebro: { data: answer, error: false } }, data: { epicos: [{ chave: 'time' }], grafo: null },
+        route: { view: 'cerebro', key }, hash: '#/cerebro', location: { hash: '#/cerebro' }, ui: { more: {} }, calm: { matches: reduced },
+        window: { devicePixelRatio: 1, innerWidth: 1366, addEventListener: () => listeners.window++ }, document: { hidden: false, addEventListener: () => listeners.document++ },
+        history: { replaceState: (x, y, url) => { ctx.location.hash = url; } }, announce: (t) => said.push(t), loadExtra: (name) => loads.push(name), persist: () => {}, byKey: () => null,
+        usName: (t) => t, usHref: (k) => '#/us/' + k, stateName: (t) => t, hm: () => '10:00', plural: (n, one, many) => n + ' ' + (n === 1 ? one : many), STATE_TITLES: {},
+        requestAnimationFrame: (fn) => { frames.set(++frame, fn); return frame; }, cancelAnimationFrame: (id) => frames.delete(id), render: () => app.view()
+      };
+      const app = vm.runInNewContext(pure + screen + ';({ brain, viewBrain, brainWake, brainResize, brainZoom, brainEsc, leaveBrain })', ctx);
+      Object.assign(app, {
+        ctx, said, loads, frames, listeners, page,
+        view: () => app.viewBrain(false),
+        answer: (next) => { ctx.extra.cerebro.data = next; app.view(); },
+        go: (next) => { ctx.route = { view: 'cerebro', key: next }; app.view(); },
+        run: (n) => { for (let i = 0; i < n; i++) { const due = [...frames.values()]; frames.clear(); clock += 16; due.forEach(fn => fn(clock)); } },
+        texts: (node = page) => [node.attrs && node.attrs.text, ...(node.kids || []).flatMap(x => typeof x === 'string' ? [x] : app.texts(x)), ...Object.values(node.items || {}).flatMap(x => app.texts(x.node))].filter(Boolean)
+      });
+      if (answer) app.view();
+      return app;
+    };
+    // stars as 'key:core:state', links as [from, to, type] over those keys
+    const sky = (marca, stars, links = [], cores = [['time', 'epico'], ['codigo', 'codigo']], more = {}) => {
+      const list = stars.map(x => x.split(' ')).map(([k, c, e]) => ({ k, n: k, c: cores.findIndex(n => n[0] === c), t: k.split(':')[0], e }));
+      return { situacao: 'ok', marca, grafo: 'ok', cortes: { us: 0, notas: 0, codigo: 0 }, nucleos: cores.map(([k, tipo]) => ({ k, tipo, nome: k })),
+        estrelas: list, ligacoes: links.map(([x, y, t]) => [list.findIndex(n => n.k === x), list.findIndex(n => n.k === y), t]), ...more };
+    };
+    const BEFORE = ['us:x time concluida', 'us:y time concluida', 'fn:f codigo'];
+    const AFTER = ['fn:f codigo', 'us:y time concluida', 'us:x time concluida', 'us:z time concluida', 'us:w time concluida', 'us:v time concluida'];
+    const LINKS = [['us:y', 'fn:f', 1], ['us:x', 'us:y', 0]];
+    const first = () => sky('1', BEFORE, LINKS);
+
+    // T4
+    {
+      const app = skyApp({ key: 'us:y', answer: first() });
+      app.run(200);
+      const { cv, dom } = app.brain, was = app.brain.model.byK.get('us:y'), at = [was.x, was.y];
+      dom.pnl.scrollTop = 40;
+      app.answer(sky('2', AFTER, [...LINKS, ['us:z', 'us:y', 0]]));
+      const now = app.brain.found.star, born = app.brain.model.byK.get('us:z');
+      const kept = now && now.k === 'us:y' && same([now.x, now.y], at) && born.x === born.tx && born.y === born.ty;
+      const boxes = app.brain.cv === cv && app.brain.dom.pnl === dom.pnl && dom.pnl.scrollTop === 40;
+      app.go('us:x');
+      check('US-151 T4: resposta nova com os índices trocados mantém a seleção e a posição de cada estrela, o canvas e a rolagem; só a seleção nova volta o painel ao topo',
+        kept && boxes && dom.pnl.scrollTop === 0 && app.said[app.said.length - 1] === 'us:x, concluida: 0 apontam para cá, 1 daqui para fora', JSON.stringify([kept, boxes, dom.pnl.scrollTop, app.said]));
+    }
+
+    // T5
+    {
+      const app = skyApp({ key: 'us:y', answer: first() });
+      app.brain.dom.pnl.scrollTop = 40;
+      app.answer(sky('2', ['us:x time concluida', 'fn:f codigo']));
+      const toCore = [app.ctx.route.key, app.ctx.location.hash, app.brain.found.core && app.brain.found.core.k, app.brain.dom.pnl.scrollTop, app.said.includes('O item selecionado saiu do mapa.')];
+      app.answer(sky('3', ['fn:f codigo'], [], [['codigo', 'codigo']]));
+      const toAll = [app.ctx.route.key, app.ctx.location.hash, app.brain.found.core || app.brain.found.star || null];
+      app.go('us:nunca');
+      check('US-151 T5: o selecionado que some leva ao núcleo dele, o núcleo que some leva a tudo, e o que nunca existiu diz que não está no mapa',
+        same(toCore, ['nucleo:epico:time', '#/cerebro/nucleo:epico:time', 'time', 0, true]) && same(toAll, [null, '#/cerebro', null])
+        && app.ctx.route.key === 'us:nunca' && app.texts().includes('Esse item não está no mapa.'), JSON.stringify([toCore, toAll]));
+    }
+
+    // T6
+    {
+      const bigger = (marca) => sky(marca, [...BEFORE, ...Array.from({ length: 60 }, (_, i) => 'us:n' + i + ' time concluida')], LINKS);
+      const still = skyApp({ reduced: true, answer: first() });
+      const framed = still.brain.cam.k;
+      still.answer(bigger('2'));
+      const reframed = still.brain.cam.k !== framed;
+      const app = skyApp({ reduced: true, answer: first() });
+      app.brainZoom(1.4);
+      const zoomed = { ...app.brain.cam };
+      app.answer(bigger('2'));
+      const held = same(app.brain.cam, zoomed);
+      app.brainZoom(0);
+      const back = same(app.brain.cam, still.brain.cam);
+      const drag = skyApp({ reduced: true, answer: first() });
+      const start = drag.brain.cam.x, on = drag.brain.cv.on;
+      on.pointerdown({ clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+      on.pointermove({ clientX: 180, clientY: 130, pointerType: 'mouse' });
+      on.pointerup({ clientX: 180, clientY: 130 });
+      const dragged = drag.brain.cam.x;
+      drag.answer(bigger('2'));
+      check('US-151 T6: a câmera que o usuário mexeu, por zoom ou arrasto, não anda com dado novo; a que ele não mexeu reenquadra, e o botão a solta',
+        reframed && held && back && dragged < start && drag.brain.cam.x === dragged && drag.ctx.location.hash === '#/cerebro', JSON.stringify([reframed, held, back, start, dragged, drag.brain.cam.x]));
+    }
+
+    // T7
+    {
+      const live = () => sky('1', ['us:x time ativa', 'us:y time concluida'], [['us:x', 'us:y', 0]]);
+      const app = skyApp({ answer: live() });
+      const counts = [app.frames.size];
+      app.brainWake();
+      app.brainWake();
+      counts.push(app.frames.size);
+      app.run(100);
+      const before = app.brain.ctx.calls.drawImage;
+      app.run(63);   // about one second
+      const beats = app.brain.ctx.calls.drawImage - before;
+      counts.push(app.frames.size);
+      app.ctx.document.hidden = true;
+      app.run(2);
+      app.brainWake();
+      counts.push(app.frames.size);
+      app.ctx.document.hidden = false;
+      app.brainWake();
+      app.ctx.route = { view: 'inicio', key: null };
+      app.run(2);
+      app.brainWake();
+      counts.push(app.frames.size);
+      app.ctx.route = { view: 'cerebro', key: null };
+      app.brainWake();
+      app.leaveBrain();
+      counts.push(app.frames.size);
+      counts.push(skyApp({ reduced: true, answer: live() }).frames.size);
+      const quiet = skyApp({ answer: first() });
+      quiet.run(200);
+      counts.push(quiet.frames.size);
+      check('US-151 T7: um só laço por vez; no máximo 12 batidas por segundo; nenhum com a aba oculta, em outra tela, com movimento reduzido ou sem nada andando',
+        same(counts, [1, 1, 1, 0, 0, 0, 0, 0]) && beats >= 8 && beats <= 12, JSON.stringify([counts, beats]));
+    }
+
+    // T8
+    {
+      const app = skyApp({ answer: first() });
+      const canvases = new Set([app.brain.cv]);
+      for (let i = 0; i < 2; i++) { app.leaveBrain(); app.page.items = {}; app.view(); canvases.add(app.brain.cv); }
+      check('US-151 T8: abrir a tela três vezes não deixa ouvinte em window nem em document; o ponteiro é ouvido no canvas',
+        canvases.size === 3 && app.listeners.window + app.listeners.document === 0 && [...canvases].every(c => c.on.pointerdown && c.on.pointermove && c.on.pointerup), JSON.stringify([canvases.size, app.listeners]));
+    }
+
+    // T9
+    const events = ['cerebro', 'inicio'].map(view => {
+      const loads = [], on = {};
+      vm.runInNewContext(js.match(/const NEEDS = [^\n]*/)[0] + '\n' + piece('function connect() {', 'function disconnect()') + ';connect()', { document: { hidden: false }, route: { view },
+        EventSource: class { addEventListener(name, fn) { on[name] = fn; } }, loadExtra: (name) => loads.push(name), disconnect: () => {}, setOffline: () => {}, refresh: () => {},
+        loadUs: () => {}, loadActivity: () => {}, loadDrawer: () => {}, loadNeeds: () => {} });
+      on.mudou();
+      const onChange = loads.splice(0);
+      if (on.cerebro) on.cerebro();
+      return [onChange, loads];
+    });
+    check('US-151 T9: o "mudou" não recarrega o Cérebro, e o evento dele só pede com a tela aberta', same(events, [[[], ['cerebro']], [[], []]]), JSON.stringify(events));
+
+    // T10
+    const route = (address) => vm.runInNewContext(piece('function parseRoute() {', '// Scroll and focus after') + ';parseRoute()', { location: { hash: address } });
+    const odd = ['fn:src/a b.js#olá%()', 'nota:.marvin/Memória/100% #1?.md', 'us:Novos/ção/US-9', 'nucleo:epico:Novos/ci%2F#', 'nucleo:codigo'];
+    const lost = odd.filter(k => { const r = route(rules.brainHref(k)); return r.view !== 'cerebro' || r.key !== k; });
+    const twins = { cores: ['base', 'sem', 'codigo'].flatMap(k => [{ k, tipo: k }, { k, tipo: 'epico' }]), byK: new Map() };
+    const mixed = twins.cores.filter(c => rules.skyFind(twins, route(rules.brainHref(rules.coreKey(c))).key).core !== c);
+    check('US-151 T10: chave com /, #, acento e % vai e volta pelo endereço, e épico com a chave de um núcleo fixo abre o épico',
+      lost.length === 0 && mixed.length === 0, JSON.stringify([lost, mixed]));
+
+    // T11
+    const found = { id: 'US-9', n: 'Diagnóstico do painel', f: 'src/Área/x.js' };
+    check('US-151 T11: a busca acha sem acento e sem maiúscula, no número, no nome e no caminho',
+      ['diagnostico', 'DIAGNÓSTICO', 'us-9', 'area/x', '  '].every(t => rules.skyMatch(found, t)) && !rules.skyMatch(found, 'custo'));
+
+    // T12
+    const own = ['Protótipo', 'marvin.mjs', 'teste.mjs', 'Diagnóstico que o script imprime', 'Ferramentas opcionais', 'Organização por grafo', 'Código do Marvin', 'Código em inglês'].filter(t => js.includes(t));
+    check('US-151 T12: o script da tela não leva a palavra protótipo nem nome de arquivo ou de épico deste repositório', own.length === 0, own.join());
+
+    // T13
+    {
+      const app = skyApp({ answer: { situacao: 'calculando', grafo: null, marca: null } });
+      const reading = app.texts().join('|') + app.page.items.tit.node.attrs.said;
+      const empty = skyApp({ answer: { situacao: 'vazio', marca: '0' } }).texts();
+      const broken = skyApp();
+      broken.ctx.extra.cerebro.error = true;
+      broken.view();
+      const retry = broken.page.items.erro.node.kids.find(k => k.tag === 'button');
+      retry.on.click();
+      const foot = (more, grafo) => { const one = skyApp({ reduced: true }); one.ctx.data.grafo = grafo || null; one.answer(sky('1', BEFORE, LINKS, undefined, more)); return one.texts().join(' '); };
+      const feet = [foot({ grafo: 'sem-grafo' }), foot({ grafo: 'ilegivel' }), foot({}, { velho: true, extraidoEm: '2030-01-05T10:00:00' }), foot({ cortes: { us: 0, notas: 0, codigo: 99 } }), foot({})];
+      const esc = skyApp({ reduced: true, key: 'us:y', answer: first() });
+      const steps = [];
+      const press = () => { esc.brainEsc({ preventDefault() {} }); return [esc.ctx.location.hash, esc.brain.q]; };
+      esc.brain.q = 'x';
+      steps.push(press()[1]);
+      esc.go('us:y');
+      steps.push(press()[0]);
+      esc.go('nucleo:epico:time');
+      steps.push(press()[0]);
+      check('US-151 T13: calculando não vira "0 estrelas", o vazio e o erro dizem o que houve, o pé avisa o que falta e o Esc volta um passo de cada vez',
+        reading.includes('Lendo as notas e o grafo…') && !/0 estrelas|Estrelas/.test(reading) && empty.includes('Ainda não há nada para mostrar.') && same(broken.loads, ['cerebro'])
+        && feet[0].includes('Sem grafo do graphify') && feet[1].includes('não pôde ser lido') && feet[2].includes('05/01 às 10:00') && feet[3].includes('Mostrando 1 de 100 itens de código')
+        && !/Sem grafo|pôde|Mostrando|Código lido/.test(feet[4]) && same(steps, ['', '#/cerebro/nucleo:epico:time', '#/cerebro']), JSON.stringify([reading, empty, broken.loads, feet.map(x => x.slice(-90)), steps]));
+    }
+
+    // T14: same answer, one epic more ahead of the one on the sky
+    {
+      const app = skyApp({ reduced: true, answer: first() });
+      const core = () => app.brain.model.cores[0].cor, spot = () => { const x = app.brain.model.byK.get('us:x'); return [x.x, x.y]; };
+      const was = [core(), spot()];
+      app.ctx.data.epicos = [{ chave: 'antes' }, { chave: 'time' }];
+      app.view();
+      check('US-151 T14: épico que entra na frente muda a cor do céu na hora, com a mesma marca, como no resto do painel',
+        was[0] === rules.SKY.roxo && core() === rules.SKY.ceu && same(spot(), was[1]), JSON.stringify([was, core(), spot()]));
+    }
+
+    // T15: what rebuilds the layout
+    {
+      const app = skyApp({ reduced: true, answer: first() });
+      const real = app.ctx.skyLayout;
+      let layouts = 0;
+      app.ctx.skyLayout = (...x) => { layouts++; return real(...x); };
+      const type = (value) => app.brain.dom.search.on.input({ target: { value } });
+      const alpha = (k) => app.brain.model.byK.get(k).o;
+      type('y');
+      const searched = [alpha('us:y'), alpha('us:x')];
+      type('');
+      app.brain.dom.filters[0].on.click();
+      const filtered = [alpha('us:x'), alpha('fn:f')];
+      app.brain.dom.filters[0].on.click();
+      app.go('us:y');
+      const sided = app.brain.model.byK.get('us:x').lado;
+      type('fn');
+      app.go(null);
+      const cheap = layouts;
+      app.answer(sky('2', AFTER, LINKS));
+      const onData = layouts;
+      app.brain.cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 710 });
+      app.brain.cv.clientWidth = 900;
+      app.brainResize();
+      check('US-151 T15: busca, filtro e seleção só miram de novo; o layout é refeito com dado ou tamanho novo, e só',
+        cheap === 0 && onData === 1 && layouts === 2 && same(searched, [1, .1]) && same(filtered, [0, 1]) && sided === -1 && app.brain.W === 900,
+        JSON.stringify([cheap, onData, layouts, searched, filtered, sided, app.brain.W]));
+    }
+
+    // T16: the scrollbar comes with the foot, after the sky was painted
+    {
+      const widths = [false, true].map(reduced => {
+        const app = skyApp({ reduced, answer: first() });
+        const width = () => app.page.items && app.page.items.pe ? 1243 : 1258;
+        Object.defineProperty(app.brain.cv, 'clientWidth', { get: width });
+        app.brain.cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: width(), height: 710 });
+        app.view();
+        app.run(2);
+        return app.brain.W;
+      });
+      check('US-151 T16: a barra de rolagem que aparece com o pé acerta a largura do céu, também com movimento reduzido', same(widths, [1243, 1243]), JSON.stringify(widths));
+    }
+
+    // T17: half an emoji
+    {
+      const source = fs.readFileSync(SCRIPT, 'utf8');
+      const name = vm.runInNewContext(source.match(/^const cut = .*$/m)[0] + '\n' + source.match(/^const brainName = .*$/m)[0] + ';brainName', { scrub: (x) => x });
+      const lone = /\p{Surrogate}/u;
+      // cut at 200, and cut at 1000 with a long link that shrinks what is left
+      const cuts = [name('a'.repeat(198) + '😀 sobra'), name('[t](' + 'u'.repeat(994) + ')😀 sobra')];
+      const whole = name('ok 😀') === 'ok 😀';
+      let seen = null;
+      try {
+        const odd = String.fromCharCode(0xd83d);
+        const app = skyApp({ reduced: true, answer: sky('1', ['fn:a.js#x' + odd + ' codigo'], [], [['codigo', 'codigo']]) });
+        const k = app.brain.model.stars[0].k;
+        app.go(route(rules.brainHref(k)).key);
+        seen = [!!app.brain.found.star, rules.brainHref('fn:a.js#y' + odd).endsWith('%EF%BF%BD'), decodeURIComponent(rules.brainHref('nota:😀').slice(10)) === 'nota:😀'];
+      } catch (e) { seen = e.name; }
+      check('US-151 T17: corte no meio de um emoji não deixa metade dele, e o endereço não lança com metade vinda do grafo',
+        !cuts.some(x => lone.test(x)) && cuts[0].endsWith('…') && whole && same(seen, [true, true, true]), JSON.stringify([cuts.map(x => x.slice(-4)), whole, seen]));
+    }
+
+    // T18: the listeners of the page reach the screen
+    {
+      const calls = [];
+      const spy = (name) => () => calls.push(name);
+      const wire = (code, ctx) => {
+        const on = {}, add = (name, fn) => { on[name] = fn; };
+        const world = { window: { addEventListener: add, scrollY: 0 }, document: { addEventListener: add, hidden: false }, calm: { addEventListener: add }, closeDrawer: spy('gaveta'), render: spy('render'), route: { view: 'cerebro', key: null },
+          brainResize: spy('resize'), brainStop: spy('stop'), brainWake: spy('wake'), brainEsc: spy('esc'), officeStop() {}, officeStart() {}, officeRedraw() {}, connect() {}, disconnect() {}, declutter() {}, office: {},
+          setTimeout: (fn) => fn(), clearTimeout() {}, ...ctx };
+        vm.runInNewContext(code, world);
+        return { on, world };
+      };
+      const took = () => calls.splice(0).join();
+      const moved = (to) => {
+        const { on, world } = wire(piece("window.addEventListener('hashchange'", 'let scrollTimer'), { hash: '#/cerebro', location: { hash: '#/x' }, parseRoute: () => ({ view: to, key: 'k' }), leaveBrain: spy('leave'),
+          leaveOffice() {}, ui: { scroll: {} }, persist() {}, main: { replaceChildren: spy('replace') }, arrive() {}, loadUs() {}, loadNeeds() {} });
+        on.hashchange();
+        return [took(), world.route.key];
+      };
+      const hashes = [moved('cerebro'), moved('inicio')];
+      wire(piece('let resizeTimer = null;', 'calm.addEventListener'), {}).on.resize();
+      const resized = took();
+      const page = wire(piece("calm.addEventListener('change'", "document.querySelector('.pular')"), {});
+      page.on.change();
+      const calmed = took();
+      page.world.document.hidden = true;
+      page.on.visibilitychange();
+      const hidden = took();
+      page.world.document.hidden = false;
+      page.on.visibilitychange();
+      const shown = took();
+      const keys = (open) => {
+        const code = js.slice(js.lastIndexOf("document.addEventListener('keydown'", js.indexOf("if (e.key !== 'Escape') return;")), js.indexOf('// ---------- header and banners'));
+        wire(code, { $: () => ({ hidden: !open }) }).on.keydown({ key: 'Escape', preventDefault() {} });
+        return took();
+      };
+      const escaped = [keys(false), keys(true)];
+      check('US-151 T18: trocar a seleção não desmonta a tela; redimensionar, movimento reduzido, aba oculta e Esc chegam ao Cérebro',
+        same(hashes, [['gaveta,render', 'k'], ['leave,gaveta,replace,render', 'k']]) && resized === 'resize' && calmed === 'stop,wake' && hidden === 'stop' && shown === 'wake' && same(escaped, ['esc', 'gaveta']),
+        JSON.stringify([hashes, resized, calmed, hidden, shown, escaped]));
+    }
+
+    // T19: the trail, spaced as in the prototype
+    {
+      const app = skyApp({ reduced: true, answer: first(), key: 'nucleo:epico:time' });
+      const trail = () => app.texts(app.brain.dom.mig);
+      const core = trail();
+      app.go('us:y');
+      check('US-151 T19: a trilha do núcleo é "Tudo ›nome", como no protótipo, e a da estrela leva o núcleo no meio',
+        same(core, ['Tudo', '›time']) && same(trail(), ['Tudo', '›', 'time', '› us:y']), JSON.stringify([core, trail()]));
+    }
+
+    // a star with 30 neighbours on each side, more than any sky shows
+    const crowd = () => sky('1', ['us:s time concluida', ...Array.from({ length: 30 }, (_, i) => 'us:' + i + ' time concluida'), ...Array.from({ length: 30 }, (_, i) => 'fn:' + i + ' codigo')],
+      Array.from({ length: 30 }, (_, i) => [['us:' + i, 'us:s', 0], ['us:s', 'fn:' + i, 1]]).flat());
+
+    // T20: the filter and the selected item
+    {
+      const app = skyApp({ reduced: true, key: 'us:y', answer: first() });
+      app.brain.dom.filters[0].on.click();
+      const of = (k) => { const x = app.brain.model.byK.get(k); return [x.o, x.lado]; };
+      const seen = [of('us:y'), of('us:x'), of('fn:f')];
+      check('US-151 T20: desligar o tipo do item selecionado tira só os vizinhos desse tipo; o selecionado segue desenhado',
+        same(seen, [[1, 0], [0, 0], [1, 1]]), JSON.stringify(seen));
+    }
+
+    // T21: where the neighbours and the hints fall, against the places the CSS gives the trail and the legend
+    {
+      const trail = Number(css.match(/\.cz-mig\{position:absolute;left:18px;top:(\d+)px/)[1]), narrowTrail = Number(css.match(/\.cz-mig\{left:12px;top:(\d+)px/)[1]);
+      const legend = Number(css.match(/\.cz-leg\{bottom:auto;top:(\d+)px/)[1]);
+      const at = (inner, W, H) => {
+        const app = skyApp({ reduced: true, key: 'us:s', answer: crowd() });
+        app.ctx.window.innerWidth = inner;
+        app.brain.cv.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H });
+        app.brain.cv.clientWidth = W;
+        app.brain.ctx.calls.texts.length = 0;
+        app.brainResize();
+        const { cam, model } = app.brain, y = (x) => (x.y - cam.y) * cam.k + H / 2 + 14;
+        const beside = model.stars.filter(x => x.lado).map(y);
+        const hints = app.brain.ctx.calls.texts.filter(t => /aponta/.test(t[0])).map(t => t[1]);
+        return { inner, top: Math.round(Math.min(...beside)), bottom: Math.round(Math.max(...beside)), star: Math.round(y(model.byK.get('us:s'))), hint: Math.max(...hints), n: beside.length };
+      };
+      const narrow = [at(375, 355, 520), at(719, 699, 520), at(720, 616, 520), at(980, 862, 520)];
+      const crossed = narrow.filter(v => !(v.top - 8 >= (v.inner > 719 ? trail : narrowTrail) + 26 && v.bottom + 8 <= v.hint - 6 && v.hint + 6 <= legend && v.n >= 16));
+      const wide = [at(981, 863, 710), at(1366, 1258, 710)].map(v => [v.top, v.bottom, v.star]);
+      check('US-151 T21: até 980 px os vizinhos ficam entre a trilha e o rodapé, e o rodapé acima da legenda; acima disso a vista é a do protótipo',
+        crossed.length === 0 && same(wide, [[247, 519, 383], [162, 604, 383]]), JSON.stringify([crossed, wide]));
+    }
+
+    // T22: "Mostrar mais" and the search field
+    {
+      const app = skyApp({ reduced: true, key: 'us:s', answer: crowd() });
+      const nodes = (node) => [node, ...(node.kids || []).filter(x => typeof x !== 'string').flatMap(nodes), ...Object.values(node.items || {}).flatMap(x => nodes(x.node))];
+      const did = [];
+      const links = Array.from({ length: 40 }, (_, i) => ({ focus: (o) => did.push(['foco', i, o.preventScroll]), scrollIntoView: (o) => did.push(['vista', i, o.block]) }));
+      app.ctx.byKey = () => ({ querySelectorAll: () => links });
+      nodes(app.brain.dom.pnl).find(x => x.attrs && x.attrs.class === 'cz-est cz-mais').on.click();
+      const search = app.brain.dom.search.attrs;
+      check('US-151 T22: "Mostrar mais" não deixa o navegador ancorar a rolagem, põe o foco e a vista no primeiro item novo, e o campo de busca tem id e name',
+        /\.cz-pnl\{[^}]*overflow-anchor:none/.test(css) && same(did, [['foco', 14, true], ['vista', 14, 'nearest']]) && !!search.id && !!search.name, JSON.stringify([did, search.id, search.name]));
+    }
+
+    // T23: the drawing wakes
+    {
+      const app = skyApp({ answer: first() });
+      const woke = [];
+      const after = (change) => { app.run(300); const still = app.frames.size; change(); woke.push(still + '>' + app.frames.size); };
+      after(() => app.go('nucleo:epico:time'));
+      after(() => app.go(null));
+      after(() => app.brain.dom.search.on.input({ target: { value: 'y' } }));
+      after(() => app.brain.dom.search.on.input({ target: { value: '' } }));
+      after(() => app.brain.dom.filters[0].on.click());
+      after(() => app.go('us:y'));
+      check('US-151 T23: com o céu parado, toda troca de seleção, de busca ou de filtro acorda o desenho', same(woke, Array(6).fill('0>1')), woke.join());
+    }
   } finally {
     if (s) await stop(s);
     cleanup(a);

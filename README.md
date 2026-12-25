@@ -431,6 +431,14 @@ of the bill, where it could be cut, and the split by model, role and US. It is t
 API list prices as above, measured when you open the screen (the first time takes a few seconds) and
 never written to disk.
 
+**Cérebro** shows the project as a sky: each core is an epic or an area, each star a US, a note or a
+function, and clicking one leaves only what connects to it. The list beside it does from the keyboard
+whatever a click does. It takes the links written in the notes, the code each US touches and the calls
+between functions of the graphify graph (with no graph, only the files the US touch). Left out: the
+automatic “Outras US no mesmo código” list, what git ignores (unless the whole base
+is out of git) and, in a large project, whatever passes the limit of the screen, with the cuts written at its foot. A note outside the base
+(README, `docs/`) is reread when the screen opens or when something in the base changes, not at once.
+
 At the top of the board, the **Atividade** line says how many are working; open, it shows who worked today and who is working now: the main
 session, sub-agents and workflow agents, each with role, current action, US when known, start, end
 and duration. It reads this project's Claude Code records (`~/.claude/projects/<this project>`),
@@ -882,7 +890,7 @@ rather than final text.
 node teste.mjs
 ```
 
-1160 checks, no dependencies. It covers the invariants that protect other
+1220 checks, no dependencies. It covers the invariants that protect other
 people's disks — `--help`, `--dry-run` and `--check` write nothing, running twice doesn't
 duplicate, existing memory is copied and counted before the profile is replaced by the
 link, and a junction broken by a moved folder is repaired instead of merely reported.

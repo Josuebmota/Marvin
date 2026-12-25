@@ -428,6 +428,14 @@ quatro partes da conta, onde dá para cortar e a divisão por modelo, papel e US
 a preço de API de cima, medida quando a tela é aberta (a primeira vez leva alguns segundos) e nunca
 gravada em disco.
 
+**Cérebro** mostra o projeto como um céu: cada núcleo é um épico ou uma área, cada estrela uma US,
+uma nota ou uma função, e clicar numa delas deixa só o que se liga a ela. A lista ao lado faz pelo
+teclado o mesmo que o clique. Entram as ligações escritas nas notas, o código que cada US toca e as
+chamadas entre funções do grafo do graphify (sem grafo, só os arquivos que as US tocam). Ficam de
+fora a lista automática “Outras US no mesmo código”, o que o git ignora (salvo quando a base
+inteira está fora do git) e, em projeto grande, o que passa do limite da tela, com os cortes escritos no pé. Nota de fora da base (README,
+`docs/`) é relida ao abrir a tela ou quando algo da base muda, não na hora.
+
 No topo do quadro, a linha **Atividade** diz quantos estão trabalhando; aberta, mostra quem trabalhou hoje e quem está trabalhando agora: a sessão
 principal, os subagentes e os agentes de workflow, cada um com papel, ação atual, US quando dá para
 saber, início, fim e duração. Lê os registros do Claude Code deste projeto
@@ -870,7 +878,7 @@ suíte no `macos-latest` a cada push.
 node teste.mjs
 ```
 
-1160 verificações, zero dependência. Cobre os invariantes que protegem o disco
+1220 verificações, zero dependência. Cobre os invariantes que protegem o disco
 alheio — `--help`, `--dry-run` e `--check` não escrevem nada, rodar duas vezes não duplica,
 a memória existente é copiada e conferida antes de o perfil virar link, e junction quebrada
 por pasta movida é **consertada**, não só reportada. O plano do dry-run também é conferido:
