@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: ativa
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-151 — Painel com a organização e o estilo das referências
@@ -191,10 +191,10 @@ Antes da fatia 1, a correção da US-77 (branches no Linux e no macOS), já pron
 | especificar o porte do Cérebro | tl | Opus · alto | dado novo no servidor, canvas e as travas da US-144 | feito |
 | E. Cérebro no painel | dev-back | Sonnet · alto | mesmo motivo da C; não há agente dev-front | feito |
 | ler o diff do Cérebro | tl | Opus · médio | rota nova que lê notas do disco | feito |
-| ver as telas reais | dono | — | é a aprovação que fecha a US | pendente |
+| ver as telas reais | dono | — | é a aprovação que fecha a US | feito |
 | conferir o Cérebro ao vivo | qa | Sonnet · médio | matriz de navegador | feito |
 | conferir ao vivo, 453 US, 1366 e 375 | qa | Sonnet · médio | matriz de navegador | feito |
-| ler o diff | tl | Opus · médio | quem decide não executa | pendente |
+| ler o diff | tl | Opus · médio | quem decide não executa | feito |
 
 Grafo (23/12/2026, posterior ao último commit): `panelHtml`, `panelCss`, `panelState`, `panelUs` → `startPanel`; `panelClient` sem dependente no grafo, mas `startPanel` o usa por `toString()` (visto pela leitura).
 
@@ -240,6 +240,12 @@ Nenhuma proposta ainda.
   - **À parte, a confirmar:** relato de que uma nota com 200 mil `[` seguidos trava o `--status` por mais de 60 s (regex de link em `docsGraph` e `buildStatus`), já antes desta US. O `tl` sugere US própria, pequena.
   - **Falta:** o Josué ver as telas reais (Roadmap, Custos e Cérebro) e decidir o título dos épicos `codigo`, `memoria` e os dois `ferramentas-opcionais`, que no protótipo apareciam corrigidos à mão.
 - **25/12/2026** — o Josué viu a tela IAs e apontou uma contradição: auxiliar com "2 pares medidos" e, na tabela, os modelos dele "sem medição". Causa: o mapa de capacidades não foi atualizado depois dos pares da US-72 (GPT-6 Luna) e da US-91 (Gemini 3.8 Flash). Corrigido no mapa, no `IA.md` e na tela, que agora lê "N pares medidos" da linha do modelo. "uso não confirmado" era texto fixo e não acompanha mais auxiliar medido. **Falta decidir:** o Gemini está declarado como "não configurada" nesta máquina, embora os pares tenham rodado nela.
+- **25/12/2026** — **o Josué aprovou as telas reais; concluída.** O que sobrou foi para a nota de entrada: título de quatro épicos, declaração do Gemini nesta máquina e o `--status` lento com nota anormal.
 
 ## Evidência
-<!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+- **Aprovação (itens 1, 3 e 7):** protótipos e telas reais aprovados pelo Josué; as reais em 25/12/2026.
+- **Suíte (item 5):** `node teste.mjs` direto no repositório, Windows, 25/12/2026: 1218 passaram, 0 falhas, 3 pulados; total 1221, igual aos dois READMEs.
+- **`qa` (itens 2, 4, 5 e 6):** todas as telas em claro e escuro, 1366 e 375, teclado, contraste e 453 US; defeitos achados e corrigidos (Rumo de 24/12).
+- **`tl`:** Cérebro, Roadmap e Custos aceitos. O último ajuste de Custos e a correção da tela IAs foram lidos pela sessão principal, não por ele.
+- **Commits:** `ed1ea11`, `5712b98`, `09d02a2`, `ab9ef49` e `c5cac3f`.
+- **Não verificado:** leitor de tela, toque em aparelho, navegador além do Edge, macOS e Linux.

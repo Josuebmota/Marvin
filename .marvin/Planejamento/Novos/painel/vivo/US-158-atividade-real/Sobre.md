@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: ativa
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-158 — O painel mostra a atividade real dos agentes
@@ -32,7 +32,7 @@ _(link para ../../../../../Contexto/Fluxos/<fluxo>.md — fluxo sem nota ganha u
 | implementar com testes | dev-back | Sonnet · alto | sinal alto: lê fora do projeto e roda dentro do servidor | feito |
 | conferir com registro real e hostil | qa | Sonnet · médio | matriz de casos, vazamento e desempenho | feito |
 | ler o diff | tl | Opus · médio | quem decide não executa | feito |
-| ver a tela de verdade | dono | — | foi o passo que faltou na US-144 | pendente |
+| ver a tela de verdade | dono | — | foi o passo que faltou na US-144 | feito |
 
 ## Skills
 _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
@@ -81,9 +81,9 @@ Nada depende do que ela toca — folha do grafo.
 - **Limites conhecidos:** sessão principal que espera um agente em primeiro plano por mais de 2 min aparece "sem sinal"; pedido só com imagem não abre turno; última linha acima de 4 MB some da lista; o formato dos registros é interno do Claude Code e pode mudar; não rodou em Linux nem macOS.
 - **Achado à parte:** o Claude Code troca todo caractere que não é letra nem número no nome da pasta; o Marvin (`MEM`) troca só `:`, `\` e `/`. Em projeto com ponto, espaço ou `_` no caminho, a memória e o custo olham a pasta errada. O painel já lê as duas; o resto pede US própria.
 - Grafo: símbolos novos sem nó, porque nada foi commitado; `startPanel` sem dependente; `panelSignature` só é usada por `startPanel`.
+- **25/12/2026** — o Josué aprovou a tela; concluída.
 
 ## Evidência
 - `node teste.mjs` no código final, Windows, 23/12/2026: saída 0, contagem 1026 igual à dos dois READMEs.
 - `tl`: aceito, sem bloqueio. Painel aberto neste repositório mostrou a sessão principal e o `tl` trabalhando na hora.
-- Falta: o Josué ver a tela e o commit.
-<!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
+- Tela aprovada pelo Josué em 25/12/2026. Commit `ed1ea11`; na suíte de 25/12 (total 1221), sem falhas.
