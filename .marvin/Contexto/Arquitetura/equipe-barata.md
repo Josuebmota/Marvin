@@ -60,7 +60,7 @@ O Claude é o fornecedor principal. Cada papel começa aqui; o motivo para sair 
 | Modelo | Papéis | Quando |
 |---|---|---|
 | **Haiku** | `scout` (acha arquivo para dev, `po` e `tl`) | localizar. **Medido (US-29):** implementar no Haiku falhou o aceite escondido (7/8) — não entrega o mesmo resultado |
-| **Sonnet** | **sessão principal (coordenador)**, `dev-back`, `dev-front`, `qa`, `design`, `dba` | coordenar e executar. **Medido (US-29):** mesmo resultado do Opus por 37–69% do custo; coordenador no Sonnet −31% |
+| **Sonnet** | **sessão principal (coordenador)**, `dev-back`, `dev-front`, `qa`, `design`, `dba` | coordenar e executar. **Medido (US-29):** mesmo resultado do Opus por 37–50% do custo; coordenador no Sonnet −31% |
 | **Opus** | `tl`, `po` | julgamento: escopo, invariantes, leitura de diff |
 
 **Regra do sênior:** começa no degrau mais barato que serve e a verificação (`qa`, teste) confere.
@@ -136,7 +136,7 @@ Atualizado em 15/10/2026, depois da 2.10.0 e das US-48, 54 e 55.
 | Grafo de código e de US, fresco | ✅ hook `post-commit` e passo de estrutura obrigatório | — | — |
 | Papéis definidos na instalação | ✅ `Contexto/Equipe.md` gerado, lido só na triagem, com modelo · esforço por papel e a sessão principal no Sonnet | — | [US-44](../../Planejamento/Novos/time/glossario/US-44-glossario-da-equipe/Sobre.md) |
 | Modelo e esforço por atividade | ✅ tabela de partida confirmada pela medição; `tl` por risco | — | [US-29](../../Planejamento/Novos/time/roteamento/US-29-medir-economia-do-roteamento/Sobre.md) |
-| Prova de economia | 🟡 3 amostras com aceite independente: Sonnet = mesmo resultado por 37–69% do custo | o aceite do dono numa US que ele pediu | [US-29](../../Planejamento/Novos/time/roteamento/US-29-medir-economia-do-roteamento/Sobre.md) |
+| Prova de economia | 🟡 3 amostras com aceite independente: Sonnet = mesmo resultado por 37–50% do custo | o aceite do dono numa US que ele pediu | [US-29](../../Planejamento/Novos/time/roteamento/US-29-medir-economia-do-roteamento/Sobre.md) |
 | Identidade pública | ✅ "equipe barata" nos dois READMEs e no `package.json` | — | [US-49](../../Planejamento/Manutencao/publicacao/identidade/US-49-identidade-equipe-barata/Sobre.md) |
 | Contexto fixo mínimo | 🟡 repo 6,5k (era 7,9k); `AGENTS.md` 6,4 KB | conectores da conta (~9,7k/sessão) — ação do dono | [US-51](../../Planejamento/Manutencao/publicacao/contexto-fixo/US-51-agents-md-enxuto/Sobre.md) |
 | Curador por projeto | ✅ `marvin --install` no escopo do projeto, opt-in; escopo de cada instalação conferido (US-55) | — | [US-50](../../Planejamento/Novos/ferramentas-opcionais/curadoria/US-50-marvin-plugin-e-curador/Sobre.md) |

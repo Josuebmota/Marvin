@@ -15,7 +15,7 @@ cerimônias e roteamento de custo — uma equipe barata. Uso: [README.md](README
 | `marvin.mjs` | o script inteiro, zero dependência |
 | `teste.mjs` | smoke test dos invariantes, hermético ([CI e portabilidade](.marvin/Contexto/Arquitetura/ci-em-tres-sistemas.md)) |
 | `PROMPT.md` | o prompt que guia a escrita dos agentes (o script não escreve) |
-| `README.md` / `README.pt-BR.md` | documentação pública, inglês e português |
+| `README.md` / `README.pt-BR.md` | documentação pública, inglês e português; o detalhe mora em `docs/`, um arquivo por língua |
 | `.marvin/ferramentas.md` | ferramentas opcionais que ESTE repo usa e o alcance de cada uma |
 
 ## Comandos canônicos
@@ -70,7 +70,7 @@ passa a **instalar** agentes e skills do ECC — copiados do catálogo, só os q
   nunca fica sabendo. Texto removido do template que era marca vira aviso falso. Já falhou
   uma vez: não cobria o `.gitignore`, e este repo ficou meses sem o bloco de segredos.
 - **Convenção de ferramenta muda rápido.** Cursor/Aider/Zed estão em confiança média/baixa
-  **de propósito**. Se confirmar alguma, atualize os **dois** READMEs e o selo no `marvin.mjs` juntos.
+  **de propósito**. Se confirmar alguma, atualize `docs/instalacao.pt-BR.md`, `docs/installation.md` e o selo no `marvin.mjs` juntos.
 - **Não usar `Date.now()` nem `Math.random()`** — determinístico para ser idempotente. Única
   exceção: `days()`, idade só exibida no `--status` e no `index.html` git-ignorado.
 

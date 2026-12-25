@@ -1,6 +1,6 @@
 ---
 tipo: us
-estado: ativa
+estado: concluida
 pai: ../Sobre.md
 ---
 # US-160 — A concha no painel e as abas do Escritório
@@ -9,7 +9,7 @@ pai: ../Sobre.md
 **Pronto quando:** 
 1. A concha aprovada aparece no trilho do painel e na aba do navegador (desenho próprio para 16 px), no claro e no escuro, sem arquivo externo e dentro da CSP atual.
 2. O Escritório tem duas abas: "Esperando você" e "Agora". O endereço antigo de "Onde parou" abre "Esperando você", sem tela vazia.
-3. Nada do que "Onde parou" mostrava se perde: a etapa vai para o balão da pessoa, "O que pode andar junto" vai para o Quadro, e as pausadas continuam no Quadro.
+3. Nada do que "Onde parou" mostrava se perde: a etapa vai para a linha da pessoa em "Quem está aqui" (no balão ela não cabia em 390 px), "O que pode andar junto" vai para o Quadro, e as pausadas continuam no Quadro.
 4. O `teste.mjs` cobre os três itens.
 
 **Não entra:** personagem do Escritório com cara de concha; cor nova no painel; o README (US-161).
@@ -42,8 +42,8 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 - Começa depois da US-159, que mexe no mesmo arquivo.
 - **25/12/2026** — no painel de verdade: concha no trilho e na aba do navegador, duas abas, etapa na linha de quem espera, "O que pode andar junto" no Quadro. Em "Esperando você", quem não tem pedido aparece como "Sem pedido para você" (antes "Na copa", que parecia parado).
 - No celular o trilho já escondia a marca: lá a concha só aparece no ícone da aba.
-- **Falta:** o dono aprovar as telas.
+- **25/12/2026** — o dono aprovou as telas ("Aprovo tudo"). Concluída.
 
 ## Evidência
-- 25/12/2026: `node teste.mjs` inteiro no repositório: 1306 passaram, 0 falhas, 5 pulados (total 1311). O `qa` conferiu clique, teclado, rota antiga e CSP em 1440, 768 e 390 px.
+- 25/12/2026: `node teste.mjs` inteiro no repositório: 1306 passaram, 0 falhas, 5 pulados (total 1311). O `qa` conferiu clique, teclado, rota antiga e CSP em 1440, 768 e 390 px. Telas aprovadas pelo dono em 25/12/2026. Commit `2fbfd49`.
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

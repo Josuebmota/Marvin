@@ -9,7 +9,8 @@ gets merged before you spend an evening on a patch.
 node teste.mjs
 ```
 
-28 checks, no dependencies, ~2 seconds. Everything must pass on your platform. If you can,
+No dependencies. The number of checks is in the [README](README.md#tests-and-contributing); the whole suite
+takes several minutes. Everything must pass on your platform. If you can,
 run it on a second one — the memory link is the part that behaves differently across
 operating systems, and it's the part that would hurt someone if it broke.
 
@@ -19,15 +20,15 @@ These are not style preferences. A change that breaks one of them will be asked 
 however good the rest of it is. They're explained in [AGENTS.md](AGENTS.md); the short
 version:
 
-1. **Never destroy data without checking first.** The memory migration copies, *counts*,
-   and only then deletes. If it copied fewer notes than the source, it aborts and deletes
+1. **Never destroy data without checking first.** The memory migration copies, *checks
+   every note*, and only then deletes. If one is missing or different, it aborts and deletes
    nothing.
 2. **Always idempotent.** Running twice must not duplicate or overwrite. Every write block
    is guarded by `if (!fs.existsSync(...))`.
 3. **Don't invent tool conventions.** An adapter with medium or low confidence ships with a
    warning telling the user to verify. **An adapter that doesn't load fails silently** —
    worse than no adapter at all. If you add a tool, say honestly how sure you are, and add
-   it to the confidence table in both READMEs.
+   it to the confidence table in `docs/installation.md` and `docs/instalacao.pt-BR.md`.
 4. **Don't write content that requires knowing the project.** Agents, skills, and the body
    of `AGENTS.md` belong to the human using the tool. Generic is worse than absent. This is
    the one people most often want to "fix" — please don't.
@@ -51,9 +52,9 @@ audit and trust.
 ## Language
 
 - **Output, flags, and these docs:** English.
-- **Code comments and commit messages:** Portuguese. This is the author's project and that
-  isn't changing. Don't let it stop you — write your comments in English if that's what you
-  have, and they'll be translated on merge.
+- **Code and code comments:** English.
+- **Commit messages:** Portuguese. Don't let it stop you — write yours in English if that's what
+  you have.
 - **The generated templates** (`AGENTS.md`, `Contexto/Sobre.md`, the READMEs it scaffolds) are
   Portuguese. Translating those is a real, wanted contribution, but it's a bigger change
   than it looks — open an issue first so we agree on how the two versions stay in sync.
@@ -65,10 +66,10 @@ audit and trust.
   `Docs/` vault, a project already wired to another tool. Reports from those are the gap now.
 - **Tool conventions that changed.** Cursor, Aider and Zed are marked medium/low confidence
   on purpose. If you know a current path is right or wrong, that's the highest-value fix
-  here — and please update the confidence table and the seal in `marvin.mjs` together.
-- **The migration abort branch has no test.** Forcing a partial copy needs mocking or
-  directory permissions; it's a declared gap in the header of `teste.mjs`. A clean way to
-  cover it without adding a dependency would be welcome.
+  here — and please update the confidence table (`docs/installation.md` and
+  `docs/instalacao.pt-BR.md`) and the seal in `marvin.mjs` together.
+- **The safety stops of `--migrar` and `--regenerar` have no test** (when a backup copy doesn't
+  match). It's a declared gap in the header of `teste.mjs`.
 
 ## Things that will be declined
 
@@ -86,7 +87,7 @@ output — that's usually more convincing than a description.
 
 ## Note
 
-There is a hand-maintained table in step 10 (`ATUALIZACOES` in `marvin.mjs`) listing blocks
+There is a hand-maintained table in step 10 (`UPDATES` in `marvin.mjs`) listing blocks
 that newer versions added to files the script generates but never overwrites. If you add a
 section to a generated template, add a marker for it there too — otherwise people who set
 their project up with an older version will never hear about it. This is the part of the

@@ -52,7 +52,7 @@ Nenhuma.
 ## Rumo
 - **06/11/2026** — refinada, esperando a [US-108](../US-108-freellmapi-gateway-e-termos/Sobre.md). Nasce da conversa "baratear e ter o fallback". **Contradição a resolver, não a esconder:** a decisão `po` de 07/10/2026 (US-20 item 4) e o *Fora do escopo* do `handoff.md` dizem que gateway para modelo não-Claude não é suportado; esta US só roda depois da palavra do dono (❓ 1) e do ensaio. Fonte da decisão antiga: página oficial lida em 07/10/2026 (resumo de página, citada na US-19).
 - **21/12/2026** — pausada: US-108: gateway no ar e termos conferidos
-- **23/12/2026** — o Josué não quer o FreeLLMAPI só para falta de cota: quer como um dos auxiliares possíveis, escolhido por atividade. O assunto segue na [US-160](../../../time/orquestracao/US-160-auxiliares-por-atividade/Sobre.md).
+- **23/12/2026** — o Josué não quer o FreeLLMAPI só para falta de cota: quer como um dos auxiliares possíveis, escolhido por atividade. O assunto segue na [US-165](../../../time/orquestracao/US-165-auxiliares-por-atividade/Sobre.md).
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

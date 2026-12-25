@@ -55,7 +55,7 @@ Nenhuma.
 ## Rumo
 - **06/11/2026** — refinada, esperando a [US-108](../US-108-freellmapi-gateway-e-termos/Sobre.md). Nasce da conversa "baratear e ter o fallback". Leitura de 06/11 do guia de clientes do repositório (resumo de página, **não** uso): o MCP expõe `ask_freellmapi`, chama o mesmo `/v1/chat/completions` do gateway (roteamento, fallback, cache e compressão de prompt incluídos, segundo o guia) e vem desligado em instalação nova. Compressão de prompt e cache do gateway podem mexer no custo: se existirem, o par anota se estavam ligados.
 - **21/12/2026** — pausada: US-108: gateway no ar e termos conferidos
-- **23/12/2026** — o Josué não quer o FreeLLMAPI só para falta de cota: quer como um dos auxiliares possíveis, escolhido por atividade. O assunto segue na [US-160](../../../time/orquestracao/US-160-auxiliares-por-atividade/Sobre.md).
+- **23/12/2026** — o Josué não quer o FreeLLMAPI só para falta de cota: quer como um dos auxiliares possíveis, escolhido por atividade. O assunto segue na [US-165](../../../time/orquestracao/US-165-auxiliares-por-atividade/Sobre.md).
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

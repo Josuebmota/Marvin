@@ -50,7 +50,7 @@ ponte opcional (`agy` com o pedido por stdin, só revisão) está em [controles]
 ## Auxiliares
 
 Quem o pai pode chamar. O painel lê esta tabela (US-151); a escolha por atividade e o que falta medir estão na
-[US-160](../Planejamento/Novos/time/orquestracao/US-160-auxiliares-por-atividade/Sobre.md).
+[US-165](../Planejamento/Novos/time/orquestracao/US-165-auxiliares-por-atividade/Sobre.md).
 
 | Auxiliar | Comando | Papel | Situação |
 |---|---|---|---|

@@ -24,12 +24,13 @@ adaptador de `--tools=`. Tudo mora no **bloco 0b** do `marvin.mjs` (`FERR_OPCION
    que o script gera depois.
 4. **O que ela muda no gerado** entra em template já guardado por `existsSync`, como
    bloco `${FLAG ? ... : ''}`. Selo de confiança na seção. Escrita **sempre** por `fsw`.
-5. **Marca em `ATUALIZACOES`** com `soCom: FLAG` — regex que exija a seção, não uma
+5. **Marca em `UPDATES`** com `soCom: FLAG` — regex que exija a seção, não uma
    menção (`/## Ferramentas[\s\S]*?\*\*Ponytail\*\*/`, não `/ponytail/i`).
 6. **Teste hermético** (`teste.mjs`, série 9e): ausente registra `não` e ensina a instalar;
    presente sem TTY avisa e registra `não`; `--use=<nome>` gera as seções; **`--dry-run`
    conferido antes do run real** — depois do `--use` ele não prova nada.
-7. **Os dois READMEs**: linha na tabela *Optional tools* e a contagem de verificações.
+7. **Documentação**: linha na tabela de ferramentas em `docs/ferramentas.pt-BR.md` e `docs/tools.md`, e a
+   contagem de verificações nos dois READMEs.
 8. **Validar aqui:** `marvin --use=<nome>` neste repo → o passo 10 tem que acusar as
    seções faltando no `AGENTS.md`/`agents/README.md`; acrescente-as à mão e o aviso some.
 9. `tl` lê o diff antes do commit.

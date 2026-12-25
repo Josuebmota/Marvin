@@ -22,7 +22,8 @@ pai: ../Sobre.md
 - [US-154-pacote-de-contexto-por-atividade](US-154-pacote-de-contexto-por-atividade/Sobre.md)
 - [US-155-janela-de-contexto](US-155-janela-de-contexto/Sobre.md)
 - [US-157-agente-nasce-reescrito](US-157-agente-nasce-reescrito/Sobre.md)
-- [US-160-auxiliares-por-atividade](US-160-auxiliares-por-atividade/Sobre.md)
+- [US-165-auxiliares-por-atividade](US-165-auxiliares-por-atividade/Sobre.md)
+- [US-164-o-que-o-subagente-le](US-164-o-que-o-subagente-le/Sobre.md)
 
 ## Rumo
 - **15/10/2026** — aberta com a arquitetura [equipe-barata](../../../../Contexto/Arquitetura/equipe-barata.md).
