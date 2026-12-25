@@ -44,7 +44,7 @@ custo ou esforço. Para escolher, use a atividade, as capacidades documentadas n
 [mapa](mapa-capacidades.md) e a disponibilidade confirmada.
 
 **Gemini (Antigravity CLI, US-91):** modelos e controles observados em 30/10/2026 no
-[mapa](mapa-capacidades.md); **não medido**, sem par de posição com Claude ou GPT. A
+[mapa](mapa-capacidades.md); o Flash tem 2 pares medidos em revisão (31/10) e o Argon, nenhum. Sem par de posição com Claude ou GPT. A
 ponte opcional (`agy` com o pedido por stdin, só revisão) está em [controles](Fluxos/delegacao/controles.md).
 
 ## Auxiliares

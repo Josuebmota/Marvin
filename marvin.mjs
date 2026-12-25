@@ -3214,7 +3214,8 @@ const panelAI = () => {
     const good = names.findIndex(c => c.startsWith('capacidade'));
     return rows.flatMap(row => {
       const modelo = said((row[model] || '').replace(/-\{[^}]*\}$/, ''));
-      return modelo ? [{ provedor: providerOf(row[tool] || ''), modelo, bom: said(row[good]) || null, medido: !row.some(c => /não medido/i.test(c)) }] : [];
+      return modelo ? [{ provedor: providerOf(row[tool] || ''), modelo, bom: said(row[good]) || null, medido: !row.some(c => /não medido/i.test(c)),
+        pares: Math.max(0, ...row.map(c => +(/(\d{1,3}) pares? medidos?/i.exec(c) || [0, 0])[1])) }] : [];
     });
   }).slice(0, 40);
   const guide = mdTables(path.join(DOCS, 'Contexto', 'IA.md'));
@@ -8754,7 +8755,7 @@ html:has(.v-roadmap){scrollbar-gutter:stable}
 .abre2{padding:4px 6px 16px 52px}.abre2 dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 10px}.abre2 dt{font-size:12px;color:var(--muted)}.abre2 dd{margin:0;font-size:13px;line-height:1.4}.etl li{border-top:1px solid var(--line);padding:7px 0;font-size:13px}.etl a:hover{text-decoration:underline}
 .orbc{background:color-mix(in srgb,var(--roxo-f) 60%,var(--card))}.orbe{position:relative;height:292px;margin:-4px 0 6px}.orbe svg{position:absolute;inset:0;width:100%;height:100%}.orbe ellipse{fill:none;stroke:var(--roxo);vector-effect:non-scaling-stroke;stroke-width:1.2;opacity:.5}.orbe .o3{stroke-dasharray:4 4}.orbe .o1{fill:color-mix(in srgb,var(--roxo) 9%,transparent)}
 .sol3{position:absolute;left:50%;top:51.1%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:#6a48dc;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11.5px;line-height:1.1;font-weight:600}.sol3 b{font:400 24px/1 var(--serifa)}
-.plan{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}.plan i{width:28px;height:28px;border-radius:50%;background:var(--p2);color:var(--pt,#fff);font-style:normal;font-weight:700;font-size:12px;display:grid;place-items:center;box-shadow:0 0 0 3px var(--card),0 5px 12px rgba(30,20,90,.2)}.plan small{font-size:11.5px;font-weight:600;background:var(--card);border-radius:99px;padding:0 7px;margin-top:2px;white-space:nowrap}.plan.de-lista i,.plan.de-mapa i{background:var(--card);color:var(--t);border:2px solid var(--c)}
+.plan{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}.plan i{width:28px;height:28px;border-radius:50%;background:var(--p2);color:var(--pt,#fff);font-style:normal;font-weight:700;font-size:12px;display:grid;place-items:center;box-shadow:0 0 0 3px var(--card),0 5px 12px rgba(30,20,90,.2)}.plan small{font-size:11.5px;font-weight:600;background:var(--card);border-radius:99px;padding:0 7px;margin-top:2px;white-space:nowrap}.plan.de-lista i,.plan.de-mapa i,.plan.de-medida i{background:var(--card);color:var(--t);border:2px solid var(--c)}
 .degs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:center}.deg b{font:400 21px/1.2 var(--serifa)}.deg .col{height:96px;border-radius:12px;background:var(--soft);display:flex;align-items:flex-end;overflow:hidden;margin:4px 0 7px}.deg .col i{width:100%;background:var(--c);border-radius:12px}.deg strong{display:block;font-weight:650}.deg small{font-size:12px;color:var(--muted)}.degs+p{margin-top:10px}
 .tia{width:100%;border-collapse:collapse;min-width:760px;overflow-wrap:normal}.tia td:nth-child(2),.mtx thead th{white-space:nowrap}.tia thead th{font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:6px 12px;border-bottom:1px solid var(--line)}.tia tbody th,.tia td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;font-weight:400}.tia tbody th{font-weight:600;white-space:nowrap}.tia tbody th .logo{display:inline-grid;margin-right:10px;vertical-align:middle}.tia tbody tr:hover{background:var(--soft)}.tia .nu{font-weight:600}.tia .pil{white-space:nowrap}.avs{display:flex;align-items:center}.avs .ava+.ava{margin-left:3px}.avs small{margin-left:6px;color:var(--muted)}
 .larga .aviso2{margin:14px 0 0}
@@ -10689,6 +10690,8 @@ function panelClient() {
     return { step, end: Math.max(step, Math.ceil(max / step) * step) };
   }
   // Colour of the situation written for a helper in the AI guide.
+  // What the map says of a model nobody ran as a stage: measured pairs win over "listed".
+  const mapState = m => m.pares ? 'medida' : m.medido ? 'mapa' : 'lista';
   const auxColor = s => /não usar/i.test(s) ? 'cinza' : /não medido/i.test(s) ? 'ambar' : /medido/i.test(s) ? 'verde' : 'ambar';
   // ----- roadmap (US-151): whole days counted by UTC, so no time zone moves a date -----
   const DAY_MS = 864e5;
@@ -12218,11 +12221,12 @@ function panelClient() {
   // ----- AIs -----
   const ACCESS = { subscription: 'assinatura', api: 'API', local: 'local', unknown: 'acesso não informado' };
   const CONFIGURED = { yes: 'configurada', no: 'não configurada', unknown: 'configuração não informada' };
-  const SITUATIONS = { uso: ['em uso', 'verde'], mapa: ['no mapa, sem teste', 'cinza'], lista: ['listada, sem medição', 'ambar'] };
+  const SITUATIONS = { uso: ['em uso', 'verde'], medida: ['medida', 'verde'], mapa: ['no mapa, sem teste', 'cinza'], lista: ['listada, sem medição', 'ambar'] };
   const GOOD_AT = { Opus: 'julgar, planejar, ler diff', Sonnet: 'implementar e verificar', Haiku: 'achar arquivo e trecho' };
   // Where each model sits on the orbit (only drawing): the known ones, then a fixed sum.
   const ORBIT = { Opus: 178, Sonnet: 318, Haiku: 62, Fable: 8, 'GPT-6.1 Sol': 118, 'GPT-6 Luna': 218, 'GPT-6 Astra': 264, 'Gemini 4 Argon': 330, 'Gemini 3.8 Flash': 160 };
-  const RINGS = { uso: [24, 20], mapa: [36, 30], lista: [45, 38] };
+  const situation = m => m.status === 'medida' ? plural(m.pares, 'par medido', 'pares medidos') : SITUATIONS[m.status][0];
+  const RINGS = { uso: [24, 20], medida: [36, 30], mapa: [36, 30], lista: [45, 38] };
   let aiPick = null;   // the column lit on the matrix, when the user picks one
   function modelName(slug) {
     const s = String(slug), words = t => t.split('-').filter(Boolean).map(cap).join(' ');
@@ -12249,7 +12253,7 @@ function panelClient() {
             return h('li', { class: color === 'cinza' ? 'off' : null }, h('span', { class: 'elc', text: r.cable }),
               h('div', { class: 'elx' }, lp(r.id, 'vaz'),
                 h('div', null, h('strong', { text: r.name }), r.role ? h('p', { text: r.role }) : null,
-                  mine ? h('p', { class: 'mini', text: 'nesta máquina: ' + ACCESS[mine.acesso] + ', ' + CONFIGURED[mine.configurado] + ', uso não confirmado' }) : null),
+                  mine ? h('p', { class: 'mini', text: 'você declarou: ' + ACCESS[mine.acesso] + ', ' + CONFIGURED[mine.configurado] + (color === 'verde' ? '' : ', uso não confirmado') }) : null),
                 r.status ? h('span', { class: 'pil c-' + color, text: r.status }) : null));
           })) : h('p', { class: 'mudo', text: 'Nenhum auxiliar anotado no guia de IA nem declarado nesta máquina.' })),
         h('p', { class: 'mudo mini', text: 'Um auxiliar nunca fala com outro. Letra cheia é o pai; letra só com contorno é auxiliar. É a mesma letra que aparece no Escritório.' }))
@@ -12290,14 +12294,14 @@ function panelClient() {
   function modelRows(ai, use, seen) {
     const helper = id => (ai.auxiliares.find(a => a.provedor === id) || {}).papel;
     const families = FAMILIES.map(f => {
-      const mapped = ai.modelos.filter(m => familyOf(m.modelo) === f), mine = use.families.get(f), ran = !!mine || seen.includes(f);
+      const mapped = ai.modelos.filter(m => familyOf(m.modelo) === f), mine = use.families.get(f), ran = !!mine || seen.includes(f), pares = Math.max(0, ...mapped.map(m => m.pares));
       if (!ran && !mapped.length) return null;
       return { name: f, provider: 'claude', good: GOOD_AT[f] || (mapped[0] && mapped[0].bom) || helper('claude') || '–',
-        status: ran ? 'uso' : mapped.every(m => m.medido) ? 'mapa' : 'lista', n: mine ? mine.etapas : 0,
+        status: ran ? 'uso' : mapState({ pares, medido: mapped.every(m => m.medido) }), pares, n: mine ? mine.etapas : 0,
         roles: mine ? [...mine.papeis].sort((a, b) => b[1] - a[1]).map(x => x[0]) : [] };
     }).filter(Boolean);
     const others = ai.modelos.filter((m, i) => !familyOf(m.modelo) && ai.modelos.findIndex(x => x.modelo === m.modelo) === i)
-      .map(m => ({ name: modelName(m.modelo), provider: m.provedor, good: m.bom || helper(m.provedor) || '–', status: m.medido ? 'mapa' : 'lista', n: 0, roles: [] }));
+      .map(m => ({ name: modelName(m.modelo), provider: m.provedor, good: m.bom || helper(m.provedor) || '–', status: mapState(m), pares: m.pares, n: 0, roles: [] }));
     return [...families, ...others];
   }
   function orbit(rows) {
@@ -12309,7 +12313,7 @@ function panelClient() {
         const angle = (Object.hasOwn(ORBIT, m.name) ? ORBIT[m.name] : i * 137 % 360) * Math.PI / 180, [rx, ry] = RINGS[m.status];
         const dot = h('i', { text: aiLetter(m.provider) });
         if (m.n) dot.style.width = dot.style.height = 30 + Math.min(18, m.n / 10) + 'px';
-        const planet = h('span', { class: 'plan c-' + aiColor(m.provider) + ' de-' + m.status, title: m.name + ' · ' + aiName(m.provider) + ' · ' + SITUATIONS[m.status][0] },
+        const planet = h('span', { class: 'plan c-' + aiColor(m.provider) + ' de-' + m.status, title: m.name + ' · ' + aiName(m.provider) + ' · ' + situation(m) },
           dot, h('small', { text: m.name.replace(/^GPT-\S+ |^Gemini \S+ /, '') }));
         planet.style.left = 50 + rx * Math.cos(angle) + '%';
         planet.style.top = (45 + ry * Math.sin(angle)) / 88 * 100 + '%';
@@ -12364,7 +12368,7 @@ function panelClient() {
             h('td', { text: aiName(m.provider) }), h('td', { text: m.good }),
             h('td', null, m.roles.length ? h('span', { class: 'avs' }, m.roles.slice(0, 5).map(badge), m.roles.length > 5 ? h('small', { text: '+' + (m.roles.length - 5) }) : null) : h('span', { class: 'mudo', text: '–' })),
             h('td', { class: 'nu', text: String(m.n || '–') }),
-            h('td', null, h('span', { class: 'pil c-' + SITUATIONS[m.status][1], text: SITUATIONS[m.status][0] }))))))) : null,
+            h('td', null, h('span', { class: 'pil c-' + SITUATIONS[m.status][1], text: situation(m) }))))))) : null,
         stale.length ? h('p', { class: 'aviso2 c-ambar' }, h('span', { class: 'ico' }, icon('alerta')), h('span', null, h('b', { text: 'O mapa está atrasado. ' }), staleText(stale))) : null)
     };
   }

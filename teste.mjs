@@ -6480,12 +6480,13 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
       check('US-151: /api/ias sem arquivos ou com disponibilidade inválida responde vazio',
         [empty, bad, broken].every(nothing), JSON.stringify([empty, bad, broken]));
       file(x, local, JSON.stringify({ schema: 1, executor: 'claude', source: 'flags', providers: [{ id: 'codex', access: 'subscription', configured: 'yes', tested: 'not-confirmed' }] }));
-      file(x, '.marvin/Contexto/mapa-capacidades.md', '| Capacidade descrita | Modelo concreto (slug) | Ferramenta |\n|---|---|---|\n| julga | `claude-opus-9` | Claude Code |\n| — não medido | `gemini-9-x-{low,high}` | Antigravity (`agy`) |\n');
+      file(x, '.marvin/Contexto/mapa-capacidades.md', '| Capacidade descrita | Modelo concreto (slug) | Ferramenta |\n|---|---|---|\n| julga | `claude-opus-9` | Claude Code |\n| — não medido | `gemini-9-x-{low,high}` | Antigravity (`agy`) |\n| 2 pares medidos (US-1) | `gemini-9-y-{low,high}` | `agy` |\n');
       file(x, '.marvin/Contexto/IA.md', '| Situação | Papel | Comando | Auxiliar |\n|---|---|---|---|\n| não medido | revisa | `codex exec` | Codex |\n\n| Degrau | Codex | Claude |\n|---|---|---|\n| Julgar | Sol | Opus |\n| Achar | – | Haiku |\n| Outro | x | y |\n');
       const full = await ai();
       check('US-151: /api/ias lê disponibilidade, mapa, auxiliares e matriz pelo nome da coluna, em qualquer ordem',
         full.pai === 'claude' && JSON.stringify(full.provedores) === '[{"id":"codex","acesso":"subscription","configurado":"yes"}]'
-        && JSON.stringify(full.modelos) === JSON.stringify([{ provedor: 'claude', modelo: 'claude-opus-9', bom: 'julga', medido: true }, { provedor: 'gemini', modelo: 'gemini-9-x', bom: '— não medido', medido: false }])
+        && JSON.stringify(full.modelos) === JSON.stringify([{ provedor: 'claude', modelo: 'claude-opus-9', bom: 'julga', medido: true, pares: 0 }, { provedor: 'gemini', modelo: 'gemini-9-x', bom: '— não medido', medido: false, pares: 0 },
+          { provedor: 'gemini', modelo: 'gemini-9-y', bom: '2 pares medidos (US-1)', medido: true, pares: 2 }])
         && JSON.stringify(full.auxiliares) === JSON.stringify([{ nome: 'Codex', provedor: 'codex', comando: 'codex exec', papel: 'revisa', situacao: 'não medido' }])
         && JSON.stringify(full.matriz) === JSON.stringify({ colunas: ['codex', 'claude'], linhas: [{ degrau: 'julgar', modelos: { codex: 'Sol', claude: 'Opus' } }, { degrau: 'achar', modelos: { claude: 'Haiku' } }] }),
         JSON.stringify(full));
@@ -6620,8 +6621,8 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     s = await serve(a);
     const [css, js] = [(await req(s.port, '/painel.css')).body, (await req(s.port, '/painel.js')).body];
     const pure = js.slice(js.indexOf('// pure:start'), js.indexOf('// pure:end'));
-    const { roleCard, roster, stagesAhead, loadOf, rulerOf, newerThanMap, modelUse, auxColor } =
-      vm.runInNewContext(pure + ';({ roleCard, roster, stagesAhead, loadOf, rulerOf, newerThanMap, modelUse, auxColor })');
+    const { roleCard, roster, stagesAhead, loadOf, rulerOf, newerThanMap, modelUse, auxColor, mapState } =
+      vm.runInNewContext(pure + ';({ roleCard, roster, stagesAhead, loadOf, rulerOf, newerThanMap, modelUse, auxColor, mapState })');
     const plain = (v) => JSON.stringify(v);
 
     const team = {
@@ -6658,6 +6659,10 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     check('US-151: etapa sem modelo escrito fica fora dos degraus, a régua da carga não passa de 11 marcas e a situação do auxiliar tem cor pelo que está escrito',
       used.semModelo === 1 && [...used.families.keys()].join() === 'Opus,Sonnet' && rulers === '2/2,2/2,2/20,20/40,50/250,200/2000'
       && ['não medido', 'medido e usado', 'medido; **não usar**', ''].map(auxColor).join() === 'ambar,verde,cinza,ambar', plain([used.semModelo, rulers]));
+
+    check('US-151: modelo com par medido não sai como "sem medição" nem "sem teste", e "uso não confirmado" não acompanha auxiliar medido',
+      [{ pares: 2, medido: false }, { pares: 0, medido: true }, { pares: 0, medido: false }].map(mapState).join() === 'medida,mapa,lista'
+      && js.includes("(color === 'verde' ? '' : ', uso não confirmado')"), '');
 
     // The drawer of a person and the load card sit on one screen: one rule, one number.
     const piece = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));

@@ -34,15 +34,15 @@ Descrições de capacidade são as dos fornecedores, não avaliação deste proj
 linha abaixo tem fonte oficial consultada em **09/10/2026**. Os níveis listados valem
 para a ferramenta indicada; mesmo nome não equivale a mesmo esforço entre modelos.
 
-| Ferramenta | Modelo concreto | Capacidade descrita oficialmente | Esforço documentado | Fonte |
-|---|---|---|---|---|
-| Claude Code | `claude-fable-5-1` | raciocínio exigente e trabalho de agente prolongado | `low`, `medium`, `high`, `xhigh`, `max` | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) |
-| Claude Code | `claude-opus-5-5` | código e trabalho de conhecimento prolongados | mesmos cinco níveis | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) |
-| Claude Code | `claude-sonnet-5-5` | combinação de velocidade e capacidade | mesmos cinco níveis | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) |
-| Claude Code | `claude-haiku-5-5` | alto volume, classificação, extração e roteamento | mesmos cinco níveis | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) |
-| Codex/Work | `gpt-6-astra` | trabalho complexo em código, apps e pesquisa | níveis oferecidos pelo cliente; API: `low` a `max` | [Work/Codex](https://learn.chatgpt.com/docs/models), [API](https://developers.openai.com/api/docs/models) |
-| Codex/Work | `gpt-6.1-sol` | código complexo e trabalho prolongado | níveis oferecidos pelo cliente; API: `low` a `max` | [Work/Codex](https://learn.chatgpt.com/docs/models), [API](https://developers.openai.com/api/docs/models) |
-| Codex/Work | `gpt-6-luna` | tarefas delimitadas e repetíveis | até `max` no cliente; API: `none` a `max` | [Work/Codex](https://learn.chatgpt.com/docs/models), [API](https://developers.openai.com/api/docs/models) |
+| Ferramenta | Modelo concreto | Capacidade descrita oficialmente | Esforço documentado | Fonte | Neste projeto |
+|---|---|---|---|---|---|
+| Claude Code | `claude-fable-5-1` | raciocínio exigente e trabalho de agente prolongado | `low`, `medium`, `high`, `xhigh`, `max` | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) | veja o *Time* das US |
+| Claude Code | `claude-opus-5-5` | código e trabalho de conhecimento prolongados | mesmos cinco níveis | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) | veja o *Time* das US |
+| Claude Code | `claude-sonnet-5-5` | combinação de velocidade e capacidade | mesmos cinco níveis | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) | veja o *Time* das US |
+| Claude Code | `claude-haiku-5-5` | alto volume, classificação, extração e roteamento | mesmos cinco níveis | [modelos](https://platform.claude.com/docs/en/models/overview), [controle](https://code.claude.com/docs/en/model-config) | veja o *Time* das US |
+| Codex/Work | `gpt-6-astra` | trabalho complexo em código, apps e pesquisa | níveis oferecidos pelo cliente; API: `low` a `max` | [Work/Codex](https://learn.chatgpt.com/docs/models), [API](https://developers.openai.com/api/docs/models) | sem teste |
+| Codex/Work | `gpt-6.1-sol` | código complexo e trabalho prolongado | níveis oferecidos pelo cliente; API: `low` a `max` | [Work/Codex](https://learn.chatgpt.com/docs/models), [API](https://developers.openai.com/api/docs/models) | sem teste |
+| Codex/Work | `gpt-6-luna` | tarefas delimitadas e repetíveis | até `max` no cliente; API: `none` a `max` | [Work/Codex](https://learn.chatgpt.com/docs/models), [API](https://developers.openai.com/api/docs/models) | 2 pares medidos em revisão, esforço médio ([US-72](../Planejamento/Novos/time/roteamento/US-72-gpt-na-equipe/Sobre.md)) |
 
 **Limites da escolha.** Em Claude Code, `/effort`, `--effort` e frontmatter configuram
 níveis; `effort` por invocação de subagente requer **v2.1.292+**. Variável de ambiente
@@ -79,7 +79,7 @@ só para Claude e Codex. Fonte dos slugs: `agy models`. Fonte do modo sem interf
 | Ferramenta | Modelo concreto (slug) | Esforço | Estado em 30/10/2026 |
 |---|---|---|---|
 | `agy` | `gemini-4-argon-{low,medium,high}` | variante no slug; segundo a documentação, o CLI também aceita `--effort low` a `max` (não testado), relação entre os dois não conferida | listado; **não medido** |
-| `agy` | `gemini-3.8-flash-{low,medium,high}` | idem | listado; **não medido** |
+| `agy` | `gemini-3.8-flash-{low,medium,high}` | idem | em 31/10/2026: 2 pares medidos em revisão, pedidos no esforço médio ([US-91](../Planejamento/Novos/time/roteamento/US-91-gemini-na-equipe/Sobre.md)); qual modelo respondeu não foi conferido |
 
 **Observado:** `agy -p "<pedido>"` respondeu com o login salvo e editou um arquivo
 com `--sandbox`; essa chamada usou o modelo padrão do cliente, **não conferido qual**.

@@ -239,6 +239,7 @@ Nenhuma proposta ainda.
   - **Não verificado:** leitor de tela, toque em aparelho, outro navegador, macOS e Linux.
   - **À parte, a confirmar:** relato de que uma nota com 200 mil `[` seguidos trava o `--status` por mais de 60 s (regex de link em `docsGraph` e `buildStatus`), já antes desta US. O `tl` sugere US própria, pequena.
   - **Falta:** o Josué ver as telas reais (Roadmap, Custos e Cérebro) e decidir o título dos épicos `codigo`, `memoria` e os dois `ferramentas-opcionais`, que no protótipo apareciam corrigidos à mão.
+- **25/12/2026** — o Josué viu a tela IAs e apontou uma contradição: auxiliar com "2 pares medidos" e, na tabela, os modelos dele "sem medição". Causa: o mapa de capacidades não foi atualizado depois dos pares da US-72 (GPT-6 Luna) e da US-91 (Gemini 3.8 Flash). Corrigido no mapa, no `IA.md` e na tela, que agora lê "N pares medidos" da linha do modelo. "uso não confirmado" era texto fixo e não acompanha mais auxiliar medido. **Falta decidir:** o Gemini está declarado como "não configurada" nesta máquina, embora os pares tenham rodado nela.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
