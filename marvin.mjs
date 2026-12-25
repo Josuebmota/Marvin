@@ -576,10 +576,17 @@ const DEST = path.join(DOCS, OLD_LAYOUT ? '08_Memoria' : 'Memoria');
 // real, empty directory at the new path and memory vanishes silently. The --status --curto hook flags it.
 const WORKTREE = (() => { try { return fs.statSync(path.join(ROOT, '.git')).isFile(); } catch { return false; } })();
 const isJunction = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
-// US-159: the profile folder is renamed to one of these before it is removed. A real folder found under one is what a
-// stopped run left: it is still a profile folder.
-const ASIDE = Array.from({ length: 9 }, (_, i) => MEM + '-saindo' + (i ? '-' + (i + 1) : ''));
-const asideFolders = () => ASIDE.filter(d => { try { return fs.lstatSync(d).isDirectory(); } catch { return false; } });
+// US-159: the profile folder is renamed to `memory-saindo-<pid>` before it is removed: a name of this run alone, so no other
+// run can put something under the path this one is removing. A real folder under such a name (older runs used no pid) is
+// what a stopped run left: it is still a profile folder. A link under it is only told about.
+const asideNames = () => { try { return fs.readdirSync(path.dirname(MEM)).filter(n => /^memory-saindo(-\d+)*$/.test(n)).map(n => path.join(path.dirname(MEM), n)); } catch { return []; } };
+const asideFolders = () => asideNames().filter(d => { try { return fs.lstatSync(d).isDirectory(); } catch { return false; } });
+// What was left aside is not this project's to bring in when this Claude Code folder is wired elsewhere or records another
+// project (`others`).
+const asideIsForeign = (others) => {
+  const target = isJunction(MEM) ? fs.readlinkSync(MEM) : null;
+  return others.length > 0 || !!target && fs.existsSync(target) && !samePath(target, DEST);
+};
 // US-159: the link at the old name is marvin's to remove only if it reaches this memory, or it is dead and pointed into the vault.
 const oldLinkIsOurs = (target) => fs.existsSync(target) ? samePath(target, DEST) : [DOCS, realOf(DOCS)].some(d => d && inside(d, target));
 // What every link made here points at: the real folder, so a project opened through a link does not wire its memory to the
@@ -811,7 +818,7 @@ const citedSkills = () => {
 // reads. This way it works in a hook, in CI and in a shell alias.
 if (CHECK) {
   log('\x1b[1mcheck\x1b[0m — read-only: nothing is written in this mode\n');
-  let problems = 0;
+  let problems = 0, halfway = 0;
   const fail = (s) => { err(s); problems++; };
 
   if (fs.existsSync(DOCS)) ok('vault      ' + path.relative(ROOT, DOCS));
@@ -854,7 +861,13 @@ if (CHECK) {
       ok('notes      ' + countNotes(MEM) + ' visible through the agent path');
     }
   }
-  for (const d of asideFolders()) fail('notes      a migration stopped halfway, run marvin to finish it (' + countNotes(d) + ' note(s) there): ' + d);
+  const stray = asideFolders();
+  const foreign = stray.length > 0 && asideIsForeign(isJunction(MEM) ? foreignCwds(path.dirname(MEM)) : others);
+  for (const d of stray) {
+    fail('notes      a migration stopped halfway, ' + (foreign ? 'left alone, compare by hand' : 'run marvin to finish it') + ' (' + countNotes(d) + ' note(s) there): ' + d);
+    halfway++;
+  }
+  for (const d of asideNames().filter(isJunction)) warn('junction   a link under the name of a moved folder, left alone: ' + d);
   // US-159: leftovers at the old name. They warn and never change the exit code.
   if (oldLink && !oldLinkIsOurs(oldLink) && fs.existsSync(oldLink)) warn('junction   the old folder name links elsewhere, left alone: ' + OLD_MEM + ' → ' + oldLink);
   else if (oldLink && oldLinkIsOurs(oldLink) && isJunction(MEM) && samePath(fs.readlinkSync(MEM), DEST))
@@ -895,7 +908,7 @@ if (CHECK) {
   }
 
   log('\n' + (problems
-    ? '\x1b[31m' + problems + ' problem(s)\x1b[0m — the memory is NOT wired to this repository'
+    ? '\x1b[31m' + problems + ' problem(s)\x1b[0m — ' + (problems > halfway ? 'the memory is NOT wired to this repository' : 'the memory is wired; only what a stopped migration left aside is pending')
     : '\x1b[32mall good\x1b[0m — memory is wired into the repository') + '\n');
   process.exit(problems ? 1 : 0);
 }
@@ -6131,10 +6144,14 @@ const migrate = (dir) => {
   }
   const missing = notThere(dir);
   if (missing.length) stopAt(dir, missing.map(e => 'missing at the destination: ' + e.rel));
-  const aside = ASIDE.find(d => !fs.lstatSync(d, { throwIfNoEntry: false }));
-  if (!aside) stopAt(dir, ['no free name to move it to, beside: ' + MEM]);
+  let aside = MEM + '-saindo-' + process.pid;
+  for (let n = 2; fs.lstatSync(aside, { throwIfNoEntry: false }); n++) aside = MEM + '-saindo-' + process.pid + '-' + n;
   removeProfileFolder(dir, () => fsw.renameSync(dir, aside));
-  if (!DRY && isJunction(aside)) { fsw.renameSync(aside, dir); abortCopy([linked(dir)]); }
+  if (!DRY && isJunction(aside)) {
+    // what got moved is another run's link: put it back and, if that fails, remove the link alone
+    try { fsw.renameSync(aside, dir); } catch { try { if (isJunction(aside)) fsw.unlinkSync(aside); } catch { /* --check names it */ } }
+    abortCopy([linked(dir)]);
+  }
   for (let n = 0, left; (left = notThere(aside)).length; n++) {
     if (n === 3) stopAt(aside, left.map(e => 'missing at the destination: ' + e.rel));
     bringIn(aside);
@@ -6143,12 +6160,10 @@ const migrate = (dir) => {
   removeProfileFolder(aside, () => fsw.rmSync(aside, { recursive: true, force: true }));
 };
 
-// What a stopped run left aside comes first. Not when this Claude Code folder is wired elsewhere or records another
-// project: it may not be this one's.
+// What a stopped run left aside comes first. A wired MEM does not spare the look at the session records.
 const stray = asideFolders();
 if (stray.length) {
-  const target = isJunction(MEM) ? fs.readlinkSync(MEM) : null;
-  if (neighbors.length || target && fs.existsSync(target) && !samePath(target, DEST)) stray.forEach(d => warn('a migration stopped halfway, left alone: ' + d));
+  if (asideIsForeign(isJunction(MEM) ? foreignCwds(path.dirname(MEM)) : neighbors)) stray.forEach(d => warn('a migration stopped halfway, left alone, compare by hand: ' + d));
   else stray.forEach(migrate);
 }
 

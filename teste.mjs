@@ -8385,7 +8385,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     const r = run(preloaded(x, ["import path from 'node:path';", "import { spawnSync } from 'node:child_process';",
       'const rm = fs.rmSync; let done = false;',
       'fs.rmSync = (p, o) => {',
-      '  if (!done && /[\\\\/]memory(-saindo)?$/.test(String(p))) {',
+      '  if (!done && /[\\\\/]memory(-saindo[-\\d]*)?$/.test(String(p))) {',
       '    done = true;',
       '    const listed = fs.readdirSync(p).sort();',
       '    fs.unlinkSync(path.join(String(p), listed[0]));',
@@ -8415,7 +8415,7 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     const r = run(preloaded(x, ['const copy = fs.copyFileSync, move = fs.renameSync;',
       "fs.renameSync = (a, b) => { move(a, b); if (String(b).includes('memory-saindo')) fs.writeFileSync(b + '/tarde.md', 'T\\n'); };",
       "fs.copyFileSync = (a, b, m) => String(a).includes('memory-saindo') ? fs.writeFileSync(b, 'ruim') : copy(a, b, m);"]), '--no-git');
-    const aside = path.join(path.dirname(x.mem), 'memory-saindo');
+    const aside = path.join(path.dirname(x.mem), asides(x)[0] || 'memory-saindo');
     const kept = read(path.join(aside, 'nova.md')) === 'N\n' && read(path.join(aside, 'tarde.md')) === 'T\n' && !isLink(x.mem);
     const again = run(x, '--no-git');
     check('US-159: se a segunda conferência não fecha, a migração aborta sem apagar e diz onde a pasta ficou; a rodada seguinte completa',
@@ -8432,27 +8432,97 @@ for (const [label, skip] of [['nota sem copiar', 'nota3.md'], ['subpasta sem .md
     put(path.join(x.mem, 'depois.md'), 'D\n');   // Claude Code made a new memory folder meanwhile
     const r = run(x, '--no-git');
     check('US-159: queda entre o rename e a remoção: o --check acusa, e a rodada seguinte trata a pasta renomeada e a nova',
-      stopped.status === 9 && left === 'memory-saindo' && c.status !== 0 && /a migration stopped halfway[^\n]*memory-saindo/.test(c.stdout) && untouched
+      stopped.status === 9 && /^memory-saindo-\d+$/.test(left) && c.status !== 0 && /a migration stopped halfway[^\n]*memory-saindo/.test(c.stdout) && untouched
       && r.status === 0 && wired(x) && note(x, 'nova.md') === 'N\n' && note(x, 'depois.md') === 'D\n' && !asides(x).length, output(c) + ' || ' + output(r));
     cleanup(x);
   }
   {
     const x = proj159('us159-ligada');
     put(path.join(x.mem + '-saindo', 'velha.md'), 'V\n'); link(x.dest, x.mem);
+    const c = run(x, '--check');
+    check('US-159: o --check manda rodar o marvin e não diz NOT wired quando só falta a sobra',
+      c.status === 1 && /a migration stopped halfway, run marvin to finish it/.test(c.stdout) && !/NOT wired/.test(c.stdout), output(c));
     const r = run(x, '--no-git');
     check('US-159: com a memória já ligada, a pasta renomeada que sobrou entra no repositório e sai',
       r.status === 0 && wired(x) && note(x, 'velha.md') === 'V\n' && !asides(x).length, output(r));
     cleanup(x);
   }
-  for (const [label, elsewhere] of [['ligada em outro lugar', true], ['gravando sessão de outro projeto', false]]) {
+  for (const [label, elsewhere, records] of [['ligada em outro lugar', true, false], ['gravando sessão de outro projeto', false, true], ['já ligada e gravando sessão de outro projeto', 'aqui', true]]) {
     const x = proj159('us159-alheia');
     put(path.join(x.mem + '-saindo', 'velha.md'), 'V\n');
     const other = path.join(x.base, 'outro'); fs.mkdirSync(other);
-    if (elsewhere) link(other, x.mem); else session(x, other);
-    const r = run(x, '--no-git');
+    if (elsewhere) link(elsewhere === 'aqui' ? x.dest : other, x.mem);
+    if (records) session(x, other);
+    const c = run(x, '--check'), r = run(x, '--no-git');
     check(`US-159: pasta renomeada numa pasta do Claude Code ${label} fica onde está, com aviso`,
-      /a migration stopped halfway, left alone: [^\n]*memory-saindo/.test(r.stdout) && read(path.join(x.mem + '-saindo', 'velha.md')) === 'V\n' && note(x, 'velha.md') === null, output(r));
+      /a migration stopped halfway, left alone, compare by hand: [^\n]*memory-saindo/.test(r.stdout) && c.status === 1 && /left alone, compare by hand[^\n]*memory-saindo/.test(c.stdout) && !/run marvin to finish it/.test(c.stdout) && read(path.join(x.mem + '-saindo', 'velha.md')) === 'V\n' && note(x, 'velha.md') === null, output(r));
     if (elsewhere) unlink(x.mem);
+    cleanup(x);
+  }
+  {
+    // three runs: C has checked and is about to rename, A is halfway through removing, B runs whole; then C renames what is
+    // now B's junction, and A goes on removing by path
+    const x = proj159('us159-tres');
+    for (const n of ['a', 'b', 'c']) put(path.join(x.mem, n + '.md'), n + '\n');
+    const bar = path.join(x.base, 'bar'); fs.mkdirSync(bar);
+    const parked = preloaded(x, ["import path from 'node:path';",
+      'const bar = process.env.BAR, id = process.env.ID;',
+      'const park = (point) => {',
+      "  fs.writeFileSync(bar + '/' + id + '.' + point, '');",
+      "  for (const t = Date.now(); !fs.existsSync(bar + '/' + id + '.' + point + '.go') && Date.now() - t < 60000;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);",
+      '};',
+      'const rm = fs.rmSync, move = fs.renameSync; let done = false;',
+      "fs.renameSync = (a, b) => { const out = id === 'C' && !done && /[\\\\/]memory$/.test(String(a)); if (out) { done = true; park('preren'); } move(a, b); if (out) park('posren'); };",
+      'fs.rmSync = (p, o) => {',
+      "  if (id === 'A' && !done && /[\\\\/]memory-saindo[-\\d]*$/.test(String(p))) {",
+      '    done = true;',
+      '    const listed = fs.readdirSync(p).sort();',
+      '    fs.unlinkSync(path.join(String(p), listed[0]));',
+      "    park('midrm');",
+      '    for (const n of listed.slice(1)) rm(path.join(String(p), n), { force: true });',
+      '  }',
+      '  return rm(p, o);',
+      '};']);
+    const start = (id) => new Promise(resolve => {
+      const child = spawn(process.execPath, [...parked.nodeArgs, SCRIPT, '--no-git'],
+        { cwd: x.proj, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hermeticEnv(), HOME: x.lar, USERPROFILE: x.lar, ...pathWith(NO_GRAPHIFY), BAR: bar, ID: id } });
+      let stdout = '', stderr = ''; child.stdout.on('data', d => stdout += d); child.stderr.on('data', d => stderr += d);
+      const timer = setTimeout(() => child.kill(), 120000);
+      child.on('close', status => { clearTimeout(timer); resolve({ status, stdout, stderr }); });
+    });
+    const reached = async (file) => { for (const t = Date.now(); !fs.existsSync(path.join(bar, file)) && Date.now() - t < 60000;) await new Promise(r => setTimeout(r, 10)); return fs.existsSync(path.join(bar, file)); };
+    const release = (file) => fs.writeFileSync(path.join(bar, file + '.go'), '');
+    const third = start('C'), cParked = await reached('C.preren');
+    const first = start('A'), aParked = await reached('A.midrm');
+    const b = run(x, '--no-git');
+    release('C.preren'); const moved = await reached('C.posren');
+    release('A.midrm'); const a = await first; release('C.posren'); const c = await third;
+    check('US-159: três rodadas juntas, uma movendo a junction da outra, não apagam nota do repositório',
+      cParked && aParked && moved && b.status === 0 && a.status === 0 && c.status === 1 && /became a link while marvin ran/.test(c.stdout) && noTrace(c)
+      && wired(x) && ['a', 'b', 'c'].every(n => note(x, n + '.md') === n + '\n') && !asides(x).length, output(a) + ' || ' + output(b) + ' || ' + output(c) + names(x.dest).join());
+    cleanup(x);
+  }
+  {
+    // what got moved is a link and it cannot be put back: only the link goes
+    const x = proj159('us159-volta');
+    put(path.join(x.mem, 'nova.md'), 'N\n');
+    const r = run({ ...preloaded(x, ['const move = fs.renameSync; let done = false;',
+      'fs.renameSync = (a, b) => {',
+      "  if (String(b).includes('memory-saindo') && !done) { done = true; move(a, a + '-outra'); fs.symlinkSync(process.env.DEST, a, 'junction'); return move(a, b); }",
+      "  if (String(a).includes('memory-saindo')) throw Object.assign(new Error('EPERM simulado'), { code: 'EPERM' });",
+      '  return move(a, b);',
+      '};']), env: { DEST: x.dest } }, '--no-git');
+    check('US-159: se a volta de uma junction movida falha, sai só o link, com a mensagem normal e sem stack trace',
+      r.status === 1 && /became a link while marvin ran/.test(r.stdout) && noTrace(r) && !asides(x).length && note(x, 'nova.md') === 'N\n' && note(x, 'MEMORY.md') === 'REPO\n', output(r) + ' ' + names(path.dirname(x.mem)).join());
+    cleanup(x);
+  }
+  {
+    const x = proj159('us159-link');
+    link(x.dest, x.mem); link(x.dest, x.mem + '-saindo');
+    const c = run(x, '--check');
+    check('US-159: o --check avisa de um link com o nome de pasta movida, sem mudar o código de saída',
+      c.status === 0 && /a link under the name of a moved folder, left alone: [^\n]*memory-saindo/.test(c.stdout) && isLink(x.mem + '-saindo'), output(c));
+    unlink(x.mem + '-saindo');
     cleanup(x);
   }
   {
