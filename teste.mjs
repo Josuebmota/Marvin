@@ -82,6 +82,15 @@ function arena(name, dir = 'projeto') {
   return { base, proj: proj, lar: home };
 }
 
+// `git commit` detaches `git maintenance run --auto`, whose lock file can vanish between the
+// listing and the lstat of a snapshot. Set through the environment so every child git inherits it.
+for (const [key, value] of [['maintenance.auto', 'false'], ['gc.auto', '0']]) {
+  const n = Number(process.env.GIT_CONFIG_COUNT || 0);
+  process.env['GIT_CONFIG_KEY_' + n] = key;
+  process.env['GIT_CONFIG_VALUE_' + n] = value;
+  process.env.GIT_CONFIG_COUNT = String(n + 1);
+}
+
 // US-38: with graphify on PATH marvin records `sim` and builds the graph. CI has none, so by
 // default every case runs with a fake `graphify` that fails at the head of PATH (the key is
 // `Path` on Windows — a second `PATH` would duplicate the variable). `arena.real = true` opts out.

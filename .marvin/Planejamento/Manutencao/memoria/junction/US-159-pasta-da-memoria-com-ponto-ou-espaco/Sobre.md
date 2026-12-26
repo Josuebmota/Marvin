@@ -38,6 +38,8 @@ _(uma linha por etapa. Papéis: base tl · po · dev-front · dev-back · qa · 
 | tirar a pasta do caminho antes de apagar; nome temporário curto | dev-back | Sonnet · alto | duas execuções juntas podiam apagar nota já copiada | feito |
 | nome próprio por execução na pasta que sai | dev-back | Sonnet · alto | três execuções juntas | feito |
 | ler o diff final | tl | Opus · médio | remove pasta no perfil de alguém | feito |
+| tirar do teste a corrida com a manutenção do Git | dev-back | Sonnet · médio | a suíte cai no macOS antes de chegar à US-159 | feito |
+| conferir a correção e a suíte inteira | qa | Sonnet · médio | a falha é intermitente, precisa de critério que não dependa de sorte | feito |
 | provar em macOS, Linux e Node 22, no CI | qa | Sonnet · baixo | só roda depois do push | pendente |
 
 Grafo (25/12/2026): `MEM` sem dependente (é constante; usos achados por busca); `logDirs` ← `activityReader`, `spendReader`.
