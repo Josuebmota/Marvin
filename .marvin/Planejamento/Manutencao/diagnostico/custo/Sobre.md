@@ -1,6 +1,6 @@
 ---
 tipo: feature
-estado: refinada
+estado: ativa
 pai: ../Sobre.md
 ---
 # custo — o que o `--status` mede de gasto

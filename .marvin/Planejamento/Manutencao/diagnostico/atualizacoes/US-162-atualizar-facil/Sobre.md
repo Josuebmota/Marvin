@@ -30,7 +30,7 @@ pai: ../Sobre.md
 - `marvin.mjs` — `writeIfMissing` (5604) e os blocos de escrita (6426, 6542, 6606 a 6834, 7392), `UPDATES` e a impressão dos avisos (7939 a 8239), `REGENERAR` (5549 e 8244), `staleBase` (2623), a linha da abertura (2685) e o texto do `/retomar` (6614)
 - `teste.mjs` — 3621, 3645 a 3672 e casos novos
 - `AGENTS.md` — adendo ao invariante 2
-- `docs/atualizar.pt-BR.md`
+- `docs/atualizar.pt-BR.md` e `docs/upgrading.md`
 
 ## Time
 | etapa | papel | modelo · esforço | motivo | estado |

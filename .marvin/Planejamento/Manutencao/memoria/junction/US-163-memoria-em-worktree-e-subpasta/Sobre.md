@@ -27,6 +27,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **25/12/2026** — aberta e anotada, achado da triagem da [US-159](../US-159-pasta-da-memoria-com-ponto-ou-espaco/Sobre.md).
+- **26/12/2026** — ordem no backlog (organização pedida pelo dono): bloco de manutenção pequena. Saiu de "Em andamento" na nota: é anotação, não trabalho começado.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

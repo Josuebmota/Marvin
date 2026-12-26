@@ -26,6 +26,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 ## Rumo
 - **25/12/2026** — achada ao conferir o README novo (US-161). Os `docs/` já dizem o certo; falta o código.
 - **25/12/2026** — aberta.
+- **26/12/2026** — ordem no backlog (organização pedida pelo dono): depois da US-162, na 3.7.0. É texto gerado errado e chega aos projetos pela mesma atualização.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

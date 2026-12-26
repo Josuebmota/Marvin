@@ -26,7 +26,8 @@ pai: ../Sobre.md
 ## Código tocado
 - `marvin.mjs` — `TOOLS` (145, resolver depois de `DOCS` e antes do `--status`), passo 0b (5229 a 5300), adaptadores (7380), `hookCommand` e `settings.json` (6918 a 6936), `--check` (819), `staleBase` (2623), `SELF_PATH` e `marvinCmd` (2023)
 - `teste.mjs` — 2618 (caminho exato do hook) e casos novos
-- `docs/instalacao.pt-BR.md`
+- `docs/instalacao.pt-BR.md` e `docs/installation.md`
+- `docs/atualizar.pt-BR.md` e `docs/upgrading.md` — hoje descrevem os dois defeitos (o `CLAUDE.md` criado sem `--tools` e o aviso preso ao cache do npx)
 
 ## Time
 | etapa | papel | modelo · esforço | motivo | estado |

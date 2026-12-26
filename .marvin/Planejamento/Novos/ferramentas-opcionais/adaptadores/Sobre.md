@@ -1,6 +1,6 @@
 ---
 tipo: feature
-estado: concluida
+estado: ativa
 pai: ../Sobre.md
 ---
 # adaptadores

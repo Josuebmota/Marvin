@@ -44,6 +44,7 @@ pai: ../Sobre.md
 - [US-148-higiene-portao-com-saida-diferente-de-zero](US-148-higiene-portao-com-saida-diferente-de-zero/Sobre.md)
 - [US-149-fechar-oferece-limpar-worktree-e-ramo](US-149-fechar-oferece-limpar-worktree-e-ramo/Sobre.md)
 - [US-150-pre-push-opt-in-do-portao-de-higiene](US-150-pre-push-opt-in-do-portao-de-higiene/Sobre.md)
+- [US-168-fila-na-ordem-do-dono](US-168-fila-na-ordem-do-dono/Sobre.md)
 
 ## Rumo
 - **10/09/2026** — aberta.

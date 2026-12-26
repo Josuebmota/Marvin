@@ -30,6 +30,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 ## Rumo
 - **25/12/2026** — era a US-160; o número foi dado de novo por engano à [concha e abas do Escritório](../../../painel/vivo/US-160-concha-e-abas-do-escritorio/Sobre.md), que já está no código e nos commits.
 - **23/12/2026** — aberta das respostas do Josué. **O que já foi medido:** Gemini só como revisor de diff, em 2 pares, ficou opcional ([US-91](../../roteamento/US-91-gemini-na-equipe/Sobre.md)); `gemini-3.8-flash` pelo OpenCode programando, 1 vez, não entregou ([US-124](../US-124-multi-llm-a-partir-da-ferramenta-pai/Sobre.md)). **Nunca medidos:** Gemini em pesquisa, os Gemini 4, Ollama e FreeLLMAPI. Conferido na máquina: o `agy` lista famílias do Gemini 4 com níveis de esforço; o Ollama está instalado com um modelo só, `qwen2.5:3b` (1,9 GB). Aberto para o refino: juntar aqui as US-109 e US-110, que tratam do mesmo por um canal só.
+- **26/12/2026** — ordem no backlog (organização pedida pelo dono): último bloco, com as pausadas US-108, US-109 e US-110, que tratam do mesmo assunto.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

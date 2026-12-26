@@ -27,6 +27,7 @@ _(procedimento que vai repetir — proposta aqui, SKILL.md na segunda vez)_
 
 ## Rumo
 - **26/12/2026** — anotada no refino da US-162.
+- **26/12/2026** — ordem no backlog (organização pedida pelo dono): bloco de manutenção pequena, só depois de a US-162 ser usada em projetos reais.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->
