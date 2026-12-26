@@ -10,6 +10,7 @@ pai: ../Sobre.md
 
 ## Filhos
 - [US-35-makefile-regex](US-35-makefile-regex/Sobre.md)
+- [US-169-ajuda-diz-a-verdade](US-169-ajuda-diz-a-verdade/Sobre.md)
 
 ## Rumo
 - **14/10/2026** — aberta, com a primeira US.

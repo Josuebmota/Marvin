@@ -96,6 +96,7 @@ Nada depende do que ela toca — folha do grafo.
 - **Limites aceitos:** programa que já tinha a nota aberta e grava depois da segunda conferência ainda pode perder essa gravação; com a memória ligada e uma sobra de outro projeto, o `--check` sai 1 até alguém resolver à mão.
 - Grafo no diff final: `asideFolders` e `foreignCwds` sem dependentes no `affected`, embora o código os chame; usos conferidos por Grep.
 - **Falta provar:** macOS, Linux e o job novo só rodam no CI, depois do push. Worktree e subpasta: [US-163](../US-163-memoria-em-worktree-e-subpasta/Sobre.md).
+- **26/12/2026** — sem mudança de código. **Cuidado com o push:** ele leva junto o README novo, que descreve o que ainda não está no npm. Recomendação, sem decisão do dono: enviar a `main` só com a 3.7.0 pronta; se quiser o CI antes, enviar um ramo separado.
 
 ## Evidência
 - 25/12/2026: `node teste.mjs` inteiro no repositório: 1279 passaram, 0 falhas, 5 pulados (total 1284). Depois das correções da última conferência: 1315 passaram, 0 falhas, 5 pulados (total 1320). Com o nome próprio por execução: 1320 passaram, 0 falhas, 5 pulados (total 1325). O nome da pasta bateu com o do Claude Code 2.1.332 em todos os casos testados.

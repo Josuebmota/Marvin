@@ -91,6 +91,8 @@ Nada depende do que ela toca — folha do grafo.
 - **Decisão do dono (26/12/2026), invariante 2:** aprovado. Passa a ser "arquivo existente não é sobrescrito, **exceto** texto gerado pelo Marvin, provado intacto e com cópia conferida", e atualiza direto, sem perguntar a cada vez. O `AGENTS.md` muda junto com o código desta US, não antes.
 - **Decisão do dono (26/12/2026), npm:** aprovado. O `/retomar` consulta o npm e diz que saiu Marvin novo, com o comando; em silêncio se falhar. Nunca na abertura.
 - **Decisão do dono (26/12/2026), fila:** a US-166 e esta passam na frente da US-155, porque a 155, a 157 e a 164 mudam texto gerado e virariam mais avisos nos projetos.
+- **Para repetir as medições** (pasta `Marvin-us162-trabalho`, ao lado do repositório; perfil falso): `lab.mjs A<n>` conta os avisos por versão, `real.mjs` compara textos por linha, só leitura, e `tl/commits.mjs` gera as impressões dos textos antigos.
+- **Medido na crítica:** hoje o `--regenerar --dry-run` numa base 3.0.0 lista 32 avisos e a rodada real 3, porque o ensaio lê o disco ainda velho. É a origem do item 8. A cópia de segurança também entra no git do projeto (8 arquivos numa rodada): é a origem do item 4.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

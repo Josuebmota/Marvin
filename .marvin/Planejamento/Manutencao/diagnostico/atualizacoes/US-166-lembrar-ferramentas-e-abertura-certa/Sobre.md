@@ -81,6 +81,8 @@ Nada depende do que ela toca — folha do grafo.
 - **26/12/2026** — aberta no refino da [US-162](../US-162-atualizar-facil/Sobre.md). Sai primeiro: sem ela, a atualização automática criaria `CLAUDE.md` indevido e a abertura seguiria na versão velha.
 - **Desenho:** global chama `marvin` sem caminho; clone e npx chamam o caminho, com `|| marvin …` e uma frase de reserva. Caminho morto dentro do cache do npx desta máquina é trocado; em outra pasta, não, para duas máquinas não se desfazerem no git.
 - A documentação do Claude Code diz que o hook roda no Git Bash no Windows e cai no PowerShell sem ele; provado que o PowerShell 5 recusa `||`.
+- **Para repetir a medição** (pasta `Marvin-us162-trabalho`, ao lado do repositório; perfil falso): `node lab.mjs B1` mostra o `CLAUDE.md` indevido e `node lab.mjs C1` o aviso preso ao npx. Antes, copiar o `marvin.mjs` atual para `versoes/novo/` e trocar o nome da rodada (`B2`, `C2`), para nascer projeto limpo.
+- **Lido no npm 11, sem teste:** `npx marvin-kb` prefere a instalação global, mesmo velha; e `npx --no-install`, usado nos hooks do git, para quando sai versão nova. O segundo fica fora desta US.
 
 ## Evidência
 <!-- preenchido ao concluir: PR, teste, print, link. Vazio = não concluiu. -->

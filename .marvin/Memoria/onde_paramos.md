@@ -23,7 +23,7 @@ metadata:
 
 ## Em andamento
 
-- [US-159-pasta-da-memoria-com-ponto-ou-espaco](../Planejamento/Manutencao/memoria/junction/US-159-pasta-da-memoria-com-ponto-ou-espaco/Sobre.md) — aberta 23/12/2026; próximo passo: push, para provar em macOS, Linux e Node 22
+- [US-159-pasta-da-memoria-com-ponto-ou-espaco](../Planejamento/Manutencao/memoria/junction/US-159-pasta-da-memoria-com-ponto-ou-espaco/Sobre.md) — aberta 23/12/2026; próximo passo: push, para provar em macOS, Linux e Node 22; antes, ler o cuidado no Rumo
 
 - ⚪ [equipe-barata](../Contexto/Arquitetura/equipe-barata.md) — a v3.6.0 tem tag e ainda não está no npm (lá está a 3.5.0, conferido em 22/12/2026). Segue sem conferir: item 5 da US-88 (a partir de 18/11, se há commit de código sem teste)
 - ⚪ Do painel, a decidir pelo dono: título de 4 épicos (`codigo`, `memoria`, `ferramentas-opcionais`) e Gemini "configurada" nesta máquina. A confirmar: nota com milhares de `[` trava o `--status`
@@ -32,7 +32,7 @@ metadata:
   2. **Contexto e custo:** [US-155](../Planejamento/Novos/time/orquestracao/US-155-janela-de-contexto/Sobre.md), com o par da US-112
   3. **Time:** US-157 com US-152 → US-154
   4. **Painel:** US-156
-  5. **Manutenção pequena:** US-153, US-149, US-168, US-163, US-167
+  5. **Manutenção pequena:** US-153, US-149, US-168, US-163, US-167, US-169
   6. **Auxiliares:** US-165, com as pausadas US-108, US-109 e US-110; a US-114 espera o dono medir o custo pelo `/context`
 
 ## Pausadas
